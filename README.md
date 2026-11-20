@@ -1,0 +1,123 @@
+<p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
+
+# Hyperlane
+
+A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You're a glowing cube racing down a three-lane track at night. Dodge the walls, jump the barriers, slide under the bars and grab shards, while the track speeds up and the world changes colour around you.
+
+It's one HTML file built with three.js. It picks up your desktop theme's colours, and it remembers your best score.
+
+---
+
+## Install
+
+### On Omarchy
+
+**From the menu:** open the Omarchy menu, go to **Install → Gaming → Game Vibes**, and paste this repository's URL:
+
+```
+https://github.com/DeV-433/omarchy-hyperlane-game
+```
+
+**Or from a terminal:**
+
+```bash
+omarchy games vibes install https://github.com/DeV-433/omarchy-hyperlane-game
+```
+
+Then open **Game Vibes** from the app launcher (<kbd>Super</kbd> + <kbd>Space</kbd>) and pick **Hyperlane**. The game is installed to `~/Games/vibes/hyperlane/`.
+
+**To update** to the latest version, run the same install command again.
+
+**To uninstall**, delete the folder:
+
+```bash
+rm -rf ~/Games/vibes/hyperlane
+```
+
+### Anywhere else
+
+Hyperlane also runs in any modern browser with WebGL:
+
+1. Download [`index.html`](index.html), or clone the repository:
+   ```bash
+   git clone https://github.com/DeV-433/omarchy-hyperlane-game
+   ```
+2. Open `index.html` in your browser.
+
+You need an internet connection the first time it loads, because three.js comes from a CDN. Outside Omarchy the game uses its built-in colours instead of your theme.
+
+---
+
+## How to play
+
+Run as far as you can. You lose the moment you hit anything, unless you have a shield.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> | Switch lane |
+| <kbd>↑</kbd>, <kbd>W</kbd> or <kbd>Space</kbd> | Jump |
+| <kbd>↓</kbd> or <kbd>S</kbd> | Slide (or drop quickly while in the air) |
+| <kbd>Space</kbd> or click | Start, or play again |
+| <kbd>Esc</kbd> or <kbd>P</kbd> | Pause and resume. On the title or end screen, go back to Game Vibes |
+| <kbd>Q</kbd> (while paused) | Go back to Game Vibes |
+| <kbd>M</kbd> | Sound on or off |
+| <kbd>?</kbd> | Show the controls |
+
+The game also pauses on its own when its window loses focus.
+
+### Obstacles
+
+| Obstacle | Looks like | How to get past |
+|---|---|---|
+| **Wall** | Tall red block in one lane | Switch to another lane |
+| **Barrier** | Low orange block | Jump over it |
+| **Bar** | Magenta bar hanging from cables | Slide under it |
+
+Obstacles come in patterns: walls with one open lane, zig-zags you have to weave through, a lane of each kind side by side, and later a jump followed straight away by a slide. Every pattern leaves a way through.
+
+### Scoring
+
+- You earn points for the distance you run, and faster running earns them faster.
+- Each **shard** (a spinning yellow crystal) is worth **25 points**. Shards often mark the safe lane, or follow the arc of a good jump.
+- A chime plays and a banner shows every 1,000 points.
+- Your best score is saved and shown in the top right.
+
+### Power-ups
+
+The first power-up appears about 15 seconds in, then about every 30–40 seconds. Each one sits in the safe lane of a wall pattern, so you can always reach it.
+
+| Power-up | Looks like | What it does |
+|---|---|---|
+| **Shield** | Cyan crystal | A wireframe shell takes one hit for you. The obstacle shatters and you can't be hurt for a second. Lasts until it's used. |
+| **Magnet** | Green ring | For 9 seconds, pulls in shards from every lane ahead of you. |
+| **x2 Score** | Gold gem | For 10 seconds, distance and shards count double. |
+
+Active power-ups appear at the bottom of the screen, with a bar that shows how long each one has left.
+
+### Levels
+
+The run gets more intense as you survive:
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s |
+
+Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. Your cube changes too: it glows brighter and its trail gets thicker, small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+
+The track speeds up steadily for about the first minute, then slowly after that. The patterns get harder as you go.
+
+### Tips
+
+- Look far ahead. Obstacles appear well before you reach them.
+- Pressing <kbd>↓</kbd> in mid-air drops you straight down and goes into a slide when you land, which you need for a barrier followed by a bar.
+- Save shard-hunting for when you have a Magnet. Early on, staying alive matters more.
+
+---
+
+## Made with
+
+- [three.js](https://threejs.org) 0.180, loaded from a CDN
+- Web Audio for all sound effects (no audio files)
+- Built for Omarchy's Game Vibes launcher
