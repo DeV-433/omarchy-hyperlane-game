@@ -29,13 +29,10 @@
   #powers i { display: block; height: 100%; background: currentColor; }
   #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
 </style>
-<!-- One pinned three.js version. Addons, if any, come from the same version. -->
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
-} }
-</script>
+<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
+     three.min.js beside the games, since a page opened from a file can load a
+     script next to it but not a module. -->
+<script src="../three.min.js"></script>
 </head>
 <body>
 <div id="hud"><span><span id="score">0</span> <span id="shards" class="dim" style="margin-left: 8px"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
@@ -85,11 +82,6 @@
 </div></div>
 
 <script type="module">
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // =============================================================================
 // SETTINGS — change these.
@@ -110,7 +102,7 @@ const KEY_REPEAT = false;                 // true: a held move key repeats, for 
 // =============================================================================
 // THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
 // the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
-// random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
 // score, best, state, shake, $. Names starting with _ are the frame's alone.
 // =============================================================================
 
@@ -137,9 +129,11 @@ for (const [key, value] of Object.entries(PALETTE)) document.documentElement.sty
 const saved = {
   get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
 };
 
 // Seeded randomness, so #seed=1 plays the same round on every run.
+const FIXED_SEED = launchParam('seed') !== null;
 let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
 function random() {
   _seed = (_seed + 0x6d2b79f5) >>> 0;
@@ -439,11 +433,11 @@ function build() {
   scene.add(particles);
 
   if (DARK) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.35, 0.7);
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.35, 0.7);
     composer.addPass(bloom);
-    composer.addPass(new OutputPass());
+    composer.addPass(new THREE.OutputPass());
   }
 }
 
@@ -456,11 +450,11 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
   const c = col(color);
   for (let n = 0; n < count; n++) {
     const i = pNext; pNext = (pNext + 1) % P;
-    const a = random() * Math.PI * 2, e = random() * 2 - 1, s = spd * (0.4 + random() * 0.6), r = Math.sqrt(1 - e * e);
+    const a = Math.random() * Math.PI * 2, e = Math.random() * 2 - 1, s = spd * (0.4 + Math.random() * 0.6), r = Math.sqrt(1 - e * e);   // looks only: off the seeded stream
     pPos.set([x, y, z], i * 3);
     pVel.set([Math.cos(a) * r * s, e * s + up, Math.sin(a) * r * s], i * 3);
     pCol.set([c.r, c.g, c.b], i * 3);
-    pLife[i] = life * (0.6 + random() * 0.4);
+    pLife[i] = life * (0.6 + Math.random() * 0.4);
   }
 }
 
@@ -825,8 +819,8 @@ function draw(dt) {
       trailTimer -= dt;
       if (trailTimer <= 0) {
         trailTimer = 0.02 / (1 + heat * 0.4);
-        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && random() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
-        emit(px + (random() - 0.5) * 0.6, py + 0.2 + random() * playerH * 0.6, 0.6, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
+        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && Math.random() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
+        emit(px + (Math.random() - 0.5) * 0.6, py + 0.2 + Math.random() * playerH * 0.6, 0.6, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
       }
     }
     const drift = state === 'playing' ? speed : 0;

@@ -42,9 +42,10 @@ Hyperlane also runs in any modern browser with WebGL:
    ```bash
    git clone https://github.com/DeV-433/omarchy-hyperlane-game
    ```
-2. Open `index.html` in your browser.
+2. Put a copy of three.js 0.180 (`three.min.js`, the build Game Vibes ships with its bloom passes) in the folder *above* the game, since the game loads `../three.min.js`.
+3. Open `index.html` in your browser.
 
-You need an internet connection the first time it loads, because three.js comes from a CDN. Outside Omarchy the game uses its built-in colours instead of your theme.
+Everything runs offline; nothing is fetched from the internet. Outside Omarchy the game uses its built-in colours instead of your theme.
 
 ---
 
@@ -118,6 +119,6 @@ The track speeds up steadily for about the first minute, then slowly after that.
 
 ## Made with
 
-- [three.js](https://threejs.org) 0.180, loaded from a CDN
+- [three.js](https://threejs.org) 0.180, loaded from the `three.min.js` Game Vibes keeps beside the games, so it plays offline
 - Web Audio for all sound effects (no audio files)
 - Built for Omarchy's Game Vibes launcher
