@@ -6,6 +6,8 @@ A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You'r
 
 It's one HTML file built with three.js. It picks up your desktop theme's colours, and it remembers your best score.
 
+![Hyperlane gameplay](screenshot.png)
+
 ---
 
 ## Install
