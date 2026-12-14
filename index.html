@@ -66,6 +66,21 @@
   #hud #shards { color:var(--yellow); }
   @media(max-width:680px) { #telemetry { display:none } }
   @media(max-height:520px) { #title small { display:none } }
+
+  /* Keep the live scene visible while the title leaves. */
+  #title:not(.show) { display:grid; opacity:0; visibility:hidden; transition:opacity .32s, visibility 0s .32s; }
+  #title > div { transition:transform .4s ease-in; }
+  body:not(:has(.screen.show)) #hud { animation:arrive .45s ease-out both; }
+  @keyframes arrive { from { opacity:0; transform:translateY(-10px) } }
+
+  #title h1, #title footer { transition:transform .38s ease-in; }
+  #title:not(.show) h1 { transform:translateY(-12vh) scaleX(1.18); }
+  #title:not(.show) footer { transform:translateY(10vh); }
+  #ink[hidden] { display:none; }
+  #ink { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; }
+  @media(prefers-reduced-motion:reduce) {
+    #title, #title *, #hud { animation:none !important; transition:none !important; }
+  }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
      three.min.js beside the games, since a page opened from a file can load a
@@ -73,6 +88,7 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
+<canvas id="ink" aria-hidden="true" hidden></canvas>
 <div id="hud"><span id="telemetry"></span><span><span id="score">0</span> <span id="shards" class="dim" style="margin-left: 8px"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
 
 <div id="banner"></div>
@@ -345,7 +361,7 @@ const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
 const TIERS = ['accent', 'cyan', 'green', 'magenta', 'orange', 'red', 'yellow'];
 let power = { shield: false, magnet: 0, double: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const tierCol = new THREE.Color(), _c = new THREE.Color();
-let railMat, dashMat, gateA, gateB, groundMat, shieldMesh, magnetRing, shell, satellites = [], streaks, streakData = [], wave, waveT = 1;
+let railMat, dashMat, gateA, gateB, groundMat, shieldMesh, magnetRing, shell, satellites = [], streakData = [], wave, waveT = 1;
 let live = [];
 let dashes, towers, towerData = [], arches = [];
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
@@ -460,6 +476,93 @@ function paintPanel(type) {
   });
 }
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const ink = $('ink').getContext('2d');
+const faces = {};
+let visor, launch = 0, kick = 0, rush = 0, cheer = 0;
+
+function impulse(amount, boost) {
+  kick = Math.max(kick, amount);
+  rush = Math.max(rush, boost);
+}
+
+// Prepaint a small expression sheet. Switching maps avoids uploading a canvas
+// every frame, and the visor stays attached to the cube through its flip.
+function expression(mood) {
+  return texture(192,160,g => {
+    g.fillStyle = '#090c24';
+    g.fillRect(0,0,192,160);
+    g.fillStyle = g.strokeStyle = '#a4ffff';
+    g.lineCap = g.lineJoin = 'round';
+    g.lineWidth = 12;
+    for (const side of [-1,1]) {
+      g.save();
+      g.translate(96 + side*46,65);
+      g.scale(side,1);
+      g.beginPath();
+      if (mood === 'happy') {
+        g.moveTo(-19,6); g.lineTo(0,-15); g.lineTo(19,6);
+      } else if (mood === 'focus' || mood === 'blink') {
+        g.moveTo(-19,6); g.lineTo(19,mood === 'blink' ? 6 : -13);
+      } else if (mood === 'hurt') {
+        g.moveTo(-15,-15); g.lineTo(15,15); g.moveTo(-15,15); g.lineTo(15,-15);
+      } else {
+        g.roundRect(-10,-23,20,46,10); g.fill();
+      }
+      g.stroke();
+      g.fillStyle = '#ff669d'; g.fillRect(4,33,25,8);
+      g.restore();
+    }
+    g.strokeStyle = '#fff'; g.lineWidth = 8;
+    g.beginPath();
+    if (mood === 'air' || mood === 'hurt') g.arc(96,113,12,0,2*Math.PI);
+    else {
+      g.moveTo(73,105);
+      g.quadraticCurveTo(96,mood === 'happy' ? 148 : mood === 'focus' ? 106 : 130,119,105);
+    }
+    g.stroke();
+  });
+}
+
+// Tapered ink strokes race out from the road's vanishing point. Clip their
+// reach to the perimeter so even a boost leaves the three lanes readable.
+function speedLines(force) {
+  const canvas = ink.canvas;
+  canvas.hidden = state !== 'playing' || reducedMotion.matches || force < .01;
+  if (canvas.hidden) return;
+  const w = canvas.width, h = canvas.height;
+  ink.clearRect(0,0,w,h);
+  const cx = w*(.5 - camX*.013), cy = h*.39;
+  const count = Math.min(streakData.length, Math.floor(25 + 65*force));
+  for (let i = 0; i < count; i++) {
+    const l = streakData[i];
+    const cycle = l.offset + (dist*.085 + elapsed*1.25)*l.rate;
+    const phase = cycle % 1;
+    const u = l.u + .035*Math.sin(7*Math.floor(cycle)+i);
+    const x = i%4 < 2 ? (i%2)*w : u*w;
+    const y = i%4 < 2 ? u*h : (i%2)*h;
+    const dx = x-cx, dy = y-cy;
+    const reach = (.23+.26*force)*l.length*(1-phase*.88);
+    const width = (.003 + .005*force)*Math.min(w,h)*l.length;
+    ink.globalAlpha = (.45 + .45*force)*Math.sin(Math.PI*phase)*Math.min(1,force*5);
+    ink.fillStyle = i%3 === 0 ? PALETTE.accent : DARK ? '#f0faff' : '#222043';
+    // Group a heavy brush stroke with two finer hatching strokes.
+    ink.beginPath();
+    const length = Math.hypot(dx,dy), nx = dy/length, ny = -dx/length;
+    const strokes = i%3 === 0 ? 3 : 1;
+    for (let j = 0; j < strokes; j++) {
+      const spread = j*width*2.2;
+      const half = width*(j ? .17 : .58);
+      const depth = reach*(1-j*.23);
+      ink.moveTo(x-dx*depth+nx*spread, y-dy*depth+ny*spread);
+      ink.lineTo(x+nx*(spread+half),y+ny*(spread+half));
+      ink.lineTo(x+nx*(spread-half),y+ny*(spread-half));
+      ink.closePath();
+    }
+    ink.fill();
+  }
+}
+
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(360,120),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
@@ -567,11 +670,10 @@ function build() {
   geo.halo = new THREE.TorusGeometry(0.72, 0.045, 8, 40);
   for (const p of POWERS) { mat[p] = glowMat(POWER_COLOR[p], 2.0, { roughness: 0.25 }); mat[p + 'Halo'] = new THREE.MeshBasicMaterial({ color: col(POWER_COLOR[p]) }); }
 
-  // Speed streaks, more of them each level.
-  streaks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.05, 5), new THREE.MeshBasicMaterial({ color: mix('foreground', 'background', DARK ? 0.2 : 0.45), transparent: true, opacity: 0.55 }), 90);
-  for (let i = 0; i < 90; i++) { const side = i % 2 ? 1 : -1; streakData.push({ x: side * (4.4 + random() * 4), y: 0.4 + random() * 6, off: random() * 140, k: 1.4 + random() * 0.6 }); }
-  streaks.count = 0;
-  scene.add(streaks);
+  // Four samples per stroke keep the course seed identical to the old streaks.
+  for (let i = 0; i < 90; i++) {
+    streakData.push({u:random(), offset:random(), length:.45+random()*.65, rate:.75+random()*.65});
+  }
 
   // A ring that sweeps out on a level up or a power-up.
   wave = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64), new THREE.MeshBasicMaterial({ color: col('accent'), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
@@ -583,7 +685,11 @@ function build() {
   player.material.emissiveMap = player.material.map;
   player.castShadow = true;
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(player.geometry), new THREE.LineBasicMaterial({ color: DARK ? mix('accent', 'foreground', 0.6) : mix('accent', 'background', 0.7) }));
-  player.add(edges);
+  for (const mood of ['ready','blink','air','happy','focus','hurt']) faces[mood] = expression(mood);
+  visor = new THREE.Mesh(new THREE.PlaneGeometry(.81,.68),
+    new THREE.MeshBasicMaterial({map:faces.ready}));
+  visor.position.z = .504;
+  player.add(edges,visor);
   scene.add(player);
 
   // Twin light trails taper behind the runner, independent of its flip.
@@ -639,8 +745,11 @@ function build() {
 }
 
 function resized() {
+  const density = Math.min(1.5, devicePixelRatio);
+  ink.canvas.width = Math.round(innerWidth*density);
+  ink.canvas.height = Math.round(innerHeight*density);
   // Extend the sky at the sides without stretching the sun.
-  skyline.scale.x = Math.max(1,camera.aspect / 2.3);
+  skyline.scale.x = Math.max(1,camera.aspect / 1.7);
   skyline.material.map.repeat.x = skyline.scale.x;
   skyline.material.map.offset.x = (1 - skyline.scale.x) / 2;
 
@@ -768,7 +877,11 @@ function reset() {
   score = 0;
   player.visible = true;
   player.rotation.set(0, 0, 0);
-  idle = 0;
+  // Only the scenery has been moving in the title shot. Keep its offset.
+  if (state !== 'title') idle = 0;
+  launch = state === 'title' ? 0 : 1;
+  kick = rush = cheer = 0;
+  playerH = STAND_H;
   $('shards').textContent = '';
 }
 
@@ -785,6 +898,7 @@ function grabPower(type, x, y) {
   if (type === 'shield') power.shield = true; else power[type] = POWER_TIME[type];
   emit(x, y, 0, POWER_COLOR[type], 40, 6, 1.5, 0.7);
   flashWave(POWER_COLOR[type]);
+  impulse(.14,1); cheer = .6;
   banner({ shield: 'SHIELD', magnet: 'MAGNET', double: 'DOUBLE SCORE' }[type]);
   [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => sound(f, 0.12, 'square', f, 0.06), i * 55));
 }
@@ -792,7 +906,7 @@ function grabPower(type, x, y) {
 function levelUp(next) {
   tier = next;
   flashWave(TIERS[tier]);
-  shake = Math.max(shake, 0.25);
+  impulse(.23,1); cheer = .6;
   sound(220, 0.5, 'sawtooth', 880, 0.06);
   setTimeout(() => sound(880, 0.25, 'square', 1320, 0.05), 250);
   emit(px, py + 0.6, 0, TIERS[tier], 50, 8, 2, 0.8);
@@ -804,7 +918,6 @@ function crash() {
   emit(px, py + h / 2, 0, 'red', 40, 6, 2, 1.1);
   emit(px, py + h / 2, 0, 'foreground', 20, 12, 1, 0.6);
   player.visible = false;
-  shake = 0.7;
   noise(0.7, 0.35, 700);
   sound(220, 0.5, 'sawtooth', 40, 0.12);
   endRound(false, { title: 'WIPEOUT', detail: `${Math.floor(dist).toLocaleString()} m · level ${tier + 1} · ${shards} shards · score ${formatScore(score)}` });
@@ -812,6 +925,9 @@ function crash() {
 
 function update(dt) {
   elapsed += dt;
+  kick = Math.max(0,kick - dt);
+  rush = Math.max(0,rush - dt*1.6);
+  cheer = Math.max(0,cheer - dt);
   speed = Math.min(46, 14 + Math.min(elapsed, 60) * 0.34 + Math.max(0, elapsed - 60) * 0.08);
   dist += speed * dt;
   const mult = power.double > 0 ? 2 : 1;
@@ -825,13 +941,15 @@ function update(dt) {
   const newTier = elapsed >= 140 ? 6 : Math.min(5, Math.floor(elapsed / 20));
   if (newTier > tier) levelUp(newTier);
 
-  if (wasPressed('left') && lane > -1) { lane--; sound(330, 0.05, 'triangle', 260, 0.06); }
-  if (wasPressed('right') && lane < 1) { lane++; sound(330, 0.05, 'triangle', 400, 0.06); }
+  if (wasPressed('left') && lane > -1) { lane--; impulse(.06,.24); sound(330, 0.05, 'triangle', 260, 0.06); }
+  if (wasPressed('right') && lane < 1) { lane++; impulse(.06,.24); sound(330, 0.05, 'triangle', 400, 0.06); }
   if ((wasPressed('up') || wasPressed('action')) && grounded) {
+    impulse(.08,.46);
     vy = JUMP_V; grounded = false; slideTimer = 0;
     sound(300, 0.16, 'square', 700, 0.08);
   }
   if (wasPressed('down')) {
+    impulse(.11,.65);
     if (!grounded) { vy = Math.min(vy, -24); slideQueued = true; }
     else { slideTimer = SLIDE_TIME; noise(0.2, 0.1, 1500); }
   }
@@ -841,6 +959,7 @@ function update(dt) {
     vy -= GRAVITY * dt;
     py += vy * dt;
     if (py <= 0) {
+      impulse(slideQueued ? .22 : .155,.32);
       py = 0; grounded = true; squash = 0.35;
       noise(0.08, 0.12, 400);
       emit(px, 0.05, 0.4, 'accent', 10, 3, 1, 0.35);
@@ -874,6 +993,7 @@ function update(dt) {
       }
       if (!o.taken && Math.abs(o.x - px) < 1.0 && Math.abs(z) < 0.9 && o.y > py - 0.4 && o.y < py + h + 0.4) {
         o.taken = true; o.mesh.visible = false;
+        cheer = .28;
         shards++; combo++; comboTimer = 0.7;
         score += 25 * mult;
         sound(900 + Math.min(combo, 10) * 90, 0.09, 'sine', 1800 + Math.min(combo, 10) * 120, 0.08);
@@ -890,7 +1010,7 @@ function update(dt) {
       power.shield = false; invuln = 1.0; o.gone = true; o.mesh.visible = false;
       emit(o.x, 1, z, o.type === 'block' ? 'red' : o.type === 'low' ? 'orange' : 'magenta', 60, 9, 2, 0.9);
       emit(px, py + h / 2, 0, 'cyan', 40, 7, 1, 0.6);
-      shake = 0.45; noise(0.4, 0.3, 1800); sound(1400, 0.3, 'sine', 300, 0.1);
+      impulse(.32,.55); noise(0.4, 0.3, 1800); sound(1400, 0.3, 'sine', 300, 0.1);
       flashWave('cyan');
     }
   }
@@ -910,7 +1030,9 @@ function update(dt) {
 
 function draw(dt) {
   const running = state !== 'paused' && state !== 'help';
-  if (state === 'title' && running) idle += dt * 14;
+  if (!running) dt = 0;
+  if (state === 'title') idle += dt * 14;
+  if (state === 'playing' && launch < 1) launch = THREE.MathUtils.smootherstep(elapsed,0,.85);
   const vd = dist + idle;
   roadway.offset.y = grid.offset.y = (vd % 4) / 4;
 
@@ -922,9 +1044,15 @@ function draw(dt) {
   player.scale.set(sx, sy, sx);
   player.position.set(px, py + sy / 2, 0);
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z, (lane * LANE - px) * -0.18, 14, dt);
-  if (!grounded) player.rotation.x = -Math.min(1, (JUMP_V - vy) / (2 * JUMP_V)) * Math.PI;
-  else player.rotation.x = THREE.MathUtils.damp(player.rotation.x, Math.round(player.rotation.x / Math.PI) * Math.PI, 20, dt);
+  const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
+  player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
   const now = performance.now() / 1000;
+  if (running) {
+    const focus = slideTimer > 0 || Math.abs(lane*LANE-px) > .2;
+    const mood = invuln > .9 ? 'hurt' : focus ? 'focus' : !grounded ? 'air'
+      : cheer > 0 ? 'happy' : elapsed%3.7 > 3.58 ? 'blink' : 'ready';
+    visor.material.map = faces[mood];
+  }
   heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
   tierCol.lerp(col(TIERS[tier]), 1 - Math.exp(-2.5 * dt));
   player.material.emissiveIntensity = GLOW * (1.2 + heat * 0.06) * (1 + (0.2 + heat * 0.04) * Math.sin(now * (8 + heat * 2)));
@@ -1020,14 +1148,6 @@ function draw(dt) {
   });
   towers.instanceMatrix.needsUpdate = true;
   arches.forEach((g, i) => { g.position.z = ((i * 24 + vd) % 192) - 175; });
-  streaks.count = Math.min(90, 12 + Math.round(heat * 13));
-  for (let i = 0; i < streaks.count; i++) {
-    const t = streakData[i];
-    _m.makeTranslation(t.x, t.y, ((t.off + vd * t.k) % 140) - 125);
-    streaks.setMatrixAt(i, _m);
-  }
-  streaks.instanceMatrix.needsUpdate = true;
-
   // Particles: a trail behind the runner, bursts on hits.
   if (running) {
     if (state === 'playing' && player.visible) {
@@ -1035,7 +1155,7 @@ function draw(dt) {
       if (trailTimer <= 0) {
         trailTimer = 0.02 / (1 + heat * 0.4);
         const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && Math.random() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
-        emit(px + (Math.random() - 0.5) * 0.6, py + 0.2 + Math.random() * playerH * 0.6, 0.6, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
+        emit(px + (Math.random() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
       }
     }
     const drift = state === 'playing' ? speed : 0;
@@ -1052,15 +1172,29 @@ function draw(dt) {
     particles.geometry.attributes.color.needsUpdate = true;
   }
 
-  // Camera: chases the runner with a lag, widens with speed, and backs off in narrow windows.
-  const s = state === 'title' ? 14 : speed;
-  camera.fov = 58 + (s - 14) * 0.35;
+  // Ease forward from the title shot. In play, widen with speed and
+  // briefly punch out on a jump, slide, power pickup or level change.
+  const playing = state === 'playing';
+  const pace = (speed-14)/32;
+  const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
+  const effects = playing && !reducedMotion.matches;
+  const force = Math.min(1,.31 + pace*.65 + surge*.6);
+  speedLines(force*launch);
+  if (effects) {
+    const target = 58 + launch*(7 + pace*14 + surge*7);
+    camera.fov = THREE.MathUtils.damp(camera.fov,target,12,dt);
+  } else if (state !== 'paused' && state !== 'help') camera.fov = 58;
   camera.updateProjectionMatrix();
   const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
-  const back = Math.max(state === 'title' ? 9.8 : 7.5, 5.2 / Math.tan(halfH));
+  const back = Math.max(9.8 - 2.3*launch, 5.2 / Math.tan(halfH));
   camX = THREE.MathUtils.damp(camX, px * 0.55, 6, dt);
   camera.position.set(camX, 3.0 + back * 0.12 + py * 0.25, back);
   camera.lookAt(camX * 0.6, 1.0, -12);
+  if (effects && kick > 0) {
+    camera.position.x += kick*.38*Math.sin(elapsed*109);
+    camera.position.y += kick*.56*Math.sin(elapsed*84);
+    camera.rotateZ(kick*.065*Math.sin(elapsed*62));
+  }
 }
 
 // =============================================================================
