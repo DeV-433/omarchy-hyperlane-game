@@ -8,16 +8,15 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
   canvas { display: block; }
-  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; font-size: 20px; pointer-events: none; }
-  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
+  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; }
   .screen.show { display: grid; }
-  .screen > div { padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
   .screen button, .screen [data-click] { pointer-events: auto; }
-  .screen h1 { margin: 0 0 16px; font-size: 64px; letter-spacing: 4px; color: var(--accent); }
-  .screen p { margin: 8px 0; font-size: 18px; }
+  .screen h1 { margin: 0 0 16px; letter-spacing: 4px; color: var(--accent); }
+  .screen p { margin: 8px 0; }
   .key { color: var(--accent); }
   .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
-  #score { display: inline-block; font-size: 26px; color: var(--accent); }
+  #score { display: inline-block; color: var(--accent); }
   #score.pop { animation: pop .25s ease-out; }
   @keyframes pop { 0% { transform: scale(1.35); } }
   #banner { position: fixed; top: 22%; width: 100%; text-align: center; font-size: 56px; letter-spacing: 6px; color: var(--yellow); opacity: 0; pointer-events: none; }
@@ -27,7 +26,46 @@
   #powers > div { padding: 6px 14px; border-radius: 8px; font-size: 15px; letter-spacing: 2px; background: color-mix(in srgb, var(--background) 80%, transparent); border: 1px solid currentColor; min-width: 90px; text-align: center; }
   #powers b { display: block; height: 3px; margin-top: 4px; background: color-mix(in srgb, currentColor 25%, transparent); }
   #powers i { display: block; height: 100%; background: currentColor; }
-  #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
+  #help table { margin: 12px auto; text-align: left; }
+
+  :root { --bright: #f2f5ff; }
+  #hud { align-items:center; font-size:clamp(12px,1.9vmin,18px); letter-spacing:.08em; text-transform:uppercase; }
+  #hud .dim { color:var(--foreground); }
+  #score, #best { font-weight:bold; font-size:clamp(18px,3vmin,32px); }
+  #hud::before { content:""; position:absolute; inset:-16px -20px -30px; background:linear-gradient(var(--background),transparent); z-index:-1 }
+  body:has(#title.show, #help.show) #hud,
+  body:has(.screen.show) :is(#powers,#banner) { visibility:hidden }
+  .screen { background:color-mix(in srgb,var(--background) 62%,transparent); }
+  .screen > div { border:none; border-radius:0; background:none; padding:3vmin; max-height:94vh; }
+  .screen:not(#title) > div { background:color-mix(in srgb,var(--background) 92%,transparent); border-block:1px solid var(--accent); padding:4vmin 6vmin; }
+  .screen h1 { font:900 clamp(26px,7vmin,76px)/1 sans-serif; }
+  .screen p, #help table { font-size:clamp(11px,2vmin,19px); }
+  #help table { border-spacing:2vmin .65vmin; }
+  .screen .dim { color:color-mix(in srgb,var(--foreground) 80%,var(--background)); }
+  #title { color:var(--bright); }
+  #title h1 { color:white; }
+  #title p { margin:1.8vmin 0; }
+  #title strong { display:inline-block; padding:1.45vmin 3vmin; font:bold clamp(12px,1.85vmin,19px) monospace; letter-spacing:.16em; }
+  #title small { display:block; font-size:clamp(10px,1.5vmin,16px); margin-top:2.2vmin; }
+  #title b { color:white; font-size:1.15em; }
+  #banner { font-size:clamp(20px,5vmin,52px); text-shadow:0 2px 14px var(--background); }
+  @media(max-width:620px) {
+    #hud { inset:10px 8px auto; letter-spacing:0; }
+    #powers { gap:4px; }
+    #powers > div { min-width:0; font-size:11px; padding:5px; }
+  }
+
+  #title { background:linear-gradient(#060626b8,transparent 40%,transparent 65%,#04051aef); text-shadow:0 2px 6px #070425; }
+  #title h1 { position:absolute; inset:6vh 0 auto; font:bold italic min(13vw,14vh)/1 sans-serif; letter-spacing:-.07em; transform:scaleX(1.12); text-shadow:0 .04em #6453c1,0 .07em #231754,0 .09em #ec508e; }
+  #title h1 span { color:#8bffff; }
+  #title footer { position:absolute; inset:auto 0 3vh; }
+  #title strong { background:#90ffff; color:#131333; text-shadow:none; transform:skewX(-12deg); box-shadow:5px 4px #ef418c; }
+  #title small { margin-top:1.5vh; }
+  #hud { text-shadow:0 1px 5px var(--background); }
+  #telemetry { position:absolute; left:50%; transform:translateX(-50%); font-weight:bold; }
+  #hud #shards { color:var(--yellow); }
+  @media(max-width:680px) { #telemetry { display:none } }
+  @media(max-height:520px) { #title small { display:none } }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
      three.min.js beside the games, since a page opened from a file can load a
@@ -35,7 +73,7 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
-<div id="hud"><span><span id="score">0</span> <span id="shards" class="dim" style="margin-left: 8px"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
+<div id="hud"><span id="telemetry"></span><span><span id="score">0</span> <span id="shards" class="dim" style="margin-left: 8px"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
 
 <div id="banner"></div>
 <div id="powers">
@@ -45,10 +83,12 @@
 </div>
 
 <div id="title" class="screen show"><div>
-  <h1>HYPERLANE</h1>
-  <p>Race down the neon lanes. Dodge the walls, jump the barriers, slide under the bars, grab the shards.</p>
-  <p><span class="key">← →</span> lanes · <span class="key">↑</span> jump · <span class="key">↓</span> slide · <span class="key">Space</span> to start</p>
-  <p class="dim">? for all controls</p>
+  <h1>HYPER<span>LANE</span></h1>
+  <footer>
+    <strong>SPACE TO START</strong>
+    <p><b>← →</b> Lanes &nbsp; <b>↑</b> Jump &nbsp; <b>↓</b> Slide</p>
+    <small>Collect shards. Dodge walls. &nbsp; ? &nbsp; All controls</small>
+  </footer>
 </div></div>
 
 <div id="paused" class="screen"><div>
@@ -316,16 +356,136 @@ function glowMat(color, k = 1, extra = {}) {
   return new THREE.MeshStandardMaterial({ color: col(color), emissive: col(color), emissiveIntensity: GLOW * k, roughness: 0.45, ...extra });
 }
 
+let roadway, grid, skyline, jets;
+function texture(w, h, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  paint(canvas.getContext('2d'),w,h);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  return map;
+}
+
+function sunset(g,w,h) {
+  const sky = g.createLinearGradient(0,0,0,h);
+  sky.addColorStop(0,PALETTE.background);
+  sky.addColorStop(.42,DARK ? '#110f39' : '#a6c8ff');
+  sky.addColorStop(.64,DARK ? '#592679' : '#d5b5fd');
+  sky.addColorStop(.76,DARK ? '#dd4989' : '#ffab9c');
+  sky.addColorStop(.84,PALETTE.orange);
+  sky.addColorStop(1,PALETTE.background);
+  g.fillStyle = sky; g.fillRect(0,0,w,h);
+  g.translate(w/2,h*.69);
+  const glow = g.createRadialGradient(0,0,64,0,0,260);
+  glow.addColorStop(0,'#ff8654cc'); glow.addColorStop(1,'#ff446600');
+  g.fillStyle = glow; g.fillRect(-260,-260,520,520);
+  g.save();
+  g.beginPath(); g.arc(0,0,83,0,Math.PI*2); g.clip();
+  const sun = g.createLinearGradient(0,-83,0,83);
+  sun.addColorStop(0,'#fff9ad'); sun.addColorStop(.54,'#ff9556'); sun.addColorStop(1,'#ff2877');
+  g.fillStyle = sun;
+  g.fillRect(-84,-84,168,70);
+  for (let i = 0; i < 9; i++) g.fillRect(-84,-11+i*11,168,9-i*.9);
+  g.restore();
+  // Distant mountain ridges, drawn behind the streaming towers.
+  for (let layer = 0; layer < 3; layer++) {
+    g.fillStyle = mix('background','magenta',(.16-.06*layer)).getStyle();
+    g.beginPath(); g.moveTo(-w/2,h);
+    for (let x = -w/2; x <= w/2; x += 4) {
+      const a = x+layer*89;
+      const ridge = 56 + Math.sin(a*.021)*32 + Math.cos(a*.057)*13 + Math.cos(a*.36)*4;
+      g.lineTo(x,90+layer*9-ridge*Math.min(1,Math.abs(x)/220));
+    }
+    g.lineTo(w/2,h); g.fill();
+  }
+}
+
+function windows(g,w,h) {
+  g.fillStyle = DARK ? '#0d0c28' : '#767798'; g.fillRect(0,0,w,h);
+  for (let y = 8; y < h; y += 10) {
+    for (let x = 5; x < w; x += 10) {
+      const light = Math.sin(x*9.13+y*12.31)*43758.5453;
+      g.fillStyle = light%1 > .4 ? (y%40 === 8 ? PALETTE.magenta : PALETTE.cyan) : PALETTE.muted;
+      g.globalAlpha = light%1 > .4 ? .86 : .32;
+      g.fillRect(x,y,6,4);
+    }
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = PALETTE.magenta; g.fillRect(0,1,w,2);
+  g.fillStyle = PALETTE.cyan; g.fillRect(0,0,2,h*.32);
+}
+
+function asphalt(g,w,h) {
+  const base = DARK ? '#11112c' : '#c5c6df';
+  const edge = mix('accent',base,.55).getStyle();
+  const sheen = g.createLinearGradient(0,0,w,0);
+  for (const p of [0,.5,1]) sheen.addColorStop(p,p === .5 ? mix('magenta',base,.94).getStyle() : edge);
+  for (const p of [.1,.9]) sheen.addColorStop(p,base);
+  g.fillStyle = sheen; g.fillRect(0,0,w,h);
+  g.fillStyle = PALETTE.accent;
+  for (const x of [20,w-20]) {
+    g.fillRect(x,0,2,h);
+    for (let y = 0; y < h; y += 32) g.fillRect(x-5,y,12,16);
+  }
+  g.globalAlpha = .16;
+  for (const x of [177,335]) g.fillRect(x,0,2,h);
+  g.fillRect(0,0,w,2);
+  for (let x = 0; x < w; x += 4) g.fillRect(x,0,1,h);
+}
+
+// Use symbols as well as colour so the required move reads from a distance.
+function paintPanel(type) {
+  return texture(256,256,(g,w,h) => {
+    const color = PALETTE[({block:'red',low:'orange',high:'magenta',runner:'accent'})[type]];
+    g.fillStyle = color; g.fillRect(0,0,w,h);
+    g.fillStyle = DARK ? '#121031' : '#424467'; g.fillRect(10,10,236,236);
+    g.strokeStyle = color; g.lineWidth = 4; g.strokeRect(20,20,216,216);
+    g.fillStyle = color;
+    for (let x = 32; x <= 212; x += 24) {
+      g.fillRect(x,28,12,12); g.fillRect(x,216,12,12);
+    }
+    g.lineWidth = 23;
+    g.beginPath();
+    if (type === 'block') {
+      g.moveTo(70,70); g.lineTo(186,186); g.moveTo(70,186); g.lineTo(186,70);
+    } else if (type === 'runner') {
+      g.translate(128,128); g.rotate(Math.PI/4);
+      g.strokeRect(-42,-42,84,84); g.fillStyle = 'white'; g.fillRect(-18,-18,36,36);
+    } else {
+      if (type === 'high') { g.translate(0,h); g.scale(1,-1); }
+      for (const x of [75,181]) { g.moveTo(x-42,185); g.lineTo(x,72); g.lineTo(x+42,185); }
+    }
+    g.stroke();
+  });
+}
+
 function build() {
-  scene.fog = new THREE.Fog(PALETTE.background, 40, 100);
+  skyline = new THREE.Mesh(new THREE.PlaneGeometry(360,120),
+    new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
+  skyline.position.set(0,40,-105);
+  scene.add(skyline);
+
+  scene.fog = new THREE.Fog(PALETTE.background, 16, 98);
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 60 });
 
   groundMat = new THREE.MeshBasicMaterial({ color: PALETTE.background });
+  grid = texture(128,128,g => {
+    g.fillStyle = DARK ? '#080922' : PALETTE.background; g.fillRect(0,0,128,128);
+    g.fillStyle = mix('magenta',DARK ? '#080922' : 'background',.62).getStyle();
+    g.fillRect(0,0,128,2); g.fillRect(0,0,2,128);
+  });
+  grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
+  grid.repeat.set(100,100);
+  groundMat.map = grid;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   scene.add(ground);
-  const track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 220), new THREE.MeshBasicMaterial({ color: mix('background', 'muted', DARK ? 0.35 : 0.3) }));
+  roadway = texture(512,256,asphalt);
+  roadway.wrapT = THREE.RepeatWrapping;
+  roadway.repeat.y = 55;
+  const track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 220), new THREE.MeshBasicMaterial({ map:roadway }));
   track.rotation.x = -Math.PI / 2;
   track.position.z = -100;
   scene.add(track);
@@ -348,27 +508,36 @@ function build() {
   scene.add(dashes);
 
   // Towers either side of the track.
-  towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: mix('muted', 'background', DARK ? 0.1 : 0.6), roughness: 0.8 }), 70);
+  towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map:texture(128,512,windows) }), 70);
   for (let i = 0; i < 70; i++) {
     const side = i % 2 ? 1 : -1;
-    towerData.push({ x: side * (12 + random() * 22), h: 2 + random() * (random() < 0.2 ? 18 : 8), w: 1.5 + random() * 3, off: random() * 180 });
+    towerData.push({ x: side * (10 + random() * 19), h: 4 + random() * (random() < 0.2 ? 20 : 10), w: 1.5 + random() * 3, off: random() * 180 });
   }
   scene.add(towers);
 
   // Gates the player runs through.
   gateA = glowMat('cyan', 0.9); gateB = glowMat('magenta', 0.9);
-  const post = new THREE.BoxGeometry(0.3, 5.4, 0.3), beam = new THREE.BoxGeometry(11, 0.3, 0.3);
+  const post = new THREE.BoxGeometry(.14,4,.24), beam = new THREE.BoxGeometry(7.8,.13,.25);
+  const elbow = new THREE.BoxGeometry(.15,2.13,.25);
+  const foot = new THREE.BoxGeometry(.58,1.35,.75);
+  const housing = new THREE.MeshStandardMaterial({color:PALETTE.muted});
   for (let i = 0; i < 8; i++) {
     const g = new THREE.Group(), m = i % 2 ? gateA : gateB;
-    for (const side of [-1, 1]) { const p = new THREE.Mesh(post, m); p.position.set(side * 5.4, 2.7, 0); g.add(p); }
-    const b = new THREE.Mesh(beam, m); b.position.y = 5.4; g.add(b);
+    for (const side of [-1,1]) {
+      const p = new THREE.Mesh(post,m); p.position.set(side*5.4,2,0);
+      const corner = new THREE.Mesh(elbow,m);
+      corner.position.set(side*4.65,4.75,0); corner.rotation.z = side*Math.PI/4;
+      const base = new THREE.Mesh(foot,housing); base.position.set(side*5.4,.675,0);
+      g.add(p,corner,base);
+    }
+    const b = new THREE.Mesh(beam,m); b.position.y = 5.5; g.add(b);
     scene.add(g);
     arches.push(g);
   }
 
   // Stars.
   const starPos = new Float32Array(500 * 3);
-  for (let i = 0; i < 500; i++) starPos.set([(random() * 2 - 1) * 120, 6 + random() * 60, -110 - random() * 40], i * 3);
+  for (let i = 0; i < 500; i++) starPos.set([(random() * 2 - 1) * 120, 16 + random() * 55, -84 - random() * 18], i * 3);
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: mix('foreground', 'background', 0.3), size: 0.35, fog: false })));
@@ -381,6 +550,15 @@ function build() {
   mat.block = glowMat('red', 0.6);
   mat.low = glowMat('orange', 0.8);
   mat.high = glowMat('magenta', 0.8);
+  for (const type of ['block','low','high']) {
+    const face = new THREE.MeshBasicMaterial({map:paintPanel(type)});
+    const side = mat[type];
+    // Combine the four side faces into one draw call.
+    geo[type].clearGroups();
+    geo[type].addGroup(0,24,0);
+    geo[type].addGroup(24,12,1);
+    mat[type] = [side,face];
+  }
   mat.cable = new THREE.MeshBasicMaterial({ color: PALETTE.muted });
   mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
@@ -401,11 +579,30 @@ function build() {
   wave.position.y = 0.06;
   scene.add(wave);
 
-  player = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), glowMat('accent', 1.2, { roughness: 0.3 }));
+  player = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({map:paintPanel('runner'), emissive:0xffffff, roughness:.35}));
+  player.material.emissiveMap = player.material.map;
   player.castShadow = true;
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(player.geometry), new THREE.LineBasicMaterial({ color: DARK ? mix('accent', 'foreground', 0.6) : mix('accent', 'background', 0.7) }));
   player.add(edges);
   scene.add(player);
+
+  // Twin light trails taper behind the runner, independent of its flip.
+  const exhaust = texture(64,256,(g,w,h) => {
+    const fade = g.createLinearGradient(0,0,0,h);
+    fade.addColorStop(0,'white'); fade.addColorStop(1,'#ffffff00');
+    g.fillStyle = fade;
+    g.beginPath(); g.moveTo(0,0); g.lineTo(w,0); g.lineTo(w/2,h); g.fill();
+  });
+  jets = new THREE.Group();
+  const jetGeo = new THREE.PlaneGeometry(.15,2.8);
+  const jetMat = new THREE.MeshBasicMaterial({map:exhaust,color:tierCol,transparent:true,
+    depthWrite:false,blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
+  for (const side of [-1,1]) {
+    const jet = new THREE.Mesh(jetGeo,jetMat);
+    jet.rotation.x = -Math.PI/2; jet.position.set(side*.35,0,1.8);
+    jets.add(jet);
+  }
+  scene.add(jets);
 
   // What the cube wears: power-up gear, and more as the levels climb.
   shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), new THREE.MeshBasicMaterial({ color: col('cyan'), wireframe: true, transparent: true, opacity: 0.7 }));
@@ -442,6 +639,11 @@ function build() {
 }
 
 function resized() {
+  // Extend the sky at the sides without stretching the sun.
+  skyline.scale.x = Math.max(1,camera.aspect / 2.3);
+  skyline.material.map.repeat.x = skyline.scale.x;
+  skyline.material.map.offset.x = (1 - skyline.scale.x) / 2;
+
   composer?.setSize(innerWidth, innerHeight);
   composer?.setPixelRatio(Math.min(devicePixelRatio, 2));
 }
@@ -710,6 +912,7 @@ function draw(dt) {
   const running = state !== 'paused' && state !== 'help';
   if (state === 'title' && running) idle += dt * 14;
   const vd = dist + idle;
+  roadway.offset.y = grid.offset.y = (vd % 4) / 4;
 
   // Player: squash, slide, flip.
   const targetH = slideTimer > 0 ? SLIDE_H : STAND_H;
@@ -727,6 +930,12 @@ function draw(dt) {
   player.material.emissiveIntensity = GLOW * (1.2 + heat * 0.06) * (1 + (0.2 + heat * 0.04) * Math.sin(now * (8 + heat * 2)));
   player.visible = state !== 'over' && (invuln === 0 || Math.floor(now * 14) % 2 === 0);
   const cy = player.position.y, show = player.visible || invuln > 0;
+
+  jets.visible = show;
+  jets.position.set(px,py + .12,0);
+  jets.scale.set(sx,1,1 + .045*heat);
+  jets.rotation.y = (px - lane*LANE)*.12;
+  jets.children[0].material.color.copy(tierCol).multiplyScalar(DARK ? 2 : 1);
 
   // Power-up gear on the cube.
   shieldMesh.visible = show && power.shield;
@@ -755,7 +964,10 @@ function draw(dt) {
   // The world warms to the level's colour.
   const tint = Math.min(heat, 6) * (DARK ? 0.006 : 0.008);
   _c.set(PALETTE.background).lerp(tierCol, tint);
-  scene.background.copy(_c); scene.fog.color.copy(_c); groundMat.color.copy(_c);
+  scene.background.copy(_c);
+  scene.fog.color.copy(_c).lerp(col('magenta'),DARK ? .13 : .35);
+  skyline.material.color.set(0xffffff).lerp(tierCol,tint*5);
+  groundMat.color.copy(skyline.material.color);
   railMat.color.copy(tierCol).multiplyScalar(DARK ? 0.95 : 1);
   dashMat.color.copy(mix('foreground', 'background', DARK ? 0.35 : 0.2)).lerp(tierCol, Math.min(1, heat * 0.2));
   gateA.color.copy(tierCol); gateA.emissive.copy(tierCol);
@@ -773,6 +985,9 @@ function draw(dt) {
     wave.scale.setScalar(1 + waveT * 13);
     wave.material.opacity = (1 - waveT) * 0.8;
   } else wave.material.opacity = 0;
+
+  const readout = `LV ${tier+1}   /   ${Math.floor(dist)} M`;
+  if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
 
   // HUD chips for active power-ups.
   $('p-shield').hidden = !power.shield;
@@ -805,7 +1020,7 @@ function draw(dt) {
   });
   towers.instanceMatrix.needsUpdate = true;
   arches.forEach((g, i) => { g.position.z = ((i * 24 + vd) % 192) - 175; });
-  streaks.count = state === 'title' ? 0 : Math.min(90, Math.round(Math.max(0, heat - 0.5) * 16));
+  streaks.count = Math.min(90, 12 + Math.round(heat * 13));
   for (let i = 0; i < streaks.count; i++) {
     const t = streakData[i];
     _m.makeTranslation(t.x, t.y, ((t.off + vd * t.k) % 140) - 125);
@@ -842,7 +1057,7 @@ function draw(dt) {
   camera.fov = 58 + (s - 14) * 0.35;
   camera.updateProjectionMatrix();
   const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
-  const back = Math.max(7.5, 5.2 / Math.tan(halfH));
+  const back = Math.max(state === 'title' ? 9.8 : 7.5, 5.2 / Math.tan(halfH));
   camX = THREE.MathUtils.damp(camX, px * 0.55, 6, dt);
   camera.position.set(camX, 3.0 + back * 0.12 + py * 0.25, back);
   camera.lookAt(camX * 0.6, 1.0, -12);
