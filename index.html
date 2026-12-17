@@ -190,13 +190,18 @@ const saved = {
 
 // Seeded randomness, so #seed=1 plays the same round on every run.
 const FIXED_SEED = launchParam('seed') !== null;
-let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
-function random() {
-  _seed = (_seed + 0x6d2b79f5) >>> 0;
-  let t = Math.imul(_seed ^ (_seed >>> 15), _seed | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+const _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+function randomStream(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
+// Frame rate and sound settings must never change the hazard sequence.
+const random = randomStream(_seed);
+const effectRandom = randomStream(_seed ^ 0x9e3779b9);
 
 // Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
 let renderer;
@@ -264,18 +269,23 @@ addEventListener('resize', () => {
 // Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
 // frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
 const ACTIONS = {
-  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
-  action: ['Space', 'Enter'], pause: ['Escape', 'KeyP'], leave: ['KeyQ'], mute: ['KeyM'], help: ['Slash'],
+  left: ['ArrowLeft', 'a'], right: ['ArrowRight', 'd'], up: ['ArrowUp', 'w'], down: ['ArrowDown', 's'],
+  action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'],
 };
-const _held = new Set(), _pressed = new Set(), _stepPressed = new Set();
+const keyBinding = event => {
+  const key = event.key.toLowerCase();
+  return /^[a-z/?]$/.test(key) ? key : event.code;
+};
+const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
 let _inStep = false;
-const isHeld = action => ACTIONS[action].some(code => _held.has(code));
-const wasPressed = action => ACTIONS[action].some(code => (_inStep ? _stepPressed : _pressed).has(code));
+const isHeld = action => [..._held.values()].some(key => ACTIONS[action].includes(key));
+const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
 addEventListener('keydown', event => {
-  if (Object.values(ACTIONS).flat().includes(event.code)) event.preventDefault();
-  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(event.code));
-  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(event.code); _stepPressed.add(event.code); }
-  _held.add(event.code);
+  const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
+  if (Object.values(ACTIONS).flat().includes(key)) event.preventDefault();
+  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(key));
+  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(key); _stepPressed.add(key); }
+  _held.set(event.code, key);
   _unlockSound();
 });
 addEventListener('keyup', event => _held.delete(event.code));
@@ -320,7 +330,7 @@ function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
   if (_muted || _audio?.state !== 'running') return;
   const t = _audio.currentTime, buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate * seconds), _audio.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  for (let i = 0; i < data.length; i++) data[i] = effectRandom() * 2 - 1;
   const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
   source.buffer = buffer;
   filter.type = 'lowpass';
@@ -344,7 +354,7 @@ let _helpFrom = 'title';
 //   resized()          optional, at load and when the window changes: fit the camera
 //   screenInput(code)  optional, keys on the title and end screens; return true to keep a key from starting
 //   score              what the HUD shows; set it as the game goes
-//   random()           use instead of Math.random(), so #seed=1 plays the same round every time
+//   random()           use for game rules instead of effectRandom(), so #seed=1 plays the same round every time
 //   endRound(won, { title, detail })   call when the round is lost (false) or won (true)
 // =============================================================================
 const LANE = 2.4, SPAWN_AHEAD = 95, STAND_H = 1.25, SLIDE_H = 0.55, GRAVITY = 34, JUMP_V = 12, SLIDE_TIME = 0.65;
@@ -761,11 +771,11 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
   const c = col(color);
   for (let n = 0; n < count; n++) {
     const i = pNext; pNext = (pNext + 1) % P;
-    const a = Math.random() * Math.PI * 2, e = Math.random() * 2 - 1, s = spd * (0.4 + Math.random() * 0.6), r = Math.sqrt(1 - e * e);   // looks only: off the seeded stream
+    const a = effectRandom() * Math.PI * 2, e = effectRandom() * 2 - 1, s = spd * (0.4 + effectRandom() * 0.6), r = Math.sqrt(1 - e * e);   // looks only: off the seeded stream
     pPos.set([x, y, z], i * 3);
     pVel.set([Math.cos(a) * r * s, e * s + up, Math.sin(a) * r * s], i * 3);
     pCol.set([c.r, c.g, c.b], i * 3);
-    pLife[i] = life * (0.6 + Math.random() * 0.4);
+    pLife[i] = life * (0.6 + effectRandom() * 0.4);
   }
 }
 
@@ -1172,8 +1182,8 @@ function draw(dt) {
       trailTimer -= dt;
       if (trailTimer <= 0) {
         trailTimer = 0.02 / (1 + heat * 0.4);
-        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && Math.random() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
-        emit(px + (Math.random() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
+        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
+        emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
       }
     }
     const drift = state === 'playing' ? speed : 0;
@@ -1287,7 +1297,7 @@ function frame() {
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
   $('score').textContent = formatScore(score);
   shake = Math.max(0, shake - dt);
-  const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
+  const shakeX = (effectRandom() - 0.5) * shake, shakeY = (effectRandom() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;
   if (composer) composer.render(); else renderer.render(scene, camera);
