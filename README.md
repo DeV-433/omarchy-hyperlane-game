@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane
+# Hyperlane v1.0.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You're a glowing cube racing down a three-lane track at night. Dodge the walls, jump the barriers, slide under the bars and grab shards, while the track speeds up and the world changes colour around you.
 
@@ -126,3 +126,20 @@ The track speeds up steadily for about the first minute, then slowly after that.
 - [three.js](https://threejs.org) 0.180, loaded from the `three.min.js` Game Vibes keeps beside the games, so it plays offline
 - Web Audio for all sound effects (no audio files)
 - Built for Omarchy's Game Vibes launcher
+
+## Regression tests
+
+Run these commands from the game folder on Omarchy with Chromium, npm and
+Node.js installed. The test uses the shared `../three.min.js` and an isolated
+browser profile. It never reads or changes your saved scores.
+
+```bash
+deps=$(mktemp -d)
+npm install --prefix "$deps" --ignore-scripts --no-save playwright-core@1.56.1
+NODE_PATH="$deps/node_modules" node tests/game.cjs
+```
+
+Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
+CI verifies the renderer checksum and runs the game in ultrawide and portrait
+windows. It exercises keyboard controls, long frames, pause, restart and saved
+scores. Game versions use major.minor.patch in the page metadata.
