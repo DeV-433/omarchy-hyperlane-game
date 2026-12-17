@@ -1060,8 +1060,8 @@ function update(dt) {
 function draw(dt) {
   const running = state !== 'paused' && state !== 'help';
   if (!running) dt = 0;
-  if (state === 'title') idle += dt * 14;
-  if (state === 'playing' && launch < 1) launch = THREE.MathUtils.smootherstep(elapsed,0,.85);
+  if (state === 'title' && !reducedMotion.matches) idle += dt * 14;
+  if (state === 'playing' && launch < 1) launch = reducedMotion.matches ? 1 : THREE.MathUtils.smootherstep(elapsed,0,.85);
   const vd = dist + idle;
   roadway.offset.y = grid.offset.y = (vd % 4) / 4;
 
@@ -1297,7 +1297,7 @@ function frame() {
 
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
   $('score').textContent = formatScore(score);
-  shake = Math.max(0, shake - dt);
+  shake = reducedMotion.matches ? 0 : Math.max(0, shake - dt);
   const shakeX = (effectRandom() - 0.5) * shake, shakeY = (effectRandom() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;
