@@ -18,7 +18,135 @@ function harness() {
     tick();
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
+  function resume() {
+    const time = elapsed;
+    key('Escape');
+    check(state === 'countdown' && $('count').textContent === '3', 'start countdown');
+    for (const label of ['2','1','GO!']) {
+      tick(1);
+      check($('count').textContent === label && elapsed === time,'countdown freeze '+label);
+    }
+    check(state === 'playing','resume');
+  }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  function checkControls() {
+    for (const hz of [30,60,90,120,144,165,240]) {
+      startRound();
+      _accumulator = 0;
+      nextRow = Infinity;
+      for (const code of ['ArrowRight','Space'])
+        window.dispatchEvent(new KeyboardEvent('keydown',{code,key:code}));
+      tick(1/hz);
+      for (const code of ['ArrowRight','Space'])
+        window.dispatchEvent(new KeyboardEvent('keyup',{code,key:code}));
+      check(player.position.x > 0 && py > 0,'first rendered input frame at '+hz+' Hz');
+      for (let i=1; i<hz; i++) simulate(1/hz);
+      check(Math.abs(elapsed-1) <= STEP+.00001,'fixed step drift at '+hz+' Hz');
+    }
+    startRound();
+    nextRow = Infinity;
+    lane = -1;
+    px = -LANE;
+    _accumulator = 0;
+    press('ArrowRight');
+    press('ArrowRight');
+    simulate(1/60);
+    check(lane === 1,'rapid lane presses collapsed');
+    grounded = false;
+    py = .25;
+    vy = -6;
+    press('Space');
+    simulate(.08);
+    check(vy > 0 && !grounded,'early jump lost');
+    press('ArrowUp');
+    simulate(.1);
+    simulate(.1);
+    check(!jumpBuffer,'early jump expired');
+    _pressed.clear();
+    key('Escape');
+    key('Escape');
+    tick(2.91);
+    key('ArrowLeft');
+    tick(.1);
+    tick();
+    check(state === 'playing' && lane === 0,'missed launch input');
+    const runs = stats.runs;
+    key('KeyR','r');
+    check(restartWindow && elapsed > 0,'first R restarted');
+    window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyR',key:'r',repeat:true}));
+    tick();
+    check(stats.runs === runs,'held R restarted');
+    key('KeyR','r');
+    check(elapsed === 0 && stats.runs === runs+1,'second R restart');
+    key('Escape');
+    key('KeyR','r');
+    tick(2.1);
+    key('KeyR','r');
+    check(state === 'paused' && restartWindow,'restart timeout');
+    key('KeyR','r');
+    check(state === 'playing','paused restart');
+    key('F3');
+    check(!$('fps').hidden,'FPS toggle');
+    key('F3');
+    key('KeyC','c');
+    check(state === 'settings' && $('stats').childElementCount === 4,'settings');
+    key('Enter');
+    check(prefs.music,'music preference');
+    key('Enter');
+    key('ArrowUp');
+    key('ArrowRight');
+    check(prefs.quality === 'Medium','manual graphics');
+    key('ArrowLeft');
+    if (DARK) {
+      key('ArrowUp');
+      key('Enter');
+      check(!OLED,'OLED toggle');
+      key('Enter');
+    }
+    key('Escape');
+    check(state === 'paused','settings return');
+    resume();
+    const pad = {mapping:'standard',index:0,buttons:Array.from({length:16},()=>({pressed:false})),axes:[0,0]};
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
+    pad.axes[0] = -1;
+    tick();
+    tick();
+    check(lane === -1,'controller edge');
+    pad.buttons[9].pressed = true;
+    tick();
+    check(state === 'paused','controller pause');
+    pad.buttons[9].pressed = false;
+    pad.buttons[3].pressed = true;
+    tick();
+    check(state === 'settings','controller settings');
+    pad.buttons[1].pressed = true;
+    tick();
+    check(state === 'paused','controller back');
+    delete navigator.getGamepads;
+    tick();
+    resume();
+    const touchEvent = (type,x) => renderer.domElement.dispatchEvent(new PointerEvent(type,
+      {isPrimary:true,pointerId:3,pointerType:'touch',clientX:x,clientY:80,bubbles:true}));
+    touchEvent('pointerdown',100);
+    touchEvent('pointermove',155);
+    tick();
+    check(lane === 0,'swipe before release');
+    touchEvent('pointerup',210);
+    tick();
+    check(lane === 0,'duplicate touch');
+    power.magnet = 2.01;
+    tick();
+    check($('p-magnet').classList.contains('ending'),'expiry warning');
+    bestDistance = dist + 10;
+    tick();
+    check(recordLine.visible && recordLine.position.z < 0,'record marker');
+    crash(place('low',0,dist));
+    tick();
+    check(hitOutline.visible && $('impact').textContent.includes('jump'),'collision tip');
+    key('KeyR','r');
+    key('KeyR','r');
+    check(state === 'playing' && !hitOutline.visible,'game over restart');
+  }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
     reset();
@@ -123,7 +251,7 @@ function harness() {
     check(state === 'help', 'modifier closed help');
     key('Slash','?');
     check(state === 'paused', 'return to pause');
-    key('Escape');
+    resume();
   };
   window.runChecks = stage => {
     check(state === 'title', 'expected title');
@@ -133,20 +261,21 @@ function harness() {
     check(state === 'playing', 'start');
     if (stage === 'reload') {
       check(best >= 1234, 'saved best');
+      check(stats.runs > 0 && stats.distance > 0 && stats.longest > 0,'stats persistence');
       return;
     }
     window.dispatchEvent(new KeyboardEvent('keydown', { code:'ArrowRight', key:'ArrowRight' }));
     window.dispatchEvent(new Event('blur'));
     tick();
     check(state === 'paused' && elapsed === 0, 'focus loss pauses before simulation');
-    key('Escape');
+    resume();
     tick();
     check(lane === 0, 'stale movement after blur');
     key('Slash','?');
     check(state === 'help', 'help during run');
     key('Space',' ');
     check(state === 'paused', 'help closed without restarting');
-    key('Escape');
+    resume();
     reset();
     nextRow = Infinity;
     place('shield',0,.1,.95);
@@ -163,6 +292,7 @@ function harness() {
     check(!camX && waveT === 1 && !notes.size && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').classList.contains('pop'), 'round cleanup');
     checkClearance();
+    checkControls();
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');
     check(state === 'paused', 'layout-aware pause');
@@ -171,7 +301,7 @@ function harness() {
     tick(1);
     check(reducedMotion.matches ? shake === 0 : shake > 0, 'motion preference');
     check(score === frozen, 'pause');
-    key('Escape');
+    resume();
     check(state === 'playing', 'resume');
     const before = elapsed;
     tick(1);
