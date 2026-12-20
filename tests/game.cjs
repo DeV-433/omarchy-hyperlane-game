@@ -19,12 +19,31 @@ function harness() {
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  window.checkSeed = () => {
+    check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
+    const savedBefore = JSON.stringify(localStorage);
+    function course() {
+      startRound();
+      for (let i = 0; i < 12; i++) spawnPattern(nextRow);
+      return JSON.stringify(live.map(o => [o.type,o.d,o.x,o.y]));
+    }
+    const first = course();
+    score = 9000;
+    crash();
+    check(first === course(), 'seed replay on restart');
+    check(JSON.stringify(localStorage) === savedBefore, 'seeded run changed save');
+  };
   window.checkLayout = () => {
     reset();
     nextRow = Infinity;
     lane = 1;
     px = LANE;
     camX = px * .55;
+    score = 12345678;
+    dist = 1234567;
+    $('best').textContent = formatScore(score);
+    $('shards').textContent = '12345 shards';
+    power = { shield:true, magnet:5, double:5 };
     tick();
     const canvas = renderer.domElement;
     check(canvas.width * canvas.height <= 3686400, 'GPU pixel budget');
@@ -34,11 +53,39 @@ function harness() {
       const rail = new THREE.Vector3(x,0,0).project(camera);
       check(Math.abs(rail.x) < 1 && Math.abs(rail.y) < 1, 'rail clipped ' + innerWidth);
     }
+    const rect = el => el.getBoundingClientRect();
+    const inside = el => {
+      const r = rect(el);
+      check(r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+        el.id + ' clipped at ' + innerWidth);
+    };
+    const fields = [...$('hud').children].filter(el => el.offsetWidth).map(rect).sort((a,b) => a.left-b.left);
+    for (let i = 1; i < fields.length; i++)
+      check(fields[i-1].right <= fields[i].left, 'HUD overlap at ' + innerWidth);
+    for (const el of [...$('hud').children,...$('powers').children]) inside(el);
+    const chips = [...$('powers').children].map(rect);
+    check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
     check(shardBatch.count === 0, 'clear batch on restart');
     key('Escape');
     const frames = renderer.info.render.frame;
     tick();
     check(renderer.info.render.frame === frames, 'paused rendering');
+    inside($('paused').firstElementChild);
+    show('over');
+    inside($('over').firstElementChild);
+    show('title');
+    const titleText = document.createRange();
+    titleText.selectNodeContents($('title').querySelector('h1'));
+    const heading = rect(titleText), footer = rect($('title').querySelector('footer'));
+    check(heading.left >= 0 && heading.right <= innerWidth && heading.bottom < footer.top &&
+      footer.bottom <= innerHeight, 'title overlap at ' + innerWidth);
+    show('paused');
+    key('Slash','?');
+    inside($('help').firstElementChild);
+    key('ShiftLeft','Shift');
+    check(state === 'help', 'modifier closed help');
+    key('Slash','?');
+    check(state === 'paused', 'return to pause');
     key('Escape');
   };
   window.runChecks = stage => {
@@ -51,6 +98,33 @@ function harness() {
       check(best >= 1234, 'saved best');
       return;
     }
+    window.dispatchEvent(new KeyboardEvent('keydown', { code:'ArrowRight', key:'ArrowRight' }));
+    window.dispatchEvent(new Event('blur'));
+    tick();
+    check(state === 'paused' && elapsed === 0, 'focus loss pauses before simulation');
+    key('Escape');
+    tick();
+    check(lane === 0, 'stale movement after blur');
+    key('Slash','?');
+    check(state === 'help', 'help during run');
+    key('Space',' ');
+    check(state === 'paused', 'help closed without restarting');
+    key('Escape');
+    reset();
+    nextRow = Infinity;
+    place('shield',0,.1,.95);
+    place('block',0,.2);
+    steps(2);
+    check(!power.shield && invuln > 0 && state === 'playing', 'shield consumed');
+    place('magnet',0,dist,.95);
+    place('double',0,dist,.95);
+    place('shard',-1,dist+5,.8);
+    steps(50);
+    check(shards === 1 && score > 60 && score < 65, 'magnet and double collection');
+    camX = 1;
+    startRound();
+    check(!camX && waveT === 1 && !notes.size && !power.magnet && !power.double &&
+      !$('banner').classList.contains('flash') && !$('score').classList.contains('pop'), 'round cleanup');
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');
     check(state === 'paused', 'layout-aware pause');
@@ -66,6 +140,12 @@ function harness() {
     check(elapsed > before && elapsed - before <= 0.10001, 'slow frame clamp');
     key('ArrowLeft');
     check(lane === -1, 'lane');
+    for (const code of ['ArrowLeft','ArrowRight'])
+      window.dispatchEvent(new KeyboardEvent('keydown', {code,key:code}));
+    tick();
+    for (const code of ['ArrowLeft','ArrowRight'])
+      window.dispatchEvent(new KeyboardEvent('keyup', {code,key:code}));
+    check(lane === -1, 'opposing keys moved player off outer lane');
     key('Space', ' ');
     check(!grounded && py > 0, 'jump');
     key('ArrowDown');
@@ -107,6 +187,12 @@ function harness() {
     check(state === 'over' && document.querySelector('#over.show'), 'game over');
     key('Space', ' ');
     check(state === 'playing' && score === 0, 'restart');
+    score = best + .75;
+    crash();
+    check(!$('over-best').textContent, 'fractional tie marked as record');
+    renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', {button:0}));
+    tick();
+    check(state === 'playing', 'pointer restart');
     tick();
     reset();
     nextRow = Infinity;
@@ -146,7 +232,7 @@ function harness() {
       const run = stage => page.evaluate(stage => window.runChecks(stage), stage);
       await page.goto(url);
       console.log(await run('round'));
-      const sizes = light ? [[320, 800], [1366, 768]] : [[1280, 360], [540, 960], [960, 600]];
+      const sizes = light ? [[320, 800], [1366, 768]] : [[1280, 360], [540, 960], [960, 600], [1024, 1024], [1920, 540], [568, 280]];
       for (const [width, height] of sizes) {
         await page.setViewportSize({width, height});
         await page.evaluate(async () => {
@@ -158,6 +244,15 @@ function harness() {
       await page.reload();
       await run('reload');
 
+      if (light) {
+        await page.evaluate(() => {
+          localStorage.setItem('omarchy-game:hyperlane:best', '{}');
+          localStorage.setItem('omarchy-game:hyperlane:muted', '"false"');
+        });
+        await page.goto(pathToFileURL(file).href + '#seed=42&palette=null');
+        await page.reload();
+        await page.evaluate(() => window.checkSeed());
+      }
       await page.close();
     }
     assert.deepEqual(errors, []);

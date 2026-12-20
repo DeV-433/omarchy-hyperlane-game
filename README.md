@@ -74,7 +74,9 @@ Run as far as you can. You lose the moment you hit anything, unless you have a s
 | <kbd>M</kbd> | Sound on or off |
 | <kbd>?</kbd> | Show the controls |
 
-The game also pauses on its own when its window loses focus.
+The game pauses when its window loses focus or you open help during a run. Close help with any key, then press <kbd>Esc</kbd> or <kbd>P</kbd> to resume.
+
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave your saved best and sound settings untouched.
 
 ### Obstacles
 
