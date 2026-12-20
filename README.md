@@ -57,6 +57,8 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
+Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+
 ## How to play
 
 Run as far as you can. You lose the moment you hit anything, unless you have a shield.
@@ -71,12 +73,21 @@ Run as far as you can. You lose the moment you hit anything, unless you have a s
 | <kbd>Space</kbd> or click | Start, or play again |
 | <kbd>Esc</kbd> or <kbd>P</kbd> | Pause and resume. On the title or end screen, go back to Game Vibes |
 | <kbd>Q</kbd> (while paused) | Go back to Game Vibes |
-| <kbd>M</kbd> | Sound on or off |
+| <kbd>R</kbd> twice | Restart during play, pause, countdown or game over. Confirm within two seconds |
+| <kbd>C</kbd> | Settings and lifetime stats. Use ↑ ↓ to select, ← → or Enter to change, Esc to return |
+| <kbd>F3</kbd> | Toggle FPS |
+| <kbd>M</kbd> | Mute or unmute all sound |
 | <kbd>?</kbd> | Show the controls |
 
 The game pauses when its window loses focus or you open help during a run. Close help with any key, then press <kbd>Esc</kbd> or <kbd>P</kbd> to resume.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave your saved best and sound settings untouched.
+Resuming gives you a three-second countdown with rising tones. Press pause again to cancel. The last 120 milliseconds accept moves for launch. During play, a jump pressed up to 120 milliseconds before landing carries into your next jump. Two fast taps can cross both lanes.
+
+**Touch** — Tap to start and swipe left, right, up or down. Use the pause button for a break. Tap Restart twice to confirm.
+
+**Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
+
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched.
 
 ### Obstacles
 
@@ -93,11 +104,13 @@ Obstacles come in patterns: walls with one open lane, zig-zags you have to weave
 - You earn points for the distance you run, and faster running earns them faster.
 - Each **shard** (a spinning yellow crystal) is worth **25 points**. Shards often mark the safe lane, or follow the arc of a good jump.
 - A chime plays and a banner shows every 1,000 points.
-- Your best score is saved and shown in the top right.
+- Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
+- Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
+- After a crash, the obstacle is briefly outlined and the results show which move would have cleared it.
 
 ### Power-ups
 
-The first power-up appears about 15 seconds in, then about every 30–40 seconds. Each one sits in the safe lane of a wall pattern, so you can always reach it.
+Timed power-ups show the remaining seconds and sound warning tones during the final two seconds. The first power-up appears about 15 seconds in, then about every 30–40 seconds. Each one sits in the safe lane of a wall pattern, so you can always reach it.
 
 | Power-up | Looks like | What it does |
 |---|---|---|
@@ -149,5 +162,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard controls, long frames, pause, restart and saved
-scores. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Game versions use major.minor.patch in the page metadata.
