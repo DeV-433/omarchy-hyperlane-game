@@ -439,6 +439,7 @@ addEventListener('keydown', event => {
 });
 addEventListener('keyup', event => _held.delete(event.code));
 function loseFocus() {
+  clearNotes();
   _held.clear();
   _pressed.clear();
   _clicks.clear();
@@ -497,50 +498,81 @@ function pickPlane(y = 0) {
   return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
 }
 
-// Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
+// Schedule tones and noise on the audio clock, including multi-note chimes.
 let _audio = null, _muted = saved.get('muted', false);
-function _unlockSound() {
-  try { _audio ??= new AudioContext({latencyHint:'interactive'});
-    if (_audio.state === 'suspended') _audio.resume().catch(() => {}); } catch {}
-}
+let output = null;
 const notes = new Set();
+const pendingAudio = [];
+function _unlockSound() {
+  try {
+    if (!_audio || _audio.state === 'closed') {
+      clearNotes();
+      _audio = new AudioContext({latencyHint:'interactive'});
+      _audio.onstatechange = flushAudio;
+    }
+    if (_audio.state !== 'running') _audio.resume().catch(() => {});
+  } catch {} // Gameplay still works without Web Audio.
+}
+function flushAudio() {
+  if (_audio?.state !== 'running') return;
+  const now = performance.now();
+  for (const cue of pendingAudio.splice(0)) {
+    if (now < cue.expiry) cue.play();
+  }
+}
+function audible(music, retry) {
+  if (_muted || !(music ? prefs.music : prefs.effects) || !_audio) return false;
+  if (_audio.state === 'running') return true;
+  // Keep the first input audible during startup, but never replay old events
+  // after a long autoplay block or device interruption.
+  if (pendingAudio.length === 8) pendingAudio.shift();
+  pendingAudio.push({play:retry, expiry:performance.now()+250});
+  return false;
+}
 function clearNotes() {
-  for (const id of notes) clearTimeout(id);
+  pendingAudio.length = 0;
+  if (!output) return;
+  const end = _audio.currentTime + .006;
+  output.gain.setValueAtTime(1,_audio.currentTime);
+  output.gain.linearRampToValueAtTime(0,end);
+  for (const source of notes) source.stop(end);
   notes.clear();
+  output = null;
 }
-function noteAfter(delay, ...args) {
-  const id = setTimeout(() => {
-    notes.delete(id);
-    if (state === 'playing') sound(...args);
-  }, delay);
-  notes.add(id);
+function playSource(source, node, t, seconds, volume) {
+  if (!output) {
+    output = _audio.createGain();
+    output.connect(_audio.destination);
+  }
+  const envelope = _audio.createGain();
+  envelope.gain.setValueAtTime(0,t);
+  envelope.gain.linearRampToValueAtTime(volume,t+.003);
+  envelope.gain.exponentialRampToValueAtTime(.0001,t+seconds);
+  node.connect(envelope).connect(output);
+  notes.add(source);
+  source.onended = () => notes.delete(source);
+  source.start(t);
+  source.stop(t+seconds);
 }
-function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15, music = false) {
-  if (_muted || !(music ? prefs.music : prefs.effects) || _audio?.state !== 'running') return;
-  const t = _audio.currentTime, osc = _audio.createOscillator(), gain = _audio.createGain();
+function sound(freq = 440, seconds = .1, type = 'square', slideTo = freq, volume = .15, music = false, delay = 0) {
+  if (!audible(music, () => sound(freq,seconds,type,slideTo,volume,music,delay))) return;
+  const t = _audio.currentTime + delay, osc = _audio.createOscillator();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, t);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-  osc.connect(gain).connect(_audio.destination);
-  osc.start(t);
-  osc.stop(t + seconds);
+  osc.frequency.setValueAtTime(freq,t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1,slideTo),t+seconds);
+  playSource(osc,osc,t,seconds,volume);
 }
-// Noise for knocks, thuds, explosions and mechanical clicks: lower `tone` sounds duller.
-function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
-  if (_muted || !prefs.effects || _audio?.state !== 'running') return;
-  const t = _audio.currentTime, buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate * seconds), _audio.sampleRate);
+function noise(seconds = .15, volume = .2, tone = 2000) {
+  if (!audible(false, () => noise(seconds,volume,tone))) return;
+  const buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate*seconds), _audio.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = effectRandom() * 2 - 1;
-  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
+  for (let i = 0; i < data.length; i++) data[i] = effectRandom()*2-1;
+  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter();
   source.buffer = buffer;
   filter.type = 'lowpass';
   filter.frequency.value = tone;
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-  source.connect(filter).connect(gain).connect(_audio.destination);
-  source.start(t);
+  source.connect(filter);
+  playSource(source,filter,_audio.currentTime,seconds,volume);
 }
 
 const $ = id => document.getElementById(id);
@@ -1224,7 +1256,7 @@ function grabPower(type, x, y) {
   flashWave(POWER_COLOR[type]);
   impulse(.14,1); cheer = .6;
   banner({ shield: 'SHIELD', magnet: 'MAGNET', double: 'DOUBLE SCORE' }[type]);
-  [523, 659, 784, 1046].forEach((f, i) => noteAfter(i * 55, f, 0.12, 'square', f, 0.06));
+  [523, 659, 784, 1046].forEach((f, i) => sound(f, .12, 'square', f, .06, false, i*.055));
 }
 
 function levelUp(next) {
@@ -1232,7 +1264,7 @@ function levelUp(next) {
   flashWave(TIERS[tier]);
   impulse(.23,1); cheer = .6;
   sound(220, 0.5, 'sawtooth', 880, 0.06);
-  noteAfter(250, 880, 0.25, 'square', 1320, 0.05);
+  sound(880, .25, 'square', 1320, .05, false, .25);
   emit(px, py + 0.6, 0, TIERS[tier], 50, 8, 2, 0.8);
 }
 
@@ -1250,9 +1282,9 @@ function crash(obstacle) {
   emit(px, py + h / 2, 0, 'red', 40, 6, 2, 1.1);
   emit(px, py + h / 2, 0, 'foreground', 20, 12, 1, 0.6);
   player.visible = false;
+  endRound(false, { title: 'WIPEOUT', detail: `${Math.floor(dist).toLocaleString()} m · level ${tier + 1} · ${shards} shards · score ${formatScore(score)}` });
   noise(0.7, 0.35, 700);
   sound(220, 0.5, 'sawtooth', 40, 0.12);
-  endRound(false, { title: 'WIPEOUT', detail: `${Math.floor(dist).toLocaleString()} m · level ${tier + 1} · ${shards} shards · score ${formatScore(score)}` });
 }
 
 function update(dt) {
@@ -1370,7 +1402,7 @@ function update(dt) {
 
   if (score >= milestone) {
     milestone += 1000;
-    sound(660, 0.1, 'square', 660, 0.07); noteAfter(90, 990, 0.18, 'square', 990, 0.07);
+    sound(660, 0.1, 'square', 660, 0.07); sound(990, .18, 'square', 990, .07, false, .09);
     banner(formatScore(milestone - 1000));
   }
 }
@@ -1617,7 +1649,7 @@ const prefs = {
 };
 if (!Object.hasOwn(qualityScale,prefs.quality)) prefs.quality = 'High';
 const options = [
-  ['music','Music'], ['effects','Sound effects'], ['motion','Camera motion'],
+  ['music','Music'], ['effects','Sound effects'], ['muted','Mute all'], ['motion','Camera motion'],
   ...(DARK ? [['bloom','Bloom'],['oled','OLED mode']] : []), ['quality','Graphics'],
 ];
 const stats = {runs:0,distance:0,shards:0,longest:0};
@@ -1646,15 +1678,22 @@ function refreshMenu() {
   for (const [i,[key]] of options.entries()) {
     const button = $('options').children[i];
     button.classList.toggle('selected',i === selection);
-    const value = prefs[key];
+    const value = key === 'muted' ? _muted : prefs[key];
     button.lastChild.textContent = key === 'motion' && motionPreference.matches ? 'System off' :
       typeof value === 'boolean' ? (value ? 'On' : 'Off') : value;
   }
   $('settings').querySelector('h1').textContent = _muted ? 'SETTINGS · MUTED' : 'SETTINGS';
   $('options').children[selection].scrollIntoView({block:'nearest'});
 }
+function toggleMute() {
+  _muted = !_muted;
+  if (_muted) clearNotes();
+  saved.set('muted', _muted);
+  if (state === 'settings') refreshMenu();
+}
 function changeOption(direction) {
   const [key] = options[selection];
+  if (key === 'muted') return toggleMute();
   if (key === 'quality') {
     const levels = Object.keys(qualityScale);
     prefs.quality = levels[(levels.indexOf(prefs.quality)+direction+levels.length)%levels.length];
@@ -1662,10 +1701,6 @@ function changeOption(direction) {
   } else {
     prefs[key] = !prefs[key];
     if (key === 'motion' && motionPreference.matches) prefs.motion = true;
-    if ((key === 'music' || key === 'effects') && prefs[key] && _muted) {
-      _muted = false;
-      saved.set('muted',false);
-    }
     if (key === 'oled') {
       OLED = prefs.oled;
       document.documentElement.classList.toggle('oled',OLED);
@@ -1819,7 +1854,7 @@ function show(next) {
   $('notice').hidden = $('count').hidden = true;
   $('touchPause').hidden = !touchMode || (next !== 'playing' && next !== 'countdown');
 
-  if (next !== 'playing') clearNotes();
+  clearNotes();
   state = next;
   for (const id of ['title', 'paused', 'over', 'help','settings']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
 }
@@ -1890,11 +1925,7 @@ function frame() {
   }
   if (goTime > 0 && (goTime -= dt) <= 0) $('count').hidden = true;
   if (restartWindow > 0 && (restartWindow -= rawDt) <= 0) $('notice').hidden = true;
-  if (wasPressed('mute')) {
-    _muted = !_muted;
-    saved.set('muted', _muted);
-    if (state === 'settings') refreshMenu();
-  }
+  if (wasPressed('mute')) toggleMute();
   if (state === 'settings') {
     menuInput();
   } else if (state === 'help') {

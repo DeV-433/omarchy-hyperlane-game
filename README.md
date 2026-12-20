@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
-Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
 
 ## How to play
 
@@ -162,4 +162,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Offline Web Audio checks cover pickup timing, muting, pause and crash sounds. Game versions use major.minor.patch in the page metadata.
