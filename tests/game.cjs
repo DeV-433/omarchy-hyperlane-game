@@ -19,8 +19,32 @@ function harness() {
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  window.checkLayout = () => {
+    reset();
+    nextRow = Infinity;
+    lane = 1;
+    px = LANE;
+    camX = px * .55;
+    tick();
+    const canvas = renderer.domElement;
+    check(canvas.width * canvas.height <= 3686400, 'GPU pixel budget');
+    check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'resize fit');
+    check(Math.abs(camera.aspect - innerWidth / innerHeight) < .001, 'projection aspect');
+    for (const x of [-3.9, 3.9]) {
+      const rail = new THREE.Vector3(x,0,0).project(camera);
+      check(Math.abs(rail.x) < 1 && Math.abs(rail.y) < 1, 'rail clipped ' + innerWidth);
+    }
+    check(shardBatch.count === 0, 'clear batch on restart');
+    key('Escape');
+    const frames = renderer.info.render.frame;
+    tick();
+    check(renderer.info.render.frame === frames, 'paused rendering');
+    key('Escape');
+  };
   window.runChecks = stage => {
     check(state === 'title', 'expected title');
+    check(document.documentElement.classList.contains('oled') ===
+      (DARK && stage !== 'reload'), 'OLED defaults and opt-out');
     key('Space', ' ');
     check(state === 'playing', 'start');
     if (stage === 'reload') {
@@ -84,10 +108,18 @@ function harness() {
     key('Space', ' ');
     check(state === 'playing' && score === 0, 'restart');
     tick();
+    reset();
+    nextRow = Infinity;
+    for (let i = 0; i < 24; i++) place('shard', i % 3 - 1, 4 + i * 2, .8);
+    renderer.info.autoReset = false;
+    renderer.info.reset();
+    tick();
     const canvas = renderer.domElement;
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
-    return { width: innerWidth, height: innerHeight, geometries: renderer.info.memory.geometries };
+    check(shardBatch.count === 24, 'shards batched');
+    check(renderer.info.render.calls < 65, 'draw call budget');
+    return { calls: renderer.info.render.calls, width: innerWidth, height: innerHeight, geometries: renderer.info.memory.geometries };
   };
 }
 
@@ -105,7 +137,7 @@ function harness() {
       args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
     const errors = [];
     for (const [width, height, light] of [[1260, 540, false], [420, 720, true]]) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await browser.newPage({ deviceScaleFactor: light ? 2 : 1, viewport: { width, height } });
       await page.emulateMedia({ reducedMotion: light ? 'reduce' : 'no-preference' });
       page.on('pageerror', error => errors.push(error.message));
       page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
@@ -114,6 +146,15 @@ function harness() {
       const run = stage => page.evaluate(stage => window.runChecks(stage), stage);
       await page.goto(url);
       console.log(await run('round'));
+      const sizes = light ? [[320, 800], [1366, 768]] : [[1280, 360], [540, 960], [960, 600]];
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({width, height});
+        await page.evaluate(async () => {
+          await new Promise(requestAnimationFrame);
+          window.checkLayout();
+        });
+      }
+      await page.goto(url + '&oled=0');
       await page.reload();
       await run('reload');
 

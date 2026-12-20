@@ -51,6 +51,12 @@ Everything runs offline; nothing is fetched from the internet. Outside Omarchy t
 
 ---
 
+## Display and performance
+
+The camera keeps all three lanes in view and rises on narrow portrait screens. On ultrawides, the score and best stay near the track. The 3D scene uses up to 3.69 million pixels (2560 × 1440 at 16:9), so very large displays may look softer. Text stays at the display’s native resolution.
+
+Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
+
 ## How to play
 
 Run as far as you can. You lose the moment you hit anything, unless you have a shield.
