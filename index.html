@@ -71,7 +71,7 @@
   /* Keep the live scene visible while the title leaves. */
   #title:not(.show) { display:grid; opacity:0; visibility:hidden; transition:opacity .32s, visibility 0s .32s; }
   #title > div { transition:transform .4s ease-in; }
-  body:not(:has(.screen.show)) #hud { animation:arrive .45s ease-out both; }
+  html:not(.oled) body:not(:has(.screen.show)) #hud { animation:arrive .45s ease-out both; }
   @keyframes arrive { from { opacity:0; transform:translateY(-10px) } }
 
   #title h1, #title footer { transition:transform .38s ease-in; }
@@ -83,10 +83,25 @@
     #title, #title *, #hud { animation:none !important; transition:none !important; }
   }
   body > canvas:not(#ink) { width:100%; height:100%; }
-  #hud { max-width: min(160vh, 1500px); margin-inline:auto; }
+  #hud { max-width:clamp(660px,160vh,1500px); margin-inline:auto; gap:8px; }
+  #hud > span:not(#telemetry) { display:flex; align-items:baseline; gap:10px; }
+  #p-shield::after { content:""; height:7px; }
+  #powers > div { box-sizing:border-box; min-height:40px; display:grid; align-content:center; }
+  #powers > div[hidden] { display:none; }
+  #score { transform-origin:left center; }
+  @media(max-width:960px), (max-height:550px) {
+    #hud > span:not(#telemetry) { flex-direction:column; gap:2px; align-items:flex-start; }
+    #hud > span:last-child { flex-direction:column-reverse; align-items:flex-end; }
+    #powers > div { min-height:34px; }
+  }
+  @media(max-height:300px) {
+    .screen h1 { margin-bottom:4px; }
+    .screen p { margin:4px 0; }
+    #hud { inset:5px 10px auto; }
+  }
   #powers i { transform-origin:left; }
   .screen > div { box-sizing:border-box; max-width:100vw; }
-  #help > div { overflow:auto; pointer-events:auto; }
+  #help > div { overflow:auto; pointer-events:auto; max-width:calc(100vw - 12px); }
   @media(max-height:420px) {
     #help > div { padding:4px 2vw; }
     #help h1, #help table, #help p { margin:2px auto; }
@@ -96,7 +111,6 @@
   @media(max-width:480px) {
     #hud { font-size:10px; }
     #score, #best { font-size:15px; }
-    #shards { display:block; margin:0 !important; }
     #banner { letter-spacing:2px; font-size:5vw; }
     #powers > div { letter-spacing:1px; }
     .screen h1 { letter-spacing:1px; }
@@ -117,7 +131,10 @@
   }
   @keyframes idleDim { to { opacity:.55; } }
   @media(prefers-reduced-motion:reduce) {
-    .oled .screen > div { animation:none !important; }
+    .oled .screen > div, #score.pop { animation:none !important; }
+    #banner.flash { animation-name:fadeBanner; }
+    @keyframes fadeBanner { 15% { opacity:1; } }
+
   }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
@@ -127,7 +144,7 @@
 </head>
 <body>
 <canvas id="ink" aria-hidden="true" hidden></canvas>
-<div id="hud"><span id="telemetry"></span><span><span id="score">0</span> <span id="shards" class="dim" style="margin-left: 8px"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
+<div id="hud"><span id="telemetry"></span><span><span id="score">0</span> <span id="shards" class="dim"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
 
 <div id="banner"></div>
 <div id="powers">
@@ -211,8 +228,8 @@ function themed(fallback) {
   try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
   const palette = { ...fallback };
   for (const key of Object.keys(fallback)) {
-    const value = current[key];
-    if (key === 'mode' ? value === 'light' || value === 'dark' : /^#[0-9a-f]{6}$/i.test(value ?? '')) palette[key] = value;
+    const value = current?.[key];
+    if (key === 'mode' ? value === 'light' || value === 'dark' : typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) palette[key] = value;
   }
   return palette;
 }
@@ -227,8 +244,14 @@ for (const [key, value] of Object.entries(PALETTE)) document.documentElement.sty
 
 // Saved data. Storage can fail or hold junk; the game must still run.
 const saved = {
-  get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+  get(key, fallback) {
+    try {
+      const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`));
+      if (key === 'best') return Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? Math.floor(v) : fallback;
+      return typeof v === typeof fallback ? v : fallback;
+    } catch { return fallback; }
+  },
+  set(key, value) { if (FIXED_SEED) return; try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
   remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
 };
 
@@ -236,15 +259,17 @@ const saved = {
 const FIXED_SEED = launchParam('seed') !== null;
 const _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
 function randomStream(seed) {
-  return () => {
+  const next = () => {
     seed = (seed + 0x6d2b79f5) >>> 0;
     let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  next.snapshot = () => seed;
+  return next;
 }
 // Frame rate and sound settings must never change the hazard sequence.
-const random = randomStream(_seed);
+let random = randomStream(_seed);
 const effectRandom = randomStream(_seed ^ 0x9e3779b9);
 
 // Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
@@ -318,6 +343,8 @@ let _inStep = false;
 const isHeld = action => [..._held.values()].some(key => ACTIONS[action].includes(key));
 const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
 addEventListener('keydown', event => {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
+      ['Shift','Control','Alt','Meta'].includes(event.key)) return;
   const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
   if (Object.values(ACTIONS).flat().includes(key)) event.preventDefault();
   const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(key));
@@ -326,7 +353,17 @@ addEventListener('keydown', event => {
   _unlockSound();
 });
 addEventListener('keyup', event => _held.delete(event.code));
-addEventListener('blur', () => _held.clear());
+function loseFocus() {
+  _held.clear();
+  _pressed.clear();
+  _stepPressed.clear();
+  _clicks.clear();
+  _stepClicks.clear();
+  _accumulator = 0;
+  if (state === 'playing') show('paused');
+}
+addEventListener('blur', loseFocus);
+document.addEventListener('visibilitychange', () => { if (document.hidden) loseFocus(); });
 
 // The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
 // like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
@@ -349,6 +386,18 @@ function pickPlane(y = 0) {
 let _audio = null, _muted = saved.get('muted', false);
 function _unlockSound() {
   try { _audio ??= new AudioContext(); _audio.resume(); } catch {}
+}
+const notes = new Set();
+function clearNotes() {
+  for (const id of notes) clearTimeout(id);
+  notes.clear();
+}
+function noteAfter(delay, ...args) {
+  const id = setTimeout(() => {
+    notes.delete(id);
+    if (state === 'playing') sound(...args);
+  }, delay);
+  notes.add(id);
 }
 function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
   if (_muted || _audio?.state !== 'running') return;
@@ -401,7 +450,7 @@ const mix = (a, b, t) => col(a).lerp(col(b), t);
 
 let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
-let composer = null, bloom = null, idle = 0;
+let composer = null, bloom = null, idle = 0, visualTime = 0;
 const geo = {}, mat = {}, free = { block: [], low: [], high: [], shard: [], shield: [], magnet: [], double: [] };
 const POWERS = ['shield', 'magnet', 'double'], POWER_TIME = { magnet: 9, double: 10 };
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
@@ -875,6 +924,7 @@ function place(type, laneIdx, d, y = 0) {
   const mesh = free[type].pop() ?? makeMesh(type);
   if (type !== 'shard' && !mesh.parent) scene.add(mesh);
   mesh.visible = true;
+  if (type === 'shard') mesh.rotation.y = 0;
   const x = laneIdx * LANE;
   if (type === 'block') y = 1.2;
   if (type === 'low') y = 0.35;
@@ -963,6 +1013,15 @@ function spawnPattern(d) {
 
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
+  if (FIXED_SEED) random = randomStream(courseSeed);
+  if (state !== 'title') visualTime = 0;
+  camX = 0;
+  camera.fov = 58;
+  waveT = 1;
+  $('score').classList.remove('pop');
+  $('banner').classList.remove('flash');
+  gateB.color.set(PALETTE.magenta);
+  clearNotes();
   for (const o of live) { o.mesh.visible = false; if (!o.gone) free[o.type].push(o.mesh); }
   live = [];
   lane = 0; px = 0; py = 0; vy = 0; grounded = true; slideTimer = 0; slideQueued = false; squash = 0;
@@ -1000,7 +1059,7 @@ function grabPower(type, x, y) {
   flashWave(POWER_COLOR[type]);
   impulse(.14,1); cheer = .6;
   banner({ shield: 'SHIELD', magnet: 'MAGNET', double: 'DOUBLE SCORE' }[type]);
-  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => sound(f, 0.12, 'square', f, 0.06), i * 55));
+  [523, 659, 784, 1046].forEach((f, i) => noteAfter(i * 55, f, 0.12, 'square', f, 0.06));
 }
 
 function levelUp(next) {
@@ -1008,7 +1067,7 @@ function levelUp(next) {
   flashWave(TIERS[tier]);
   impulse(.23,1); cheer = .6;
   sound(220, 0.5, 'sawtooth', 880, 0.06);
-  setTimeout(() => sound(880, 0.25, 'square', 1320, 0.05), 250);
+  noteAfter(250, 880, 0.25, 'square', 1320, 0.05);
   emit(px, py + 0.6, 0, TIERS[tier], 50, 8, 2, 0.8);
 }
 
@@ -1041,8 +1100,12 @@ function update(dt) {
   const newTier = elapsed >= 140 ? 6 : Math.min(5, Math.floor(elapsed / 20));
   if (newTier > tier) levelUp(newTier);
 
-  if (wasPressed('left') && lane > -1) { lane--; impulse(.06,.24); sound(330, 0.05, 'triangle', 260, 0.06); }
-  if (wasPressed('right') && lane < 1) { lane++; impulse(.06,.24); sound(330, 0.05, 'triangle', 400, 0.06); }
+  const move = Number(wasPressed('right')) - Number(wasPressed('left'));
+  if (move && Math.abs(lane + move) <= 1) {
+    lane += move;
+    impulse(.06,.24);
+    sound(330, 0.05, 'triangle', move < 0 ? 260 : 400, 0.06);
+  }
   if ((wasPressed('up') || wasPressed('action')) && grounded) {
     impulse(.08,.46);
     vy = JUMP_V; grounded = false; slideTimer = 0;
@@ -1123,7 +1186,7 @@ function update(dt) {
 
   if (score >= milestone) {
     milestone += 1000;
-    sound(660, 0.1, 'square', 660, 0.07); setTimeout(() => sound(990, 0.18, 'square', 990, 0.07), 90);
+    sound(660, 0.1, 'square', 660, 0.07); noteAfter(90, 990, 0.18, 'square', 990, 0.07);
     banner(formatScore(milestone - 1000));
   }
 }
@@ -1146,7 +1209,8 @@ function draw(dt) {
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z, (lane * LANE - px) * -0.18, 14, dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
   player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
-  const now = performance.now() / 1000;
+  visualTime += dt;
+  const now = visualTime;
   if (running) {
     const focus = slideTimer > 0 || Math.abs(lane*LANE-px) > .2;
     const mood = invuln > .9 ? 'hurt' : focus ? 'focus' : !grounded ? 'air'
@@ -1156,8 +1220,9 @@ function draw(dt) {
   heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
   tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
   player.material.emissiveIntensity = GLOW * (1.2 + heat * 0.06) * (1 + (0.2 + heat * 0.04) * Math.sin(now * (8 + heat * 2)));
-  player.visible = state !== 'over' && (invuln === 0 || Math.floor(now * 14) % 2 === 0);
-  const cy = player.position.y, show = player.visible || invuln > 0;
+  const wipedOut = state === 'over' || (state === 'help' && _helpFrom === 'over');
+  player.visible = !wipedOut && (invuln === 0 || Math.floor(now * 14) % 2 === 0);
+  const cy = player.position.y, show = !wipedOut && (player.visible || invuln > 0);
 
   jets.visible = show;
   jets.position.set(px,py + .12,0);
@@ -1175,14 +1240,14 @@ function draw(dt) {
   magnetRing.scale.setScalar(1 + 0.12 * Math.sin(now * 10));
 
   // Level gear: a spinning shell from level 3, orbiting satellites from level 2.
-  shell.visible = show && heat > 2;
-  shell.material.opacity = THREE.MathUtils.clamp(heat - 2, 0, 1) * 0.85;
+  shell.visible = show && heat > 1;
+  shell.material.opacity = THREE.MathUtils.clamp(heat - 1, 0, 1) * 0.85;
   shell.material.color.copy(tierCol);
   shell.position.set(px, cy, 0);
   shell.rotation.set(now * 1.3, now * 0.9, now * 0.5);
   shell.scale.setScalar(0.9 + 0.08 * Math.sin(now * 5));
   satellites.forEach((sat, i) => {
-    sat.visible = show && heat > i + 1.5;
+    sat.visible = show && heat > i + .5;
     const a = now * (2.5 + heat * 0.3) + i * Math.PI * 2 / 3;
     sat.position.set(px + Math.cos(a) * 1.15, cy + Math.sin(a * 1.7) * 0.35, Math.sin(a) * 1.15);
     sat.rotation.set(a, a * 1.3, 0);
@@ -1323,6 +1388,7 @@ function draw(dt) {
 $('best').textContent = best === null ? '—' : formatScore(best);
 
 function show(next) {
+  if (next !== 'playing') clearNotes();
   state = next;
   for (const id of ['title', 'paused', 'over', 'help']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
 }
@@ -1338,6 +1404,7 @@ function startRound() {
 function endRound(won, { title, detail } = {}) {
   if (state !== 'playing') return;
   // A first round that scored nothing sets no best worth cheering.
+  score = Math.floor(score);
   const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
   if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
   $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
@@ -1358,8 +1425,8 @@ function frame() {
   if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
   if (state === 'help') {
     if (_pressed.size) show(_helpFrom);
-  } else if (wasPressed('help') && state !== 'playing') {
-    _helpFrom = state;
+  } else if (wasPressed('help')) {
+    _helpFrom = state === 'playing' ? 'paused' : state;
     show('help');
   } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
     history.back();                                      // back to Game Vibes, which opened the game
@@ -1367,7 +1434,11 @@ function frame() {
     const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
     if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
   } else if (state === 'paused') {
-    if (wasPressed('pause')) show('playing');
+    if (wasPressed('pause')) {
+      _stepPressed.clear();
+      _stepClicks.clear();
+      show('playing');
+    }
     else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
   } else if (wasPressed('pause')) {
     show('paused');
@@ -1409,6 +1480,7 @@ function frame() {
 }
 
 build();
+const courseSeed = random.snapshot();
 if (typeof resized === 'function') resized();
 reset();
 renderer.setAnimationLoop(frame);
