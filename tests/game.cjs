@@ -339,19 +339,21 @@ function harness() {
     const previousNotes = [...notes];
     startRound();
     check(!camX && waveT === 1 && previousNotes.every(note => !notes.has(note)) && !power.magnet && !power.double &&
-      !$('banner').classList.contains('flash') && !$('score').classList.contains('pop'), 'round cleanup');
+      !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
     checkClearance();
     checkControls();
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');
     check(state === 'paused', 'layout-aware pause');
     const frozen = score;
-    shake = 0.5;
     tick(1);
-    check(reducedMotion.matches ? shake === 0 : shake > 0, 'motion preference');
     check(score === frozen, 'pause');
     resume();
     check(state === 'playing', 'resume');
+    impulse(.25,.2);
+    tick();
+    check(reducedMotion.matches ? camera.position.x === camX : camera.position.x !== camX,
+      'camera kick respects motion preference');
     const before = elapsed;
     tick(1);
     check(elapsed > before && elapsed - before <= 0.10001, 'slow frame clamp');
