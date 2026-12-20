@@ -662,6 +662,28 @@ function speedLines(force) {
   }
 }
 
+// Unit-height canopy with a flat, open base. Centre a broad facet over
+// the visor so a seam never crosses the runner's eyes.
+function makeShield() {
+  const profile = [
+    [1,0], [1,.76], [.94,.88], [.74,.98], [0,1],
+  ].map(([r,y]) => new THREE.Vector2(r,y));
+  const canopy = new THREE.LatheGeometry(profile,8,Math.PI/8);
+  const cyan = col('cyan');
+  const shield = new THREE.Mesh(canopy, new THREE.MeshBasicMaterial({
+    color:cyan, transparent:true, opacity:.12, depthWrite:false,
+    side:THREE.DoubleSide, forceSinglePass:true,
+  }));
+  const seams = new THREE.LineSegments(new THREE.EdgesGeometry(canopy,8),
+    new THREE.LineBasicMaterial({color:cyan, transparent:true, opacity:.72, depthWrite:false}));
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1,1,.045,8,1,true,Math.PI/8),
+    new THREE.MeshBasicMaterial({ color:cyan.clone().multiplyScalar(DARK ? 2 : 1),
+      side:THREE.DoubleSide, transparent:true, opacity:.9, depthWrite:false, forceSinglePass:true }));
+  rim.position.y = .0225;
+  shield.add(seams,rim);
+  return shield;
+}
+
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(360,120),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
@@ -827,7 +849,7 @@ function build() {
   scene.add(jets);
 
   // What the cube wears: power-up gear, and more as the levels climb.
-  shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), new THREE.MeshBasicMaterial({ color: col('cyan'), wireframe: true, transparent: true, opacity: 0.7 }));
+  shieldMesh = makeShield();
   shieldMesh.visible = false;
   scene.add(shieldMesh);
   magnetRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: col('green') }));
@@ -1203,12 +1225,24 @@ function draw(dt) {
   const targetH = slideTimer > 0 ? SLIDE_H : STAND_H;
   playerH = THREE.MathUtils.damp(playerH, targetH, 25, dt);
   squash = THREE.MathUtils.damp(squash, 0, 9, dt);
-  const sy = playerH * (1 - squash), sx = 1 + squash * 0.7 + (targetH === SLIDE_H ? 0.25 : 0);
+  const sy = playerH * (1 - squash);
+  // Sliding already widens the cube. Avoid stacking both expansions on a fast drop.
+  const sx = 1 + Math.max(squash * .7, slideTimer > 0 ? .25 : 0);
   player.scale.set(sx, sy, sx);
-  player.position.set(px, py + sy / 2, 0);
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z, (lane * LANE - px) * -0.18, 14, dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
   player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
+  // The vertical projection of the three half-axes gives exact clearance
+  // even when the cube rolls sideways during a flip. Keep physics at py.
+  if (slideTimer > 0) {
+    player.scale.y = Math.min(sy, SLIDE_H);
+    player.rotation.z = THREE.MathUtils.clamp(player.rotation.z,-.08,.08);
+  }
+  player.updateMatrix();
+  const basis = player.matrix.elements;
+  const halfHeight = (Math.abs(basis[1])+Math.abs(basis[5])+Math.abs(basis[9]))/2;
+  const base = py + .035;
+  player.position.set(px, base + halfHeight, 0);
   visualTime += dt;
   const now = visualTime;
   if (running) {
@@ -1232,24 +1266,36 @@ function draw(dt) {
 
   // Power-up gear on the cube.
   shieldMesh.visible = show && power.shield;
-  shieldMesh.position.set(px, cy, 0);
-  shieldMesh.rotation.set(now * 0.7, now * 1.1, 0);
-  shieldMesh.material.opacity = 0.45 + 0.25 * Math.sin(now * 6);
+  // Fit the widest corners inside the octagon's flat sides. Keep the
+  // shield lip clear of lane markings and the roof below a slide bar.
+  const radius = grounded ? Math.hypot(Math.abs(basis[0])+Math.abs(basis[4]),sx)/2
+    : Math.hypot(sx,sy,sx)/2;
+  const width = (radius + .16) / Math.cos(Math.PI/8);
+  shieldMesh.position.set(px, base + .035, 0);
+  shieldMesh.scale.set(width, halfHeight*2 + .19, width);
+  shieldMesh.material.opacity = .12 + .035 * Math.sin(now * 6);
   magnetRing.visible = show && power.magnet > 0 && (power.magnet > 2 || Math.floor(now * 8) % 2 === 0);
-  magnetRing.position.set(px, cy, 0);
-  magnetRing.scale.setScalar(1 + 0.12 * Math.sin(now * 10));
+  // Orbit outside the canopy at ankle height, clear of the visor.
+  const ringRadius = width + .13 + .04*Math.sin(now*10);
+  magnetRing.position.set(px, base + .06, 0);
+  magnetRing.scale.set(ringRadius,ringRadius,.55);
 
   // Level gear: a spinning shell from level 3, orbiting satellites from level 2.
-  shell.visible = show && heat > 1;
+  shell.visible = show && heat > 1 && !power.shield;
   shell.material.opacity = THREE.MathUtils.clamp(heat - 1, 0, 1) * 0.85;
   shell.material.color.copy(tierCol);
-  shell.position.set(px, cy, 0);
-  shell.rotation.set(now * 1.3, now * 0.9, now * 0.5);
-  shell.scale.setScalar(0.9 + 0.08 * Math.sin(now * 5));
+  const shellWidth = (radius + .09 + .025*Math.sin(now*5)) / .775;
+  shell.position.set(px, cy + (power.magnet > 0 ? .17 : .09), 0);
+  shell.rotation.y = now * .9;
+  shell.scale.set(shellWidth, (halfHeight + .05) / .775, shellWidth);
   satellites.forEach((sat, i) => {
     sat.visible = show && heat > i + .5;
     const a = now * (2.5 + heat * 0.3) + i * Math.PI * 2 / 3;
-    sat.position.set(px + Math.cos(a) * 1.15, cy + Math.sin(a * 1.7) * 0.35, Math.sin(a) * 1.15);
+    const orbit = Math.max(1.15, width + .25);
+    // A rotated satellite extends at most half its space diagonal.
+    const floor = base + .16 + Math.sqrt(3)*.12; // clear the raised rail and magnet
+    const bob = Math.min(.35, Math.max(0,cy - floor));
+    sat.position.set(px + Math.cos(a)*orbit, Math.max(floor,cy) + Math.sin(a*1.7)*bob, Math.sin(a)*orbit);
     sat.rotation.set(a, a * 1.3, 0);
     sat.material.color.copy(tierCol); sat.material.emissive.copy(tierCol);
   });
@@ -1296,15 +1342,18 @@ function draw(dt) {
     if (!o.mesh.visible) continue;
     if (o.type === 'shard') {
       o.mesh.rotation.y += dt * 3;
-      o.mesh.position.y = o.y + Math.sin(o.d + now * (10/3)) * .08;
+      // Leave room for the .38 tip even on slide trails and magnet pulls.
+      o.mesh.position.y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
       o.mesh.updateMatrix();
       shardBatch.setMatrixAt(count++,o.mesh.matrix);
     }
     else if (POWERS.includes(o.type)) {
-      o.mesh.position.y = o.y + Math.sin(now * 3) * 0.15;
+      const pulse = 1 + .15 * Math.sin(now * 8);
+      const haloRadius = (.72 + .045) * pulse;
+      o.mesh.position.y = Math.max(haloRadius + .05, o.y + Math.sin(now * 3) * .15);
       o.mesh.children[0].rotation.set(now * 1.5, now * 2, 0);
       o.mesh.children[1].rotation.set(Math.PI / 2 + Math.sin(now) * 0.4, now * 2.5, 0);
-      o.mesh.children[1].scale.setScalar(1 + 0.15 * Math.sin(now * 8));
+      o.mesh.children[1].scale.setScalar(pulse);
     }
   }
 

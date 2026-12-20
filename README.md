@@ -101,7 +101,7 @@ The first power-up appears about 15 seconds in, then about every 30–40 seconds
 
 | Power-up | Looks like | What it does |
 |---|---|---|
-| **Shield** | Cyan crystal | A wireframe shell takes one hit for you. The obstacle shatters and you can't be hurt for a second. Lasts until it's used. |
+| **Shield** | Cyan crystal | A faceted cyan canopy takes one hit for you and compresses when you slide. The obstacle shatters and you can't be hurt for a second. Lasts until it's used. |
 | **Magnet** | Green ring | For 9 seconds, pulls in shards from every lane ahead of you. |
 | **x2 Score** | Gold gem | For 10 seconds, distance and shards count double. |
 

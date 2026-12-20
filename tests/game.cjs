@@ -19,6 +19,39 @@ function harness() {
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  // Measure actual transformed vertices, including the shield rim and visor.
+  function checkClearance() {
+    reset();
+    nextRow = Infinity;
+    tier = heat = 6;
+    power.magnet = 9;
+    const pickup = place('shield', 1, 40, .95);
+    const shard = place('shard', -1, 42, .4);
+    const bounds = new THREE.Box3();
+    const objects = [player, shieldMesh, magnetRing, shell, ...satellites, pickup.mesh];
+    for (let i = 0; i < 180; i++) {
+      power.shield = i % 2 === 0;
+      lane = (i % 3) - 1;
+      px = -lane*LANE;
+      grounded = i < 120;
+      slideTimer = i < 60 ? .5 : 0;
+      squash = i % 7 === 0 ? .35 : 0;
+      vy = JUMP_V * (1 - 2*(i-120)/59);
+      py = grounded ? 0 : (JUMP_V**2-vy**2)/(2*GRAVITY);
+      draw(1/30);
+      check(shieldMesh.visible === power.shield, 'shield visibility');
+      for (const obj of objects) {
+        if (!obj.visible) continue;
+        bounds.setFromObject(obj,true);
+        const floor = obj === pickup.mesh ? 0 : py;
+        check(bounds.min.y > floor + .02, 'road clipping on ' + obj.type + ' frame ' + i);
+        if (slideTimer && obj !== pickup.mesh)
+          check(bounds.max.y < HIT.high[2], 'slide bar clipping on ' + obj.type);
+      }
+      check(shard.mesh.position.y - .38 > .02, 'low shard clipping');
+    }
+    reset();
+  }
   window.checkSeed = () => {
     check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
     const savedBefore = JSON.stringify(localStorage);
@@ -74,6 +107,10 @@ function harness() {
     show('over');
     inside($('over').firstElementChild);
     show('title');
+    // Read the settled layout even when Chromium has started the menu transition.
+    for (const animation of $('title').getAnimations({subtree:true})) {
+      if (animation instanceof CSSTransition) animation.finish();
+    }
     const titleText = document.createRange();
     titleText.selectNodeContents($('title').querySelector('h1'));
     const heading = rect(titleText), footer = rect($('title').querySelector('footer'));
@@ -125,6 +162,7 @@ function harness() {
     startRound();
     check(!camX && waveT === 1 && !notes.size && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').classList.contains('pop'), 'round cleanup');
+    checkClearance();
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');
     check(state === 'paused', 'layout-aware pause');
