@@ -92,6 +92,11 @@ function harness() {
     check(state === 'settings' && $('stats').childElementCount === 4,'settings');
     key('Enter');
     check(prefs.music,'music preference');
+    key('KeyM','m');
+    key('Enter');
+    key('Enter');
+    check(_muted && prefs.music,'changing music undid master mute');
+    key('KeyM','m');
     key('Enter');
     key('ArrowUp');
     key('ArrowRight');
@@ -180,6 +185,49 @@ function harness() {
     }
     reset();
   }
+  window.checkAudio = async () => {
+    clearNotes();
+    const liveAudio = _audio;
+    // Render real Web Audio graphs without speakers. The offline clock stays
+    // suspended while we schedule events, so model the device state separately.
+    async function render(play,interrupt) {
+      const ctx = new OfflineAudioContext(1,24000,48000);
+      let ready = false;
+      Object.defineProperty(ctx,'state',{get:()=> ready ? 'running' : 'suspended'});
+      _audio = ctx;
+      play();
+      ready = true;
+      flushAudio();
+      const pause = interrupt && ctx.suspend(.04);
+      const result = ctx.startRendering();
+      if (pause) {
+        await pause;
+        interrupt();
+        await ctx.resume();
+      }
+      const samples = (await result).getChannelData(0);
+      clearNotes();
+      return (from,to) => samples.subarray(from*48000,to*48000)
+        .reduce((peak,v)=>Math.max(peak,Math.abs(v)),0);
+    }
+    const pickup = () => grabPower('magnet',0,.8);
+    const chime = await render(pickup);
+    for (const t of [0,.055,.11,.165])
+      check(chime(t,t+.015) > .01,'missing pickup tone '+t);
+    const muted = await render(pickup,()=>{ toggleMute(); toggleMute(); });
+    check(muted(0,.03) > .01 && muted(.055,.49) < .00001,'muted notes leaked');
+    const paused = await render(()=>{sound();noise();},()=>show('paused'));
+    check(paused(.06,.49) < .00001,'paused sources leaked');
+    const impact = await render(()=>{startRound(); crash();});
+    check(impact(.01,.04) > .01,'missing crash');
+    const restart = await render(()=>{startRound(); crash();},startRound);
+    check(restart(.19,.49) < .00001,'crash tail after restart');
+    prefs.effects = false;
+    const silent = await render(()=>{pickup();noise();cue(0);});
+    check(silent(0,.49) === 0,'effects disabled');
+    prefs.effects = true;
+    _audio = liveAudio;
+  };
   window.checkSeed = () => {
     check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
     const savedBefore = JSON.stringify(localStorage);
@@ -288,8 +336,9 @@ function harness() {
     steps(50);
     check(shards === 1 && score > 60 && score < 65, 'magnet and double collection');
     camX = 1;
+    const previousNotes = [...notes];
     startRound();
-    check(!camX && waveT === 1 && !notes.size && !power.magnet && !power.double &&
+    check(!camX && waveT === 1 && previousNotes.every(note => !notes.has(note)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').classList.contains('pop'), 'round cleanup');
     checkClearance();
     checkControls();
@@ -408,6 +457,7 @@ function harness() {
           window.checkLayout();
         });
       }
+      await page.evaluate(() => window.checkAudio());
       await page.goto(url + '&oled=0');
       await page.reload();
       await run('reload');
