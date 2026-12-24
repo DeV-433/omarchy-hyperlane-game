@@ -8,11 +8,6 @@
       <stop stop-color="#ff9485"/>
       <stop offset="1" stop-color="#ff2877"/>
     </linearGradient>
-    <linearGradient id="iris" x2="0" y2="1">
-      <stop stop-color="#78faff"/>
-      <stop offset=".5" stop-color="#11b7ff"/>
-      <stop offset="1" stop-color="#73ffed"/>
-    </linearGradient>
     <linearGradient id="jet" x2="0" y2="1">
       <stop stop-color="#68fcff"/>
       <stop offset="1" stop-color="#4eeafa" stop-opacity="0"/>
@@ -24,14 +19,10 @@
   <path fill="#ffb331" stroke="#15122d" stroke-width="10" d="M45 127 61 76q5-16 24-16h86q19 0 24 16l16 51Z"/>
   <path fill="#1c203c" d="M142 65h13l6 47h-15Zm22 0h10l13 47h-13Z"/>
   <rect x="45" y="107" width="166" height="101" rx="28" fill="#effaff" stroke="#15122d" stroke-width="9"/>
-  <rect x="62" y="123" width="132" height="68" rx="17" fill="#101831"/>
-  <g id="eye">
-    <ellipse cx="96" cy="152" rx="16" ry="19" fill="url(#iris)"/>
-    <ellipse cx="96" cy="150" rx="9.5" ry="12" fill="#071630"/>
-    <circle cx="92" cy="145" r="5" fill="white"/>
-    <circle cx="100" cy="154" r="2" fill="white"/>
-  </g>
-  <use href="#eye" x="64"/>
-  <path stroke="#ff789d" stroke-width="7" stroke-linecap="round" d="M85 177h9m68 0h9"/>
-  <path d="M118 167q10 12 20 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <rect x="62" y="123" width="132" height="68" rx="14" fill="#101831"/>
+  <path fill="#384468" d="M90 123h76l-12 10h-52Zm-27 44 28 9 13 15H76q-13 0-13-13Zm130 0-28 9-13 15h28q13 0 13-13Z"/>
+  <path fill="#00dfff" d="m67 140 42 10h38l42-10-8 14-36 12h-34l-36-12Z"/>
+  <path fill="#efffff" d="m70 141 39 11h38l39-11-7 7-36 11h-30l-36-11Z"/>
+  <path fill="#fff" d="M116 152h24l-4 14h-16Z"/>
+  <path stroke="#7588a7" stroke-width="3" d="m69 174 8 11m0-11 8 11m0-11 8 11m94-11-8 11m0-11-8 11m0-11-8 11"/>
 </svg>

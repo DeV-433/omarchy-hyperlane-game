@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.3.0
+# Hyperlane v1.4.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -67,9 +67,11 @@ Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects
 
 Lane changes pan toward the direction you move. Wind builds as you accelerate and changes when you jump or slide. Each power-up has its own cue, and the pitch of shard pickups rises as you collect a chain. A sharp glass break means your shield took the hit. A heavier crash ends the run.
 
-Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind and action cues together.
+Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences the trains.
 
-The game embeds 18 effects and two stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
+Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
+
+The game embeds 19 effects and two stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
 
 ## How to play
 
@@ -144,7 +146,7 @@ The run gets more intense as you survive:
 
 Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
-The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. The cube glances into the next lane as you steer, grins when you collect shards and narrows its eyes as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
+The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. The visor’s light band shifts as you steer, flashes amber when you collect shards and narrows as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
 
 The track speeds up steadily for about the first minute, then slowly after that. The patterns get harder as you go.
 
@@ -176,4 +178,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.

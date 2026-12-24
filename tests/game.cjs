@@ -173,7 +173,7 @@ function harness() {
     check(live.some(o => o.d > 140) && nextRow-dist >= 170,'short course view');
     lane = 1;
     draw(STEP);
-    check(visor.material.map === faces.right,'eyes follow lane change');
+    check(visor.material.map === faces.right,'visor follows lane change');
     check(Object.values(distant).some(mesh => mesh.count > 0),'missing distant machines');
     for (const type of ['block','low','high']) {
       const visible = live.filter(o => o.type === type);
@@ -228,9 +228,9 @@ function harness() {
     }
     // Render the decoded clips through the real mixer. The offline clock stays
     // suspended until startRendering, so model the device state separately.
-    async function render(play,interrupt,{drive=false, seconds=.6} = {}) {
+    async function render(play,interrupt,{drive=false, seconds=.6, unlocked=false} = {}) {
       const ctx = new OfflineAudioContext(2,seconds*48000,48000);
-      let ready = false;
+      let ready = unlocked;
       Object.defineProperty(ctx,'state',{get:()=>ready ? 'running' : 'suspended'});
       mixer = new SoundEngine(ctx);
       mixer.buffers = clips;
@@ -286,6 +286,36 @@ function harness() {
       check(mixer.wind.rate > initial,'wind speed unchanged');
     },{drive:true});
     check(wind(.3,.6) > .01,'missing wind');
+    // Unlike action cues, the train opens quietly and swells into the pass.
+    check(Math.abs(clips.get('train').duration-5)<.01,'missing train pass');
+    for (const side of [-1,1]) {
+      const velocity = side < 0 ? 22 : 65;
+      const rate = Math.sqrt(velocity/33);
+      const track = side < 0 ? 0 : 1;
+      const pass = await render(()=>{
+        mixer.trainPass(side,-2.49*velocity/rate,velocity);
+        mixer.trainPass(side,-2.48*velocity/rate,velocity);
+        check(mixer.voices.size === 1,'train retriggered per frame');
+      },null,{unlocked:true,seconds:6.2});
+      const peak = (a,b,ch=track) => pass(a/rate,b/rate,ch);
+      const close = peak(2.2,2.8);
+      check(close > .08 && close > peak(2.2,2.8,1-track)*3,'train stereo direction');
+      check(close > 4*peak(0,.5) && close > 3*peak(4.5,5),'train approach and departure');
+      for (let i=1;i<24;i++)
+        check(peak(i/5,(i+1)/5) > .001,'gap in train pass');
+    }
+    // Put both trains alongside the cube and resume mid-pass.
+    const alongside = 142/22;
+    const crossing = await render(()=>{
+      show('playing');
+      drawTransit(344+104-19*alongside,alongside);
+      check(mixer.passes.size === (reducedMotion.matches ? 0 : 2),'train visibility and sound');
+    },()=>{
+      show('paused');
+      check(!mixer.passes.size,'train survived pause');
+    },{unlocked:true});
+    check((crossing(.015,.04) > .01) === !reducedMotion.matches,'mid-pass audio seek');
+    check(crossing(.07,.6) === 0,'train leaked after pause');
     const chime = await render(pickup);
     check(chime(0,.035) > .01 && chime(.15,.3) > .01,'missing pickup');
     const impact = await render(()=>{startRound(); crash();});
