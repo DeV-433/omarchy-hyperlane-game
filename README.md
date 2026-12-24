@@ -1,8 +1,8 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.1.1
+# Hyperlane v1.2.0
 
-A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You're a glowing cube racing down a three-lane track at night. Dodge the walls, jump the barriers, slide under the bars and grab shards, while the track speeds up and the world changes colour around you.
+A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
 It's one HTML file built with three.js. It picks up your desktop theme's colours, and it remembers your best score.
 
@@ -103,11 +103,13 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 
 | Obstacle | Looks like | How to get past |
 |---|---|---|
-| **Wall** | Tall red block in one lane | Switch to another lane |
-| **Barrier** | Low orange block | Jump over it |
-| **Bar** | Magenta bar hanging from cables | Slide under it |
+| **Sentinel** | Tall red armoured wall with a lens that tracks your lane | Switch to another lane |
+| **Roller** | Low spinning drum with amber and black stripes | Jump over it |
+| **Press** | A suspended row of pulsing magenta pistons | Slide under it |
 
-Obstacles come in patterns: walls with one open lane, zig-zags you have to weave through, a lane of each kind side by side, and later a jump followed straight away by a slide. Every pattern leaves a way through.
+The machines light up the deck in their lane. The moving parts stay inside fixed collision boundaries, so you can time a move by the distance to the machine. Reduced motion stills the machinery and hides passing trains.
+
+Watch for pairs of sentinels with one open lane, zig-zags, and rows with all three machines side by side. Later on, a roller can lead straight into a press. Every pattern leaves a way through.
 
 ### Scoring
 
@@ -120,7 +122,7 @@ Obstacles come in patterns: walls with one open lane, zig-zags you have to weave
 
 ### Power-ups
 
-Timed power-ups show the remaining seconds and sound warning tones during the final two seconds. The first power-up appears about 15 seconds in, then about every 30–40 seconds. Each one sits in the safe lane of a wall pattern, so you can always reach it.
+Timed power-ups show the remaining seconds and sound warning tones during the final two seconds. The first power-up appears about 15 seconds in, then about every 30–40 seconds. Each one sits in the open lane beside a sentinel, so you can always reach it.
 
 | Power-up | Looks like | What it does |
 |---|---|---|
@@ -138,7 +140,7 @@ The run gets more intense as you survive:
 |---|---|---|---|---|---|---|---|
 | Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s |
 
-Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. Your cube changes too: it glows brighter and its trail gets thicker, small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. The runner’s visor brightens and its twin exhaust trails lengthen. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
 The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. Watch the cube grin when you collect shards or narrow its eyes as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
 
@@ -147,7 +149,7 @@ The track speeds up steadily for about the first minute, then slowly after that.
 ### Tips
 
 - Look far ahead. Obstacles appear well before you reach them.
-- Pressing <kbd>↓</kbd> in mid-air drops you straight down and goes into a slide when you land, which you need for a barrier followed by a bar.
+- Pressing <kbd>↓</kbd> in mid-air drops you straight down and goes into a slide when you land, which you need for a roller followed by a press.
 - Save shard-hunting for when you have a Magnet. Early on, staying alive matters more.
 
 ---
@@ -172,4 +174,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover obstacle placement, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.

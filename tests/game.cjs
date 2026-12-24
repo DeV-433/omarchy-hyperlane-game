@@ -342,7 +342,9 @@ function harness() {
     for (const el of [...$('hud').children,...$('powers').children]) inside(el);
     const chips = [...$('powers').children].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
-    check(batches.every(mesh => !mesh.visible && mesh.count === 0), 'clear batches on restart');
+    for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch])
+      check(!mesh.visible && mesh.count === 0,'clear hazards and pickups on restart');
+    check(pools.count === 1 && gantries.count === gateLights.count,'runner light and gate lamps after restart');
     key('Escape');
     const frames = renderer.info.render.frame;
     tick();
@@ -487,7 +489,8 @@ function harness() {
     power.shield = true;
     place('high',0,.1);
     tick();
-    check(invuln > 0 && !obstacles.high.count && !obstacles.cable.count,'stale bar after shield');
+    check(invuln > 0 && !obstacles.high.count && !obstacles.cable.count && !pistons.count &&
+      pools.count === 1,'stale press after shield');
     reset();
     emit(0,1,0,'red',4,0,0,.01);
     emit(2,1,0,'cyan',3,0,0,.2);
@@ -511,12 +514,30 @@ function harness() {
     check(shardBatch.count === 24, 'shards batched');
     check(obstacles.high.count === 6 && obstacles.cable.count === 12 &&
       obstacles.low.count === 6 && obstacles.block.count === 4,'obstacle batch sizes');
+    check(scanner.count === 4 && rollers.count === 6 && pistons.count === 42 &&
+      pools.count === 17,'moving parts and road lighting');
+    check(gantries.count === gateLights.count && gantries.count >= 2,'press supports');
     const bar = new THREE.Matrix4();
     obstacles.high.getMatrixAt(0,bar);
     check(Math.abs(bar.elements[12]+LANE) < .00001,'bar lane');
     check(bar.elements[13] === 1.25 && Math.abs(bar.elements[14]-(dist-11)) < .00001,'bar height and depth');
     check(renderer.info.render.points === 500 + pCount && pCount < 10,'unused trail slots drawn');
     check(renderer.info.render.calls < 55, 'dense track draw call budget');
+    const positions = () => [scanner.instanceMatrix.array[12], rollers.instanceMatrix.array[5],
+      pistons.instanceMatrix.array[13]];
+    const initial = positions();
+    const fixed = obstacles.high.instanceMatrix.array.slice();
+    for (let i=0; i<24; i++) {
+      draw(1/60);
+      for (let j=0; j<pistons.count; j++) {
+        const y = pistons.instanceMatrix.array[16*j+13];
+        check(y-.11 >= HIT.high[2]-.00001 && y+.11 <= HIT.high[3], 'piston leaves bar hit box');
+      }
+    }
+    check(positions().every((v,i) => (v === initial[i]) === reducedMotion.matches),
+      'machine animation and reduced motion');
+    check(fixed.every((v,i)=>v === obstacles.high.instanceMatrix.array[i]), 'animated bar shifted collision surface');
+    check(trains.visible !== reducedMotion.matches,'train motion preference');
     return { calls: renderer.info.render.calls, width: innerWidth, height: innerHeight, geometries: renderer.info.memory.geometries };
   };
 }
