@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.0">
+<meta name="version" content="1.5.1">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -1255,7 +1255,7 @@ function visorMode(now,idleHover) {
 
 // The wind moves outward in screen space. The centre stays clear for
 // obstacles, with a longer wake and a wider arc as the runner accelerates.
-let wind, runway;
+let wind, runway, sideLanes, centreLane;
 const WIND_GROUPS = 30; // Three gusts and one fine filament per group.
 function buildWind() {
   const strip = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1,6,1));
@@ -1321,11 +1321,19 @@ function buildWind() {
   scene.add(wind);
 }
 
+const laneFade = z => THREE.MathUtils.smoothstep(z,-36,16);
+
 // Illuminate the shoulders first. Banks of swept lamps feed into the
 // inner lane seams and leave a tapering reflection on the deck.
 function buildRunway() {
   const map = texture(512,1024,(g,w,h) => {
     g.scale(w/6.4,h/16);
+    // A soft wash with brighter edges keeps the racing line legible.
+    const laneGlow = g.createLinearGradient(.04,0,.84,0);
+    for (const [x,alpha] of [[0,0],[.08,.22],[.18,.11],[.5,.045],[.82,.11],[.92,.22],[1,0]])
+      laneGlow.addColorStop(x,`rgba(255,255,255,${alpha*(DARK ? 1 : 2.5)})`);
+    g.fillStyle = laneGlow;
+    g.fillRect(.04,0,.8,16);
     function light(x,halfWidth,y,length,alpha) {
       const beam = g.createLinearGradient(0,y-length,0,y);
       beam.addColorStop(0,'#ffffff00');
@@ -1337,6 +1345,10 @@ function buildRunway() {
       g.fillRect(x-halfWidth,y-length,halfWidth*2,length);
     }
     for (let y=0;y<=32;y+=16) {
+      for (const x of [.12,.76]) {
+        light(x,.025,y+5,12,.28);
+        light(x,.009,y+5,10,.8);
+      }
       for (const x of [1.2,3.78,4.16]) {
         light(x,.28,y+7,13,.09);
         light(x,.12,y+7,11,.22);
@@ -1365,13 +1377,13 @@ function buildRunway() {
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = Math.min(4,grid.anisotropy);
   map.repeat.y = 5;
-  // One mesh for both banks and four seams. Sample only the lit strips
-  // of the texture, keeping the broad centre of each lane out of the pass.
+  // Draw the seams and banks first, then extend the same draw call to
+  // cover the outer lanes at level four and the centre lane at seven.
   const shape = new THREE.BufferGeometry();
   const points = [], uvs = [], shades = [], indices = [];
   function band(x1,x2,height,u1,u2) {
     for (let i=0;i<=20;i++) {
-      const fade = THREE.MathUtils.smoothstep(i,1,14);
+      const fade = laneFade(4*i-40);
       const k = points.length/3;
       points.push(x1,0,4*i-40,x2,height,4*i-40);
       uvs.push(u1/6.4,1-i/20,u2/6.4,1-i/20);
@@ -1384,9 +1396,16 @@ function buildRunway() {
     band(side*3.36,side*6.2,0,3.36,6.2);
     band(side*4.26,side*5.68,1,1.52,3.24);
   }
+  function lanes(...centres) {
+    const first = points.length/3, start = indices.length;
+    for (const x of centres) band(x-LANE/2,x+LANE/2,0,.04,.84);
+    return {first, end:points.length/3, start, strength:0};
+  }
+  sideLanes = lanes(-LANE,LANE);
+  centreLane = lanes(0);
   shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   shape.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,4));
+  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,4).setUsage(THREE.DynamicDrawUsage));
   shape.setIndex(indices);
   runway = new THREE.Mesh(shape,new THREE.MeshBasicMaterial({
     map,transparent:true,vertexColors:true,depthWrite:false,fog:false,
@@ -1396,6 +1415,14 @@ function buildRunway() {
   runway.position.set(0,.008,-32);
   runway.renderOrder = -3;
   scene.add(runway);
+}
+
+function lightLanes(group,strength) {
+  if (group.strength === strength) return;
+  group.strength = strength;
+  const {position,color} = runway.geometry.attributes;
+  for (let i=group.first;i<group.end;i++) color.setW(i,laneFade(position.getZ(i))*strength);
+  color.needsUpdate = true;
 }
 
 function drawSpeed(effects,surge) {
@@ -1417,6 +1444,13 @@ function drawSpeed(effects,surge) {
   runway.material.map.offset.y = (dist%16)/16;
   runway.material.opacity = (.24+.76*drive)*launch;
   runway.material.color.copy(tierCol).multiplyScalar(DARK ? .72+drive*1.42 : .6);
+  // Heat eases toward the zero-based level. Brief boosts never unlock a lane.
+  const rise = THREE.MathUtils.smoothstep;
+  lightLanes(sideLanes,.6*rise(heat,2,2.95) + .4*rise(heat,3,3.95));
+  lightLanes(centreLane,rise(heat,5,5.95));
+  const geometry = runway.geometry;
+  geometry.setDrawRange(0,centreLane.strength ? geometry.index.count :
+    sideLanes.strength ? centreLane.start : sideLanes.start);
 }
 
 // Unit-height canopy with a flat, open base. Centre a broad facet over

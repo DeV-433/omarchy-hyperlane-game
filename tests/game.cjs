@@ -197,9 +197,25 @@ function harness() {
       draw(0);
       check(gusts.force.value === strength,'frame-dependent wind strength');
     }
+    if (!reducedMotion.matches) {
+      // Read the drawn vertices, so an unlit centre cannot pass just
+      // because its target brightness was set correctly.
+      const {attributes:{color},drawRange,index} = runway.geometry;
+      for (const [level,outer,centre] of [[3,0,0],[4,.6,0],[5,1,0],[6,1,0],[7,1,1]]) {
+        tier = heat = level-1;
+        draw(0);
+        const count = centre ? index.count : outer ? centreLane.start : sideLanes.start;
+        check(drawRange.count === count,'lane lighting range at level '+level);
+        const right = sideLanes.end-1, left = right-(sideLanes.end-sideLanes.first)/2;
+        if (outer) check([left,right].every(i => Math.abs(color.getW(i)-outer)<.001),
+          'uneven outer lane light at level '+level);
+        if (centre) check(color.getW(centreLane.end-1) === 1,'missing final centre light');
+      }
+    }
     reset();
     draw(STEP);
     check(!wind.visible || gusts.force.value < .25,'speed carried over on restart');
+    check(!runway.visible || runway.geometry.drawRange.count === sideLanes.start,'lit lanes on restart');
   }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
