@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.1.0">
+<meta name="version" content="1.1.1">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -618,7 +618,8 @@ const mix = (a, b, t) => col(a).lerp(col(b), t);
 let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
 let composer = null, bloom = null, idle = 0, visualTime = 0;
-const geo = {}, mat = {}, free = { block: [], low: [], high: [], shard: [], shield: [], magnet: [], double: [] };
+const geo = {}, mat = {}, free = { shard: [], shield: [], magnet: [], double: [] };
+const obstacles = {}, batches = [];
 const POWERS = ['shield', 'magnet', 'double'], POWER_TIME = { magnet: 9, double: 10 };
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
 const TIERS = ['accent', 'cyan', 'green', 'magenta', 'orange', 'red', 'yellow'];
@@ -630,8 +631,8 @@ let railMat, dashMat, gateA, gateB, groundMat, shieldMesh, magnetRing, shell, sa
 let live = [];
 let dashes, towers, towerData = [], arches, shardBatch;
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
-let pNext = 0, particleTime = 0, particles, trailTimer = 0;
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+let pCount = 0, particles, trailTimer = 0;
+const _m = new THREE.Matrix4();
 
 function glowMat(color, k = 1, extra = {}) {
   return new THREE.MeshStandardMaterial({ color: col(color), emissive: col(color), emissiveIntensity: GLOW * k, roughness: 0.45, ...extra });
@@ -858,6 +859,19 @@ function paintGrid(g) {
     g.fillRect(0,0,128,2); g.fillRect(0,0,2,128);
 }
 
+// Keep moving instances out of the scene graph. Their bounds change each
+// frame and the spawn horizon already limits the visible stretch of track.
+function batch(type, capacity) {
+  const mesh = new THREE.InstancedMesh(geo[type], mat[type], capacity);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.castShadow = type !== 'cable';
+  mesh.count = 0;
+  batches.push(mesh);
+  scene.add(mesh);
+  return mesh;
+}
+
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(360,120),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
@@ -883,6 +897,10 @@ function build() {
   track.rotation.x = -Math.PI / 2;
   track.position.z = -100;
   scene.add(track);
+  // Opaque foreground depth rejects covered road, grid and sky fragments.
+  track.renderOrder = 1;
+  ground.renderOrder = 2;
+  skyline.renderOrder = 3;
   const checks = texture(512,64,(g,w,h) => {
     g.fillStyle = PALETTE.accent;
     for (let x=0; x<w; x+=32) g.fillRect(x,x%64,32,32);
@@ -906,6 +924,7 @@ function build() {
   shadows.rotation.x = -Math.PI / 2;
   shadows.position.set(0, 0.005, -100);
   shadows.receiveShadow = true;
+  shadows.renderOrder = -2;
   scene.add(shadows);
 
   railMat = new THREE.MeshBasicMaterial({ color: col('accent').multiplyScalar(DARK ? 1.15 : 1) });
@@ -930,6 +949,11 @@ function build() {
     const side = i % 2 ? 1 : -1;
     towerData.push({ x: side * (10 + random() * 19), h: 4 + random() * (random() < 0.2 ? 20 : 10), w: 1.5 + random() * 3, off: random() * 180 });
   }
+  for (const [i,t] of towerData.entries()) {
+    _m.makeScale(t.w,t.h,t.w).setPosition(t.x,t.h/2,t.off-160);
+    towers.setMatrixAt(i,_m);
+  }
+  towers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(towers);
 
   // Gates the player runs through.
@@ -986,11 +1010,11 @@ function build() {
   }
   mat.cable = new THREE.MeshBasicMaterial({ color: PALETTE.muted });
   mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
-  shardBatch = new THREE.InstancedMesh(geo.shard, mat.shard, 128);
-  shardBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  shardBatch.frustumCulled = false;
-  shardBatch.castShadow = true;
-  scene.add(shardBatch);
+  // At most three obstacles per row, with at least 7 m between rows
+  // across the 105 m simulation window. Each overhead bar has two cables.
+  for (const type of ['block','low','high']) obstacles[type] = batch(type,64);
+  obstacles.cable = batch('cable',128);
+  shardBatch = batch('shard',128);
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
@@ -1055,10 +1079,13 @@ function build() {
   }
 
   const pGeo = new THREE.BufferGeometry();
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
   particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.26, vertexColors: true, transparent: true, depthWrite: false, blending: DARK ? THREE.AdditiveBlending : THREE.NormalBlending }));
   particles.frustumCulled = false;
+  // Keep trails above road shadows and behind transparent gear regardless
+  // of where the first burst puts the particle geometry's bounding sphere.
+  particles.renderOrder = -1;
   scene.add(particles);
 
   if (DARK) {
@@ -1069,7 +1096,26 @@ function build() {
     const resizeBloom = bloom.setSize.bind(bloom);
     bloom.setSize = (w,h) => resizeBloom(Math.max(32,Math.round(w*.6)),Math.max(32,Math.round(h*.6)));
     composer.addPass(bloom);
-    composer.addPass(new THREE.OutputPass());
+    // The blur samples only colour. Skip depth attachments and their clears.
+    for (const target of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical])
+      target.depthBuffer = false;
+    // In the bundled three.js, UnrealBloomPass composites the blurred levels
+    // into this texture, then blends it over the full-size HDR scene. Do the
+    // addition during the existing sRGB output pass to avoid a full-frame write.
+    bloom.blendMaterial.visible = false;
+    const output = new THREE.OutputPass();
+    output.uniforms.glow = {value:bloom.renderTargetsHorizontal[0].texture};
+    output.material.fragmentShader = `
+      precision highp float;
+      #include <colorspace_pars_fragment>
+      uniform sampler2D tDiffuse, glow;
+      varying vec2 vUv;
+      void main() {
+        vec4 light = texture2D(glow,vUv);
+        vec3 rgb = texture2D(tDiffuse,vUv).rgb + light.rgb * light.a;
+        gl_FragColor = sRGBTransferOETF(vec4(rgb,1.0));
+      }`;
+    composer.addPass(output);
   }
 }
 
@@ -1094,52 +1140,82 @@ function resized() {
 }
 
 function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
-  particleTime = Math.max(particleTime,life);
-  particles.geometry.attributes.color.needsUpdate = true;
-  const c = col(color);
+  // Keep the newest burst if the pool fills.
+  const drop = Math.max(0,pCount+count-P);
+  if (drop) {
+    pLife.copyWithin(0,drop);
+    for (const data of [pPos,pVel,pCol]) data.copyWithin(0,drop*3);
+    pCount -= drop;
+  }
+  const c = _c.set(PALETTE[color]);
   for (let n = 0; n < count; n++) {
-    const i = pNext; pNext = (pNext + 1) % P;
-    const a = effectRandom() * Math.PI * 2, e = effectRandom() * 2 - 1, s = spd * (0.4 + effectRandom() * 0.6), r = Math.sqrt(1 - e * e);   // looks only: off the seeded stream
-    pPos.set([x, y, z], i * 3);
-    pVel.set([Math.cos(a) * r * s, e * s + up, Math.sin(a) * r * s], i * 3);
-    pCol.set([c.r, c.g, c.b], i * 3);
+    const i = pCount++, j = i*3;
+    const a = effectRandom() * Math.PI * 2, e = effectRandom() * 2 - 1, s = spd * (0.4 + effectRandom() * 0.6), r = Math.sqrt(1 - e * e);
+    pPos[j] = x; pPos[j+1] = y; pPos[j+2] = z;
+    pVel[j] = Math.cos(a)*r*s; pVel[j+1] = e*s+up; pVel[j+2] = Math.sin(a)*r*s;
+    c.toArray(pCol,j);
     pLife[i] = life * (0.6 + effectRandom() * 0.4);
   }
 }
 
+// Compact in birth order so alpha blending is stable. Only advance, upload
+// and draw the live prefix, including on the frame the last particle dies.
+function updateParticles(dt) {
+  const drift = state === 'playing' ? speed : 0;
+  let kept = 0;
+  for (let i = 0; i < pCount; i++) {
+    const life = pLife[i] - dt;
+    if (life <= 0) continue;
+    const src = i*3, dst = kept*3;
+    pLife[kept++] = life;
+    pVel[dst] = pVel[src];
+    pVel[dst+1] = pVel[src+1] - 9*dt;
+    pVel[dst+2] = pVel[src+2];
+    pPos[dst] = pPos[src] + pVel[dst]*dt;
+    pPos[dst+1] = Math.max(.05,pPos[src+1] + pVel[dst+1]*dt);
+    pPos[dst+2] = pPos[src+2] + (pVel[dst+2]+drift)*dt;
+    if (dst !== src) pCol.copyWithin(dst,src,src+3);
+  }
+  pCount = kept;
+  const geo = particles.geometry;
+  geo.setDrawRange(0,kept);
+  particles.visible = kept > 0;
+  if (!kept) return;
+  for (const attr of [geo.attributes.position,geo.attributes.color]) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0,kept*3);
+    attr.needsUpdate = true;
+  }
+}
+
 // ---- the track: obstacles and shards ------------------------------------------------
-function makeMesh(type) {
+function makePickup(type) {
   if (type === 'shard') return new THREE.Object3D();
-  if (type === 'high') {
-    const g = new THREE.Group();
-    const bar = new THREE.Mesh(geo.high, mat.high);
-    bar.position.y = 1.25; bar.castShadow = true;
-    g.add(bar);
-    for (const side of [-0.85, 0.85]) { const c = new THREE.Mesh(geo.cable, mat.cable); c.position.set(side, 1.525 + 1.8, 0); g.add(c); }
-    return g;
-  }
-  if (POWERS.includes(type)) {
-    const g = new THREE.Group();
-    const core = new THREE.Mesh(geo[type], mat[type]);
-    core.castShadow = true;
-    const halo = new THREE.Mesh(geo.halo, mat[type + 'Halo']);
-    g.add(core, halo);
-    return g;
-  }
-  const m = new THREE.Mesh(geo[type], mat[type]);
-  m.castShadow = true;
-  return m;
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(geo[type], mat[type]);
+  core.castShadow = true;
+  group.add(core, new THREE.Mesh(geo.halo, mat[type + 'Halo']));
+  scene.add(group);
+  return group;
+}
+
+function recycle(o) {
+  if (!o.mesh) return;
+  o.mesh.visible = false;
+  free[o.type].push(o.mesh);
 }
 
 function place(type, laneIdx, d, y = 0) {
-  const mesh = free[type].pop() ?? makeMesh(type);
-  if (type !== 'shard' && !mesh.parent) scene.add(mesh);
-  mesh.visible = true;
-  if (type === 'shard') mesh.rotation.y = 0;
   const x = laneIdx * LANE;
   if (type === 'block') y = 1.2;
   if (type === 'low') y = 0.35;
-  mesh.position.set(x, y, dist - d);
+  if (type === 'high') y = 1.25;
+  const mesh = obstacles[type] ? null : free[type].pop() ?? makePickup(type);
+  if (mesh) {
+    mesh.visible = true;
+    if (type === 'shard') mesh.rotation.y = 0;
+    mesh.position.set(x, y, dist - d);
+  }
   const o = { type, d, x, y, mesh, taken: false, gone: false };
   live.push(o);
   return o;
@@ -1235,7 +1311,7 @@ function reset() {
   $('banner').classList.remove('flash');
   gateB.color.set(PALETTE.magenta);
   mixer?.clear();
-  for (const o of live) { o.mesh.visible = false; if (!o.gone) free[o.type].push(o.mesh); }
+  for (const o of live) recycle(o);
   live = [];
   lane = 0; px = 0; py = 0; vy = 0; grounded = true; slideTimer = 0; slideQueued = false; squash = 0;
   dist = 0; speed = 14; elapsed = 0; shards = 0; combo = 0; comboTimer = 0; milestone = 1000; lastKind = null;
@@ -1250,9 +1326,9 @@ function reset() {
   if (state !== 'title') idle = 0;
   launch = state === 'title' ? 0 : 1;
   kick = rush = cheer = 0;
-  pLife.fill(0);
-  for (let i = 1; i < pPos.length; i += 3) pPos[i] = -100;
-  particleTime = trailTimer = 0;
+  pCount = trailTimer = 0;
+  particles.visible = false;
+  particles.geometry.setDrawRange(0,0);
   playerH = STAND_H;
   $('shards').textContent = '';
 }
@@ -1374,24 +1450,22 @@ function update(dt) {
   while (nextRow - dist < SPAWN_AHEAD) spawnPattern(nextRow);
 
   for (const o of live) {
-    if (o.gone) continue;
+    if (o.gone || o.taken) continue;
     const z = dist - o.d;
-    o.mesh.position.z = z;
     if (POWERS.includes(o.type)) {
-      if (!o.taken && Math.abs(o.x - px) < 1.1 && Math.abs(z) < 1.0 && o.y > py - 0.5 && o.y < py + h + 0.5) {
+      if (Math.abs(o.x - px) < 1.1 && Math.abs(z) < 1.0 && o.y > py - 0.5 && o.y < py + h + 0.5) {
         o.taken = true; o.mesh.visible = false;
         grabPower(o.type, o.x, o.y);
       }
       continue;
     }
     if (o.type === 'shard') {
-      if (!o.taken && power.magnet > 0 && z > -22 && z < 1) {
+      if (power.magnet > 0 && z > -22 && z < 1) {
         const pull = 1 - Math.exp(-9 * dt);
         o.x += (px - o.x) * pull;
         o.y += (py + h * 0.5 - o.y) * pull;
-        o.mesh.position.x = o.x;
       }
-      if (!o.taken && Math.abs(o.x - px) < 1.0 && Math.abs(z) < 0.9 && o.y > py - 0.4 && o.y < py + h + 0.4) {
+      if (Math.abs(o.x - px) < 1.0 && Math.abs(z) < 0.9 && o.y > py - 0.4 && o.y < py + h + 0.4) {
         o.taken = true; o.mesh.visible = false;
         cheer = .28;
         shards++; combo++; comboTimer = 0.7;
@@ -1410,7 +1484,7 @@ function update(dt) {
     if (invuln === 0 && Math.abs(o.x - px) < hx + 0.4 && Math.abs(z) < hz + 0.4 && py < top - 0.05 && py + h > bottom + 0.05) {
       if (!power.shield) return crash(o);
       // The shield takes the hit: the obstacle shatters and the runner gets a moment to recover.
-      power.shield = false; invuln = 1.0; o.gone = true; o.mesh.visible = false;
+      power.shield = false; invuln = 1.0; o.gone = true;
       emit(o.x, 1, z, o.type === 'block' ? 'red' : o.type === 'low' ? 'orange' : 'magenta', 60, 9, 2, 0.9);
       emit(px, py + h / 2, 0, 'cyan', 40, 7, 1, 0.6);
       impulse(.32,.55); effect('smash');
@@ -1420,7 +1494,7 @@ function update(dt) {
   let kept = 0;
   for (const o of live) {
     if (!o.gone && dist - o.d < 10) live[kept++] = o;
-    else { o.mesh.visible = false; free[o.type].push(o.mesh); }
+    else recycle(o);
   }
   live.length = kept;
 
@@ -1566,15 +1640,27 @@ function draw(dt) {
     chip.querySelector('i').style.transform = `scaleX(${power[p]/POWER_TIME[p]})`;
   }
 
-  let count = 0;
+  // Build transforms once per frame, even when several physics steps ran.
+  for (const mesh of batches) mesh.count = 0;
   for (const o of live) {
-    if (!o.mesh.visible) continue;
+    if (o.gone || o.taken) continue;
+    const z = dist - o.d, obstacle = obstacles[o.type];
+    if (obstacle) {
+      obstacle.setMatrixAt(obstacle.count++, _m.makeTranslation(o.x,o.y,z));
+      if (o.type === 'high') {
+        const cables = obstacles.cable;
+        cables.setMatrixAt(cables.count++, _m.makeTranslation(o.x-.85,3.325,z));
+        cables.setMatrixAt(cables.count++, _m.makeTranslation(o.x+.85,3.325,z));
+      }
+      continue;
+    }
+    o.mesh.position.set(o.x,o.y,z);
     if (o.type === 'shard') {
       o.mesh.rotation.y += dt * 3;
       // Leave room for the .38 tip even on slide trails and magnet pulls.
       o.mesh.position.y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
       o.mesh.updateMatrix();
-      shardBatch.setMatrixAt(count++,o.mesh.matrix);
+      shardBatch.setMatrixAt(shardBatch.count++,o.mesh.matrix);
     }
     else if (POWERS.includes(o.type)) {
       const pulse = 1 + .15 * Math.sin(now * 8);
@@ -1586,21 +1672,20 @@ function draw(dt) {
     }
   }
 
-  shardBatch.count = count;
-  shardBatch.visible = count > 0;
-  if (count) {
-    shardBatch.instanceMatrix.addUpdateRange(0,count*16);
-    shardBatch.instanceMatrix.needsUpdate = true;
+  for (const mesh of batches) {
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) continue;
+    const matrix = mesh.instanceMatrix;
+    matrix.clearUpdateRanges();
+    matrix.addUpdateRange(0, mesh.count*16);
+    matrix.needsUpdate = true;
   }
 
-  // Streaming scenery.
+  // Streaming scenery. Only the Z translation changes on each tower.
   dashes.position.z = vd % 4;
   arches.position.z = vd % 48;
-  towerData.forEach((t, i) => {
-    _p.set(t.x, t.h / 2, ((t.off + vd) % 180) - 160);
-    _s.set(t.w, t.h, t.w);
-    towers.setMatrixAt(i, _m.compose(_p, _q, _s));
-  });
+  for (let i = 0; i < towerData.length; i++)
+    towers.instanceMatrix.array[i*16+14] = ((towerData[i].off + vd) % 180) - 160;
   towers.instanceMatrix.needsUpdate = true;
 
   // Particles: a trail behind the runner, bursts on hits.
@@ -1614,21 +1699,7 @@ function draw(dt) {
       }
     }
   }
-  if (running && particleTime > 0) {
-    particleTime = Math.max(0,particleTime-dt);
-    const drift = state === 'playing' ? speed : 0;
-    for (let i = 0; i < P; i++) {
-      if (pLife[i] <= 0) continue;
-      pLife[i] -= dt;
-      if (pLife[i] <= 0) { pPos[i * 3 + 1] = -100; continue; }
-      pVel[i * 3 + 1] -= 9 * dt;
-      pPos[i * 3] += pVel[i * 3] * dt;
-      pPos[i * 3 + 1] = Math.max(0.05, pPos[i * 3 + 1] + pVel[i * 3 + 1] * dt);
-      pPos[i * 3 + 2] += (pVel[i * 3 + 2] + drift) * dt;
-    }
-    particles.geometry.attributes.position.needsUpdate = true;
-  }
-  particles.visible = particleTime > 0;
+  if (running && pCount) updateParticles(dt);
 
   // Ease forward from the title shot. In play, widen with speed and
   // briefly punch out on a jump, slide, power pickup or level change.
