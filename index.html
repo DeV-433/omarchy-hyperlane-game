@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.2">
+<meta name="version" content="1.5.3">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -61,6 +61,7 @@
   #hud { text-shadow:0 1px 5px var(--background); }
   #telemetry { position:absolute; left:50%; transform:translateX(-50%); font-weight:bold; }
   #hud #shards { color:var(--yellow); }
+  #hud.underground { --background:#050814; --foreground:var(--bright); --yellow:#ffe49b; color:var(--bright); }
   @media(max-width:680px) { #telemetry { display:none } }
 
   /* Keep the live scene visible while the title leaves. */
@@ -1532,7 +1533,8 @@ function buildTransit() {
     }
     plate(0,5.237,.27,3.28,.084,.04,'white',0,1.3);
   });
-  mat.gantry = mat.lamps = painted;
+  mat.gantry = painted.clone();
+  mat.lamps = painted;
   gantries = batch('gantry',40);
   gateLights = batch('lamps',40);
   gateLights.setColorAt(0,tierCol);
@@ -1570,6 +1572,8 @@ function gate(z,colour) {
   const i = gantries.count++;
   gantries.setMatrixAt(i,_m.makeTranslation(0,0,z));
   gateLights.setMatrixAt(i,_m);
+  if (tunnel && dist-z >= tunnel.entry && dist-z <= tunnel.exit)
+    colour = _c.copy(colour).multiplyScalar(.13);
   gateLights.setColorAt(i,colour);
   gateLights.count++;
 }
@@ -1579,6 +1583,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   for (let i=0;i<11;i++) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
+    if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
       if (Math.abs(z-gantries.instanceMatrix.array[j*16+14]) < 5) clear = false;
@@ -1586,7 +1591,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     if (clear) gate(z,i%2 ? tierCol : alternateGateColor);
   }
   gateLights.instanceColor.needsUpdate = true;
-  trains.visible = !still;
+  trains.visible = !still && !(tunnel && dist > tunnel.entry+9 && dist < tunnel.exit-14);
   if (!trains.visible) {
     if (mixer?.passes.size) {
       mixer.cancel('train');
@@ -1613,6 +1618,294 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   trains.instanceMatrix.needsUpdate = true;
 }
 
+// ---- night tunnels -----------------------------------------------------------------
+// Plan in seconds, then pin the two portals to the road. Speed only rises,
+// so using entry speed for the length rounds the time inside down. Leave
+// four seconds of open road before the next level, even on the shortest tier.
+const BAY = 12, MAX_TUNNEL_SECONDS = 8.5;
+const tunnelSeed = _seed ^ 0x6c8e9cf5;
+let tunnelRandom = randomStream(tunnelSeed);
+let tunnel = null, nextTunnel = Infinity;
+function planTunnel() {
+  const endless = tier === TIERS.length-1;
+  if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
+  const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
+  const end = tier === 5 ? 140 : (tier+1)*20;
+  const latest = endless ? 16 : end-elapsed-4-duration;
+  if (latest < 7) return null;
+  const delay = THREE.MathUtils.lerp(7,latest,tunnelRandom());
+  const pace = speedAt(elapsed+delay);
+  const entry = dist + (speed+pace)*delay/2;
+  const bays = Math.floor(pace*duration/BAY);
+  return {entry, exit:entry+bays*BAY};
+}
+
+// One unfolding of the service walk, wall, haunch and ceiling, mirrored
+// across the centreline. The tiny pilot lights sit in recessed metal trims.
+function lining(g) {
+  const rect = (c,x,y,w,h) => { g.fillStyle = c; g.fillRect(x,y,w,h); };
+  rect('#273451',0,0,768,1024);
+  for (let i=0;i<4;i++) {
+    const x = 192*i;
+    for (const [top,h] of [[5,112],[130,106],[252,136],[404,205],[624,158],[808,208]]) {
+      rect('#10192c',x+2,top,188,h);
+      rect('#556781',x+4,top+2,184,h-6);
+      rect(i%2 ? '#344363' : '#303e5a',x+4,top+4,184,h-9);
+      for (const dx of [12,178]) for (const dy of [12,h-14]) rect('#131c31',x+dx,top+dy,4,4);
+    }
+    // Baffles, drain gratings, wall access plates.
+    for (const y of [42,308,824]) {
+      rect('#192139',x+22,y-5,148,48);
+      for (let j=0;j<14;j++) rect('#455879',x+25+10*j,y,4,36);
+    }
+    rect('#172238',x+29,436,132,136);
+    rect('#405171',x+32,439,126,130);
+    for (let j=0;j<5;j++) rect('#19243d',x+53,462+10*j,85,5);
+    rect('#95a7bc',x+52,535,34,3);
+    for (let j=0;j<3;j++) rect('#b8895d',x+96+j*9,534,5,7);
+  }
+  for (const y of [120,236,394,608,782,968]) {
+    rect('#0e1426',0,y,768,18);
+    rect('#62789a',0,y+2,768,3);
+    rect('#364563',0,y+5,768,6);
+    for (let x=0;x<768;x+=96) rect('#202c45',x,y,8,16);
+  }
+  // Keep the seams nearly black and catch the edge of each rib.
+  for (const x of [0,727]) {
+    rect('#0b1223',x,0,41,1024);
+    rect('#425374',x+7,0,27,1024);
+    rect('#19243b',x+9,0,21,1024);
+    rect('#8594af',x+5,0,2,1024);
+    for (const y of [121,385,618,830]) rect('#0e182c',x+2,y,38,42);
+  }
+  for (const y of [173,677]) {
+    rect('#161f35',0,y-12,768,32);
+    rect('#4e6383',0,y-10,768,4);
+    for (const x of [103,487]) {
+      rect('#080f22',x-6,y-5,112,18);
+      rect(y===173 ? '#699ebe' : '#dba15c',x,y,100,5);
+      rect(y===173 ? '#c8f6ff' : '#fff2bc',x,y,100,1);
+    }
+  }
+}
+
+// Sweep a faceted cross-section along one bay. Recess its wall panels
+// between raised structural ribs, keeping the service walk level.
+function tunnelBay() {
+  const positions = [], uv = [], index = [];
+  const profile = [[3.85,0,1024],[4.18,.33,1004],[5.95,.33,892],[6.4,.83,848],
+    [6.4,2.15,764],[6.4,3.9,652],[6.4,5.25,566],[4.8,6.85,421],
+    [3.2,8.45,276],[1.65,8.45,142],[0,8.45,0]];
+  const rings = [[0,.32],[.16,.32],[.24,.23],[.47,.23],[.6,0],[2,0],[4,0],[6,0],[8,0],[10,0],
+    [11.4,0],[11.53,.23],[11.76,.23],[11.84,.32],[12,.32]];
+  const n = profile.length;
+  for (const side of [-1,1]) {
+    for (const [z,rib] of rings) {
+      const start = positions.length/3;
+      for (const [x,y,v] of profile) {
+        const a = positions.length/3;
+        positions.push(side*(x-(y>.5 ? rib*Math.min(1,x/3.2) : 0)),y-(y>5 ? rib : 0),-z);
+        uv.push(z/BAY,1-v/1024);
+        if (z && a>start) index.push(a-n-1,a-n,a,a,a-1,a-n-1);
+      }
+    }
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  shape.setIndex(index);
+  return shape;
+}
+
+let liningMesh, portal, haze, headlights, track, openRoad, nightRoad;
+const tunnelShell = new THREE.Group();
+// Lateral position, emitter height, lamp intensity and ambient darkness.
+const beam = new THREE.Vector4();
+const lampPos = Array.from({length:8},()=>new THREE.Vector3());
+const lampColour = Array.from({length:8},()=>new THREE.Color());
+const tunnelFog = col('#050814');
+function buildTunnel() {
+  const panels = texture(768,1024,lining);
+  panels.anisotropy = Math.min(4,grid.anisotropy);
+  const material = new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,
+    uniforms:{panels:{value:panels},lamps:{value:lampPos},glow:{value:lampColour},
+      beam:{value:beam},haze:{value:tunnelFog}},
+    vertexShader:`
+      uniform vec3 lamps[8], glow[8];
+      uniform vec4 beam;
+      varying vec2 panel;
+      varying vec3 light;
+      varying float depth;
+      void main() {
+        vec3 p = (modelMatrix * instanceMatrix * vec4(position,1.)).xyz;
+        panel = uv;
+        depth = -p.z;
+        float rib = 1.-smoothstep(.02,.056,min(uv.x,1.-uv.x));
+        light = vec3(.017,.024,.042) * (1.+rib*2.3);
+        // Broad pools of coloured bounce light. Evaluate on the ribs and
+        // panel corners, independent of resolution and screen coverage.
+        for (int i=0;i<8;i++) {
+          vec3 delta = p-lamps[i];
+          delta.y *= 1.38;
+          float d = 1.+dot(delta,delta)*.105;
+          light += glow[i]*(13./(d*d*d));
+        }
+        vec3 q = (p-vec3(beam.x,beam.y,-9.))*vec3(.15,.23,.09);
+        light += vec3(.15,.36,.52)*beam.z/pow(1.+dot(q,q),2.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
+      }`,
+    fragmentShader:`
+      uniform sampler2D panels;
+      uniform vec3 haze;
+      varying vec2 panel;
+      varying vec3 light;
+      varying float depth;
+      void main() {
+        vec3 paint = texture2D(panels,panel).rgb;
+        float edge = min(panel.x,1.-panel.x);
+        float contact = smoothstep(.04,.13,edge);
+        float lamp = smoothstep(.42,.9,max(paint.r,paint.b));
+        vec3 rgb = paint*(light*(.20+.80*contact) + lamp*.36);
+        gl_FragColor = vec4(mix(rgb,haze,smoothstep(28.,108.,depth)),1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  // Only instance bays within the visible stretch, even at maximum speed.
+  liningMesh = new THREE.InstancedMesh(tunnelBay(),material,Math.ceil(speedAt(Infinity)*MAX_TUNNEL_SECONDS/BAY));
+  liningMesh.frustumCulled = false;
+  liningMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // The threshold has a second steel collar, cyan edge lights and amber
+  // clearance markers. The supports stay outside the gameplay lanes.
+  const frame = assembly((plate,add) => {
+    for (const s of [-1,1]) {
+      plate(s*6.29,2.6,0,.91,5.3,1.2,iron,.17);
+      plate(s*6.12,2.7,.63,.11,4.61,.08,signals.runner,0,1.6);
+      plate(s*6.32,.92,.53,1.26,1.84,.7,steel,.18);
+      for (let i=0;i<5;i++) plate(s*6.3,.4+i*.26,.9,.85,.092,.05,amber);
+      for (const [w,z,c,k] of [[.94,0,iron,0],[.12,.64,signals.runner,1.6]])
+        add(new THREE.BoxGeometry(w,4.77,w).rotateZ(s*Math.PI/4).translate(s*4.68,6.74,z),c,k);
+    }
+    plate(0,8.32,0,6.64,1,1.2,iron,.23);
+    plate(0,8.27,.63,6.24,.11,.06,signals.runner,0,1.6);
+    for (let i=-2;i<=2;i++) plate(i*.64,8.56,.64,.42,.11,.08,amber,0,1.5);
+  });
+  portal = new THREE.Mesh(frame,painted);
+  haze = new THREE.Mesh(new THREE.PlaneGeometry(13,9),
+    new THREE.MeshBasicMaterial({color:tunnelFog,transparent:true,depthWrite:false,fog:false}));
+  liningMesh.visible = portal.visible = haze.visible = false;
+  tunnelShell.add(liningMesh,portal,haze);
+
+  // Wisps of light above the road connect the two emitters to the pool
+  // during jumps. Fade along all edges so the projected shape disappears.
+  const shaft = new THREE.PlaneGeometry(1,1);
+  const lamp = new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{beam:{value:beam}},
+    vertexShader:`
+      uniform vec4 beam;
+      varying vec2 v;
+      void main() {
+        v = uv;
+        float z = uv.y*18.;
+        vec3 p = vec3(beam.x + position.x*(1.+z*.63),
+          mix(beam.y,.035,uv.y),-.32-z);
+        gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      uniform vec4 beam;
+      varying vec2 v;
+      void main() {
+        float d = abs(v.x-.5);
+        float ray = 1.-smoothstep(.0,.22,abs(d-.26));
+        float soft = 1.-smoothstep(.1,.5,d);
+        float fade = (1.-smoothstep(0.,1.,v.y))*smoothstep(0.,.055,v.y);
+        gl_FragColor = vec4(.48,.84,1.,beam.z*(soft*.09+ray*.24)*fade*fade);
+        #include <colorspace_fragment>
+      }`
+  });
+  headlights = new THREE.Mesh(shaft,lamp);
+  headlights.frustumCulled = false;
+  headlights.visible = false;
+  tunnelShell.add(headlights);
+  scene.add(tunnelShell);
+
+  // Light the actual deck texture. A pair of overlapping lobes at the nose
+  // opens into a wide soft beam, reaching farther when the cube jumps.
+  openRoad = track.material;
+  nightRoad = openRoad.clone();
+  nightRoad.onBeforeCompile = shader => {
+    shader.uniforms.beam = {value:beam};
+    shader.vertexShader = 'varying vec2 deck;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n deck = vec2(position.x,position.y+100.);');
+    shader.fragmentShader = 'uniform vec4 beam; varying vec2 deck;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float z = max(0.,deck.y);
+      float dx = abs(deck.x-beam.x);
+      float width = .21 + z*.235;
+      float cone = 1.-smoothstep(width*.46,width*1.26,abs(dx-.27));
+      float edge = 1.-smoothstep(.04,width*.64,abs(dx-.27-width*.78));
+      float throwLight = smoothstep(.15,1.3+beam.y,deck.y)*(1.-smoothstep(5.+beam.y,30.+beam.y*4.,z));
+      vec3 road = diffuseColor.rgb;
+      vec3 lit = road*${DARK ? '.16' : '.008'} + vec3(.0009,.0016,.003);
+      lit += vec3(.53,.84,1.)*(.22+road*${DARK ? '6.' : '.22'})*(cone+.23*edge)*throwLight*beam.z;
+      diffuseColor.rgb = mix(road,lit,beam.w);`);
+  };
+}
+
+// Compile for the active output colour space before the first approach.
+function prepareTunnel() {
+  renderer.initTexture(liningMesh.material.uniforms.panels.value);
+  if (composer && prefs.bloom) renderer.setRenderTarget(composer.readBuffer);
+  track.material = nightRoad;
+  renderer.compile(tunnelShell,camera,scene);
+  renderer.compile(track,camera,scene);
+  track.material = openRoad;
+  renderer.setRenderTarget(null);
+}
+
+function drawTunnel(shade,cy,wipedOut,eyeHeight) {
+  const near = tunnel ? dist-tunnel.entry : -Infinity;
+  const far = tunnel ? dist-tunnel.exit : -Infinity;
+  const visible = near > -125 && far < camera.position.z+2;
+  // On portrait screens the camera retreats and rises. Keep the roof
+  // above its highest point without stretching the walls during jumps.
+  const height = Math.max(1,(eyeHeight+2.2)/8);
+  liningMesh.visible = visible;
+  portal.visible = visible && near < camera.position.z+2;
+  haze.visible = visible && far < -35;
+  const inside = near > camera.position.z+1 && far < -108;
+  if (inside) {
+    for (const {mesh} of towers) mesh.visible = false;
+  } else drawCity(dist+idle);
+  skyline.visible = !inside;
+  track.material = visible && shade ? nightRoad : openRoad;
+  headlights.visible = visible && shade>0 && !wipedOut;
+  if (!visible) return;
+
+  beam.set(px,cy,wipedOut ? 0 : shade,shade);
+  portal.position.z = near;
+  portal.scale.y = liningMesh.scale.y = haze.scale.y = height;
+  haze.position.set(0,4.5*height,Math.max(-125,far));
+  haze.material.opacity = THREE.MathUtils.smoothstep(-far,35,108)*THREE.MathUtils.smoothstep(near,-125,-90);
+  liningMesh.count = 0;
+  for (let z=near;z>far+.01;z-=BAY) {
+    if (z < -135) break;
+    if (z > camera.position.z+BAY) continue;
+    liningMesh.setMatrixAt(liningMesh.count++,_m.makeTranslation(0,0,z));
+  }
+  liningMesh.instanceMatrix.needsUpdate = true;
+  let i = 0;
+  for (const o of live) {
+    const z = dist-o.d;
+    if (!obstacles[o.type] || z < -64 || z > 10 || z > near || z < far) continue;
+    lampPos[i].set(o.x,o.y,z);
+    lampColour[i].copy(signals[o.type]);
+    if (++i === lampPos.length) break;
+  }
+  for (;i<lampColour.length;i++) lampColour[i].setScalar(0);
+}
+
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(720,240),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
@@ -1636,7 +1929,7 @@ function build() {
   roadway.anisotropy = grid.anisotropy;
   roadway.wrapT = THREE.RepeatWrapping;
   roadway.repeat.y = 55;
-  const track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 220), new THREE.MeshBasicMaterial({ map:roadway }));
+  track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 220), new THREE.MeshBasicMaterial({ map:roadway }));
   track.rotation.x = -Math.PI / 2;
   track.position.z = -100;
   scene.add(track);
@@ -1698,6 +1991,7 @@ function build() {
 
   alternateGateColor = col('magenta');
   buildTransit();
+  buildTunnel();
 
   // Stars.
   const starPos = new Float32Array(500 * 3);
@@ -1987,7 +2281,12 @@ function spawnPattern(d) {
 
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
-  if (FIXED_SEED) random = randomStream(courseSeed);
+  tunnel = null;
+  nextTunnel = Infinity;
+  if (FIXED_SEED) {
+    random = randomStream(courseSeed);
+    tunnelRandom = randomStream(tunnelSeed);
+  }
   camX = 0;
   camera.fov = 58;
   hitTime = 0;
@@ -2084,7 +2383,16 @@ function update(dt) {
   }
   // A new level every 20 s up to level 6 (at 100 s); the last one, level 7, takes 40 s more (at 140 s).
   const newTier = elapsed >= 140 ? 6 : Math.min(5, Math.floor(elapsed / 20));
-  if (newTier > tier) levelUp(newTier);
+  if (newTier > tier) {
+    levelUp(newTier);
+    tunnel = planTunnel();
+  } else if (tunnel && dist > tunnel.exit+48) {
+    tunnel = null;
+    if (tier === TIERS.length-1) nextTunnel = elapsed + 6 + tunnelRandom()*12;
+  } else if (elapsed >= nextTunnel) {
+    tunnel = planTunnel();
+    nextTunnel = Infinity;
+  }
 
   const move = Math.sign(laneBuffer);
   laneBuffer -= move;
@@ -2310,6 +2618,8 @@ function draw(dt) {
     }
   }
 
+  const rise = THREE.MathUtils.smoothstep;
+  const shade = tunnel ? rise(dist-tunnel.entry,-18,11)*(1-rise(dist-tunnel.exit,-31,9)) : 0;
   // The world warms to the level's colour.
   const tint = heat * (DARK ? 0.006 : 0.008);
   scene.background.copy(backgroundColor).lerp(tierCol, tint);
@@ -2320,6 +2630,16 @@ function draw(dt) {
   dashMat.color.copy(dashBase).lerp(tierCol, Math.min(1, heat * 0.2));
   alternateGateColor.lerp(tierColors[(tier + 2) % TIERS.length], 1 - Math.exp(-2.5 * dt));
   if (bloom) bloom.strength = (OLED ? .32 : .45) + heat * .025;
+  if (!DARK && (shade>.5) !== $('hud').classList.contains('underground'))
+    $('hud').classList.toggle('underground',shade>.5);
+  scene.fog.far = 176 - 68*shade;
+  scene.fog.color.lerp(tunnelFog,shade);
+  railMat.color.multiplyScalar(1-.965*shade);
+  dashMat.color.multiplyScalar(1-.91*shade);
+  groundMat.color.multiplyScalar(1-.99*shade);
+  mat.gantry.color.setScalar(1-.89*shade);
+  mat.spill.opacity = (DARK ? .77 : .45)+.38*shade;
+  mat.shard.emissiveIntensity = GLOW*2.2*(1-.42*shade);
   const flashing = power.double > 0 && Math.floor(now*6)%2 === 1;
   if (flashing !== scoreLit) {
     scoreLit = flashing;
@@ -2420,6 +2740,10 @@ function draw(dt) {
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
   const effects = playing && !still;
   drawSpeed(effects,surge);
+  if (shade && wind.visible) {
+    runway.material.opacity *= 1-.975*shade;
+    wind.material.uniforms.force.value *= 1-.94*shade;
+  }
   if (effects) {
     // Limit zoom-out when the narrow viewport already requires a long camera distance.
     const widen = THREE.MathUtils.clamp(camera.aspect / 1.25, .25, 1);
@@ -2433,14 +2757,15 @@ function draw(dt) {
   const back = Math.max(9.8 - 2.3*launch, 5.2 / (halfTan * camera.aspect));
   const narrow = THREE.MathUtils.smoothstep(back,9.8,22);
   camX = THREE.MathUtils.damp(camX, px * .55, 6, dt);
-  camera.position.set(camX, 3 + back*(.12 + .26*narrow) + py*.25, back);
+  const eyeHeight = 3 + back*(.12 + .26*narrow);
+  camera.position.set(camX,eyeHeight + py*.25,back);
   camera.lookAt(camX*.6, 1, -12 - narrow*back*.5);
   if (effects && kick > 0) {
     camera.position.x += kick*.38*Math.sin(elapsed*109);
     camera.position.y += kick*.56*Math.sin(elapsed*84);
     camera.rotateZ(kick*.065*Math.sin(elapsed*62));
   }
-  drawCity(vd);
+  drawTunnel(shade,cy,wipedOut,eyeHeight);
 }
 
 // =============================================================================
@@ -2508,6 +2833,7 @@ function changeOption(direction) {
     resized();
   } else {
     prefs[key] = !prefs[key];
+    if (key === 'bloom') prepareTunnel();
     if (key === 'motion' && motionPreference.matches) prefs.motion = true;
     if (key === 'oled') {
       OLED = prefs.oled;
@@ -2791,6 +3117,7 @@ updateHints();
 build();
 const courseSeed = random.snapshot();
 resized();
+prepareTunnel();
 reset();
 renderer.setAnimationLoop(frame);
 </script>
