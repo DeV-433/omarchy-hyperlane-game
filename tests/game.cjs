@@ -152,6 +152,34 @@ function harness() {
     key('KeyR','r');
     check(state === 'playing' && !hitOutline.visible,'game over restart');
   }
+  function checkScenery() {
+    for (const map of [mat.spill.map,jets.children[0].material.map]) {
+      const {width:w,height:h} = map.image;
+      const pixels = map.image.getContext('2d').getImageData(0,0,w,h).data;
+      const alpha = (x,y) => pixels[4*(y*w+x)+3];
+      check(alpha(w/2,h/4) > 50,'missing glow');
+      for (let x=0;x<w;x++) check(!alpha(x,0) && !alpha(x,h-1),'visible end of glow');
+      for (let y=0;y<h;y++) check(!alpha(0,y) && !alpha(w-1,y),'visible side of glow');
+    }
+    drawCity(0);
+    const start = towers.map(({mesh}) => mesh.instanceMatrix.array.slice());
+    drawCity(CITY_LOOP);
+    towers.forEach(({mesh,blocks},i) => {
+      check(mesh.instanceMatrix.count === blocks.length,'tower buffer capacity');
+      check(mesh.instanceMatrix.array.every((v,j) => Math.abs(start[i][j]-v)<.0001),'skyline loop');
+    });
+    check(towers.some(({mesh,blocks}) => mesh.count > 0 && mesh.count < blocks.length),'tower culling');
+    steps(1);
+    check(live.some(o => o.d > 140) && nextRow-dist >= 170,'short course view');
+    lane = 1;
+    draw(STEP);
+    check(visor.material.map === faces.right,'eyes follow lane change');
+    check(Object.values(distant).some(mesh => mesh.count > 0),'missing distant machines');
+    for (const type of ['block','low','high']) {
+      const visible = live.filter(o => o.type === type);
+      check(obstacles[type].count + distant[type].count === visible.length,'machine detail transition');
+    }
+  }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
     reset();
@@ -299,15 +327,22 @@ function harness() {
   window.checkSeed = () => {
     check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
     const savedBefore = JSON.stringify(localStorage);
-    function course() {
+    function course(ahead) {
       startRound();
-      for (let i = 0; i < 12; i++) spawnPattern(nextRow);
+      // Advance the track clock without collisions through all pattern tiers.
+      while (nextRow < 1200) {
+        elapsed += STEP;
+        speed = speedAt(elapsed);
+        dist += speed*STEP;
+        while (nextRow < 1200 && nextRow-dist < ahead) spawnPattern(nextRow);
+      }
       return JSON.stringify(live.map(o => [o.type,o.d,o.x,o.y]));
     }
-    const first = course();
+    const first = course(SPAWN_AHEAD);
     score = 9000;
     crash();
-    check(first === course(), 'seed replay on restart');
+    check(first === course(SPAWN_AHEAD), 'seed replay on restart');
+    check(first === course(95), 'longer view changed seeded course');
     check(JSON.stringify(localStorage) === savedBefore, 'seeded run changed save');
   };
   window.checkLayout = () => {
@@ -410,6 +445,7 @@ function harness() {
     startRound();
     check(!camX && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
+    checkScenery();
     checkClearance();
     checkControls();
     // The physical A key produces P on this simulated layout.
