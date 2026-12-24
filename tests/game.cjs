@@ -342,7 +342,7 @@ function harness() {
     for (const el of [...$('hud').children,...$('powers').children]) inside(el);
     const chips = [...$('powers').children].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
-    check(shardBatch.count === 0, 'clear batch on restart');
+    check(batches.every(mesh => !mesh.visible && mesh.count === 0), 'clear batches on restart');
     key('Escape');
     const frames = renderer.info.render.frame;
     tick();
@@ -483,7 +483,25 @@ function harness() {
     tick();
     reset();
     nextRow = Infinity;
+    // A shielded collision must remove the bar and both of its supports.
+    power.shield = true;
+    place('high',0,.1);
+    tick();
+    check(invuln > 0 && !obstacles.high.count && !obstacles.cable.count,'stale bar after shield');
+    reset();
+    emit(0,1,0,'red',4,0,0,.01);
+    emit(2,1,0,'cyan',3,0,0,.2);
+    updateParticles(.02);
+    check(pCount === 3 && pPos[0] === 2 && particles.geometry.drawRange.count === 3,
+      'expired particles left gaps');
+    updateParticles(.25);
+    check(!particles.visible && !particles.geometry.drawRange.count,'expired particle batch');
+    nextRow = Infinity;
     for (let i = 0; i < 24; i++) place('shard', i % 3 - 1, 4 + i * 2, .8);
+    for (let i = 0; i < 6; i++) {
+      const type = ['high','block','low'][i%3];
+      for (const lane of [-1,0,1]) if (type !== 'block' || lane) place(type,lane,11+16*i);
+    }
     renderer.info.autoReset = false;
     renderer.info.reset();
     tick();
@@ -491,7 +509,14 @@ function harness() {
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
     check(shardBatch.count === 24, 'shards batched');
-    check(renderer.info.render.calls < 65, 'draw call budget');
+    check(obstacles.high.count === 6 && obstacles.cable.count === 12 &&
+      obstacles.low.count === 6 && obstacles.block.count === 4,'obstacle batch sizes');
+    const bar = new THREE.Matrix4();
+    obstacles.high.getMatrixAt(0,bar);
+    check(Math.abs(bar.elements[12]+LANE) < .00001,'bar lane');
+    check(bar.elements[13] === 1.25 && Math.abs(bar.elements[14]-(dist-11)) < .00001,'bar height and depth');
+    check(renderer.info.render.points === 500 + pCount && pCount < 10,'unused trail slots drawn');
+    check(renderer.info.render.calls < 55, 'dense track draw call budget');
     return { calls: renderer.info.render.calls, width: innerWidth, height: innerHeight, geometries: renderer.info.memory.geometries };
   };
 }

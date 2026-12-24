@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.1.0
+# Hyperlane v1.1.1
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You're a glowing cube racing down a three-lane track at night. Dodge the walls, jump the barriers, slide under the bars and grab shards, while the track speeds up and the world changes colour around you.
 
@@ -54,6 +54,8 @@ Everything runs offline; nothing is fetched from the internet. Outside Omarchy t
 ## Display and performance
 
 The camera keeps all three lanes in view and rises on narrow portrait screens. On ultrawides, the score and best stay near the track. The 3D scene uses up to 3.69 million pixels (2560 × 1440 at 16:9), so very large displays may look softer. Text stays at the display’s native resolution.
+
+Hyperlane batches obstacles, cables and shards by type and draws only live particles. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
@@ -170,4 +172,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover obstacle placement, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
