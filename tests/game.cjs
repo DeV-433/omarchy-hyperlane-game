@@ -179,6 +179,27 @@ function harness() {
       const visible = live.filter(o => o.type === type);
       check(obstacles[type].count + distant[type].count === visible.length,'machine detail transition');
     }
+    // Sample within each level, including the extra 20 seconds in level six.
+    const gusts = wind.material.uniforms;
+    let strength = 0, height = 0;
+    launch = 1;
+    for (const seconds of [2,12,28,45,65,88,101,123,139,145,240]) {
+      elapsed = seconds;
+      speed = speedAt(seconds);
+      draw(STEP);
+      check(wind.visible === !reducedMotion.matches && runway.visible === wind.visible,
+        'speed effects ignored motion preference');
+      if (!wind.visible) continue;
+      check(gusts.force.value > strength && runway.scale.y > height,'speed effects stalled');
+      check(wind.geometry.instanceCount <= wind.geometry.attributes.path.count,'wind buffer overflow');
+      strength = gusts.force.value;
+      height = runway.scale.y;
+      draw(0);
+      check(gusts.force.value === strength,'frame-dependent wind strength');
+    }
+    reset();
+    draw(STEP);
+    check(!wind.visible || gusts.force.value < .25,'speed carried over on restart');
   }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
@@ -556,7 +577,7 @@ function harness() {
     place('high',0,.1);
     tick();
     check(invuln > 0 && !obstacles.high.count && !obstacles.cable.count && !pistons.count &&
-      pools.count === 1,'stale press after shield');
+      pools.count === 1 && shadows.count === 1,'stale press after shield');
     reset();
     emit(0,1,0,'red',4,0,0,.01);
     emit(2,1,0,'cyan',3,0,0,.2);
@@ -578,6 +599,7 @@ function harness() {
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
     check(shardBatch.count === 24, 'shards batched');
+    check(shadows.count === 1+live.filter(o=>o.d-dist < 48).length,'nearby shadow batching');
     check(obstacles.high.count === 6 && obstacles.cable.count === 12 &&
       obstacles.low.count === 6 && obstacles.block.count === 4,'obstacle batch sizes');
     check(scanner.count === 4 && rollers.count === 6 && pistons.count === 42 &&
@@ -588,7 +610,7 @@ function harness() {
     check(Math.abs(bar.elements[12]+LANE) < .00001,'bar lane');
     check(bar.elements[13] === 1.25 && Math.abs(bar.elements[14]-(dist-11)) < .00001,'bar height and depth');
     check(renderer.info.render.points === 500 + pCount && pCount < 10,'unused trail slots drawn');
-    check(renderer.info.render.calls < 55, 'dense track draw call budget');
+    check(renderer.info.render.calls < 50, 'dense track draw call budget');
     const positions = () => [scanner.instanceMatrix.array[12], rollers.instanceMatrix.array[5],
       pistons.instanceMatrix.array[13]];
     const initial = positions();

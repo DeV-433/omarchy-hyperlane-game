@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.4.0
+# Hyperlane v1.5.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game draws the skyline in four batches and skips buildings outside the camera view.
 
-Hyperlane batches obstacles, cables and shards by type and draws only live particles. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
+Hyperlane batches obstacles, cables and shards by type and draws only live particles. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
@@ -144,9 +144,13 @@ The run gets more intense as you survive:
 |---|---|---|---|---|---|---|---|
 | Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s |
 
-Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
-The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. The visor’s light band shifts as you steer, flashes amber when you collect shards and narrows as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
+Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
+
+The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+
+The title rolls straight into the run. The camera widens as you accelerate. The visor’s light band shifts as you steer, flashes amber when you collect shards and narrows as you slide. Reduced motion turns off the wind streaks, light ribbons, dynamic field of view and camera shake.
 
 The track speeds up steadily for about the first minute, then slowly after that. The patterns get harder as you go.
 
@@ -178,4 +182,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
