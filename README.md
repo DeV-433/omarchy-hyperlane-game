@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.2.0
+# Hyperlane v1.3.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -54,6 +54,8 @@ Everything runs offline; nothing is fetched from the internet. Outside Omarchy t
 ## Display and performance
 
 The camera keeps all three lanes in view and rises on narrow portrait screens. On ultrawides, the score and best stay near the track. The 3D scene uses up to 3.69 million pixels (2560 × 1440 at 16:9), so very large displays may look softer. Text stays at the display’s native resolution.
+
+The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game draws the skyline in four batches and skips buildings outside the camera view.
 
 Hyperlane batches obstacles, cables and shards by type and draws only live particles. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -140,9 +142,9 @@ The run gets more intense as you survive:
 |---|---|---|---|---|---|---|---|
 | Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s |
 
-Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. The runner’s visor brightens and its twin exhaust trails lengthen. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+Each level has its own colour. The rails, lane markings and gates shift to it, the sky takes on a faint tint of it, and streaks of light rush past, more of them each level. The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
-The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. Watch the cube grin when you collect shards or narrow its eyes as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
+The title rolls straight into the run. The camera widens as you accelerate, and hand-drawn-style speed lines build around the edges. The cube glances into the next lane as you steer, grins when you collect shards and narrows its eyes as you slide. Enable reduced motion in your system or browser to turn off the speed lines, dynamic field of view and camera shake.
 
 The track speeds up steadily for about the first minute, then slowly after that. The patterns get harder as you go.
 
@@ -174,4 +176,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.

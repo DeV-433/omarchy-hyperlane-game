@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.2.0">
+<meta name="version" content="1.3.0">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -340,7 +340,7 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PALETTE.background);
 
-const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 360);
 
 // Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
 const _light = PALETTE.mode === 'light';
@@ -610,7 +610,7 @@ let _helpFrom = 'title';
 
 // =============================================================================
 // Track, runner and effects
-const LANE = 2.4, SPAWN_AHEAD = 95, STAND_H = 1.25, SLIDE_H = 0.55, GRAVITY = 34, JUMP_V = 12, SLIDE_TIME = 0.65;
+const LANE = 2.4, SPAWN_AHEAD = 170, STAND_H = 1.25, SLIDE_H = 0.55, GRAVITY = 34, JUMP_V = 12, SLIDE_TIME = 0.65;
 const GLOW = DARK ? 0.7 : 0.12;
 const col = c => new THREE.Color(PALETTE[c] ?? c);
 const mix = (a, b, t) => col(a).lerp(col(b), t);
@@ -629,7 +629,8 @@ const fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK 
 const tierCol = new THREE.Color(), _c = new THREE.Color();
 let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites = [], streakData = [], wave, waveT = 1;
 let live = [];
-let dashes, towers, towerData = [], shardBatch;
+let dashes, shardBatch;
+const towers = [];
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
 let pCount = 0, particles, trailTimer = 0;
 const _m = new THREE.Matrix4();
@@ -683,19 +684,145 @@ function sunset(g,w,h) {
   }
 }
 
-function windows(g,w,h) {
-  g.fillStyle = DARK ? '#0d0c28' : '#767798'; g.fillRect(0,0,w,h);
-  for (let y = 8; y < h; y += 10) {
-    for (let x = 5; x < w; x += 10) {
-      const light = Math.sin(x*9.13+y*12.31)*43758.5453;
-      g.fillStyle = light%1 > .4 ? (y%40 === 8 ? PALETTE.magenta : PALETTE.cyan) : PALETTE.muted;
-      g.globalAlpha = light%1 > .4 ? .86 : .32;
-      g.fillRect(x,y,6,4);
+// Four tower silhouettes, each with a facade baked once for the current
+// theme. Reserve a white swatch for untextured roof trim and antennae.
+function facade(style,neon) {
+  return texture(256,1024,(g,w,h) => {
+    const rng = randomStream(5234 + style);
+    const wall = g.createLinearGradient(0,0,w,0);
+    const base = DARK ? '#101329' : '#56567d';
+    wall.addColorStop(0,base);
+    wall.addColorStop(.37,mix(base,neon,.12).getStyle());
+    wall.addColorStop(.44,mix(base,'accent',.1).getStyle());
+    wall.addColorStop(1,base);
+    g.fillStyle = wall;
+    g.fillRect(0,0,w,h);
+    const cols = [8,12,6,10][style], dx = w/cols;
+    const pane = [neon.getStyle(),'#ffc793','#b4d8ff','#ffecbe'];
+    for (let y=84;y<h;y+=23) {
+      const busy = rng(), office = rng();
+      g.fillStyle = '#06082299'; g.fillRect(0,y,w,18);
+      for (let j=0;j<cols;j++) {
+        const x = j*dx+2;
+        const on = rng() < .11+busy*.42;
+        g.fillStyle = on ? pane[office < .55 ? 0 : 1+Math.floor(rng()*3)] : '#8190c8';
+        g.globalAlpha = on ? .41+rng()*.57 : .08+rng()*.13;
+        g.fillRect(x,y+2,dx-4,12);
+        if (on) {
+          g.fillStyle = '#090b2f';
+          g.fillRect(x,y+9,dx-4,5);
+          if (rng()>.5) g.fillRect(x+dx*.44,y,2,14);
+        }
+      }
+      g.globalAlpha = 1;
+      if (style === 2 || busy>.87) {
+        g.fillStyle = '#898fb64a'; g.fillRect(0,y+18,w,2);
+      }
+    }
+    for (let j=0;j<=cols;j+=style===1 ? 3 : 4) {
+      g.fillStyle = '#070920'; g.fillRect(j*dx-3,80,6,h);
+      g.fillStyle = '#ffffff3a'; g.fillRect(j*dx,80,2,h);
+    }
+    g.shadowColor = g.fillStyle = neon.getStyle();
+    g.shadowBlur = 9;
+    if (style === 0 || style === 3) {
+      for (const x of [6,w-10]) g.fillRect(x,80,4,style===0 ? 760 : 318);
+    } else {
+      for (let y=80;y<h;y+=style===1 ? 230 : 138) g.fillRect(0,y,w,4);
+    }
+    g.shadowBlur = 0;
+    g.fillStyle = 'white'; g.fillRect(0,0,w,64);
+  });
+}
+
+function towerDesign(style,count) {
+  const tint = mix(['cyan','magenta','accent','orange'][style],
+    ['#4edefe','#ff4988','#a8aaff','#ffb271'][style],.6);
+  const structure = assembly((plate,add) => {
+    const cladding = DARK ? '#202446' : '#535775';
+    function floor(y,w,h,x=0) {
+      add(new THREE.BoxGeometry(w,h,w).translate(x,y+h/2,0),'white',0,true);
+      plate(x,y+h,0,w+.12,.22,w+.12,cladding);
+      plate(x,y+h-.16,0,w+.05,.085,w+.05,tint,0,1.05);
+    }
+    if (style === 0) {
+      floor(0,4,10);
+      floor(10,3.2,4);
+      plate(0,14.4,0,1.98,.8,1.98,cladding);
+      plate(0,16,0,.088,2.8,.088,steel);
+      plate(0,17.4,0,.15,.18,.15,'#ff5266',0,2);
+    } else if (style === 1) {
+      floor(0,4,9);
+      floor(9,2.3,5,-.75);
+      plate(1.48,5.5,0,.53,11,2.53,cladding);
+      plate(1.48,7,1.29,.18,7.78,.08,tint,0,1.45);
+    } else if (style === 2) {
+      floor(0,4,11);
+      for (let y=2;y<11;y+=2.2) plate(0,y,0,4.22,.18,4.22,cladding);
+      for (const side of [-1,1]) plate(side,11.38,0,1.35,.65,1.8,steel);
+    } else {
+      floor(0,4,12);
+      plate(0,12.48,0,3.72,.87,3.72,cladding);
+      for (const x of [-1.42,1.42]) {
+        plate(x,13.8,0,.12,3.55,.12,tint,0,1.1);
+        plate(x,15.6,0,.2,.2,.2,'#ff415e',0,2.1);
+      }
+      plate(0,12.5,0,3.8,.13,3.8,tint,0,1.25);
+    }
+  },true);
+  return new THREE.InstancedMesh(structure,
+    new THREE.MeshBasicMaterial({map:facade(style,tint),vertexColors:true}),count);
+}
+
+const CITY_BLOCKS = 35, CITY_LOOP = 252;
+function buildCity() {
+  // Keep the original five course RNG draws per near building. The rest
+  // of the skyline has its own seed, independent of track generation.
+  const district = randomStream(_seed ^ 0x56e38c1);
+  const districts = Array.from({length:4},() => []);
+  for (let row=0;row<3;row++) {
+    const rng = row ? district : random;
+    const blocks = CITY_BLOCKS-row*6;
+    for (let i=0;i<blocks;i++) for (const side of [-1,1]) {
+      const x = side*([13,23,38][row]+rng()*[4,6,10][row]);
+      const height = [.34,.7,1.15][row] + rng()*.65;
+      const width = [.7,1.05,1.32][row] + rng()*.45;
+      const offset = (i + .55*rng())*CITY_LOOP/blocks;
+      districts[Math.floor(rng()*districts.length)].push({x,width,height,offset});
     }
   }
-  g.globalAlpha = 1;
-  g.fillStyle = PALETTE.magenta; g.fillRect(0,1,w,2);
-  g.fillStyle = PALETTE.cyan; g.fillRect(0,0,2,h*.32);
+  for (const [style,blocks] of districts.entries()) {
+    const mesh = towerDesign(style,blocks.length);
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.geometry.computeBoundingBox();
+    towers.push({mesh,blocks});
+    scene.add(mesh);
+  }
+}
+
+const cityView = new THREE.Frustum(), buildingBounds = new THREE.Box3();
+function drawCity(vd) {
+  camera.updateMatrixWorld();
+  cityView.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  for (const {mesh,blocks} of towers) {
+    const {min,max} = mesh.geometry.boundingBox;
+    mesh.count = 0;
+    for (const {x,width,height,offset} of blocks) {
+      const z = (vd+offset)%CITY_LOOP - 210;
+      // Sink the far silhouette into the haze before it wraps behind us.
+      const y = -18*height*THREE.MathUtils.smoothstep(-z,130,204);
+      buildingBounds.min.set(x+width*min.x,y+height*min.y,z+width*min.z);
+      buildingBounds.max.set(x+width*max.x,y+height*max.y,z+width*max.z);
+      if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
+      mesh.setMatrixAt(mesh.count++,_m.makeScale(width,height,width).setPosition(x,y,z));
+    }
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) continue;
+    mesh.instanceMatrix.clearUpdateRanges();
+    mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 // Each deck panel is four metres long. Put expansion joints and light
@@ -734,21 +861,36 @@ function asphalt(g,w,h) {
   }
 }
 
-function buildSpill() {
-  const map = texture(128,256,(g,w,h) => {
-    const grain = randomStream(385);
-    const fade = g.createLinearGradient(0,0,w,0);
-    fade.addColorStop(0,'#ffffff00'); fade.addColorStop(.27,'white'); fade.addColorStop(.73,'white'); fade.addColorStop(1,'#ffffff00');
+// Feather all four edges, including the leading edge under the chassis.
+// The bright centre of each jet narrows as it recedes from the nozzle.
+function lightMap(jet) {
+  return texture(128,256,(g,w,h) => {
+    const pixels = g.createImageData(w,h);
     for (let y=0;y<h;y++) {
-      g.globalAlpha = (1-y/h)**2 * (.45+grain()*.55);
-      g.fillStyle = fade;
-      g.fillRect(0,y,w,1);
+      const t = y/(h-1);
+      const width = jet ? .56-.34*t : .98;
+      const envelope = jet
+        ? THREE.MathUtils.smoothstep(t,0,.063)*(1-t)**1.55
+        : Math.exp(-(((t-.39)/.31)**2))*THREE.MathUtils.smoothstep(t,0,.27)*(1-t**4);
+      for (let x=0;x<w;x++) {
+        const u = (2*x/(w-1)-1)/width;
+        const glow = Math.max(0,1-u*u)**3;
+        const intensity = jet ? .6*glow + .4*glow**9 : glow;
+        const i = (y*w+x)*4;
+        pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = 255;
+        pixels.data[i+3] = 255*envelope*intensity;
+      }
     }
+    g.putImageData(pixels,0,0);
   });
+}
+
+function buildSpill() {
+  const map = lightMap(false);
   geo.spill = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   mat.spill = new THREE.MeshBasicMaterial({map,transparent:true,opacity:DARK ? .77 : .45,depthWrite:false,
     blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
-  pools = batch('spill',64);
+  pools = batch('spill',80);
   pools.renderOrder = -1;
   pools.setColorAt(0,signals.runner);
   pools.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -757,9 +899,8 @@ function buildSpill() {
 function spill(x,z,tint,length,width=2.24) {
   const i = pools.count++;
   pools.setColorAt(i,tint);
-  pools.setMatrixAt(i,_m.makeScale(width,1,length).setPosition(x,.013,z+length/2));
+  pools.setMatrixAt(i,_m.makeScale(width,1,length).setPosition(x,.013,z+length*.25));
 }
-
 
 // Assemble each rigid part once. Bake the soft overhead light and edge
 // highlights into vertex colours so an entire row shares a single draw.
@@ -770,13 +911,19 @@ const signals = {
   block:mix('red','#ff153c',.79), low:mix('orange','#ff9200',.84),
   high:mix('magenta','#ec29ff',.82), runner:mix('cyan','#23faff',.85)
 };
-function assembly(buildParts) {
+function assembly(buildParts, textured=false) {
+  const uvs = [];
   const vertices = [], shades = [], indices = [];
-  function add(shape, tint, power = 0) {
+  function add(shape, tint, power = 0, windows = false) {
     const {position:p,normal:n} = shape.attributes;
     const c = new THREE.Color(tint), offset = vertices.length/3;
     for (let i=0;i<p.count;i++) {
       const light = power || Math.max(.15,.48 + .59*n.getY(i) + .28*n.getZ(i) + .21*n.getX(i));
+      if (textured) {
+        const uv = shape.attributes.uv;
+        if (windows && !n.getY(i)) uvs.push(uv.getX(i),.92*uv.getY(i));
+        else uvs.push(.5,.97);
+      }
       vertices.push(p.getX(i),p.getY(i),p.getZ(i));
       shades.push(c.r*light,c.g*light,c.b*light);
     }
@@ -795,6 +942,7 @@ function assembly(buildParts) {
   }
   buildParts(plate,add);
   const shape = new THREE.BufferGeometry();
+  if (textured) shape.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   shape.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
   shape.setIndex(indices);
@@ -832,10 +980,11 @@ function drum() {
 }
 
 let scanner, rollers, pistons, pools;
+const distant = {};
 function buildMachines() {
   const {block:red, low:gold, high:violet} = signals;
-  // A 105 m window with at least 7 m between rows and up to three
-  // hazards per row fits 64 bodies, two cables and seven pistons each.
+  // A 180 m window at the minimum 7 m spacing holds at most 26 rows
+  // of three machines, each with up to two cables and seven pistons.
   // Sentinel. Recessed optical carriage, cooling fins and split red armour.
   geo.block = assembly(plate => {
     plate(0,0,-.09,1.77,2.32,.82,iron,.2);
@@ -902,17 +1051,44 @@ function buildMachines() {
   });
   for (const type of ['block','low','high','cable','eye','piston']) mat[type] = painted;
   mat.rotor = new THREE.MeshLambertMaterial({vertexColors:true});
-  for (const type of ['block','low','high']) obstacles[type] = batch(type,64);
-  obstacles.cable = batch('cable',128);
-  scanner = batch('eye',64);
-  rollers = batch('rotor',64);
-  pistons = batch('piston',64*7);
+  for (const type of ['block','low','high']) obstacles[type] = batch(type,80);
+  obstacles.cable = batch('cable',160);
+  scanner = batch('eye',80);
+  rollers = batch('rotor',80);
+  pistons = batch('piston',80*7);
   rollers.castShadow = true;
+
+  // Beyond 95 m the moving parts project to just a few pixels. Keep the
+  // silhouette and signal lights without drawing the individual mechanisms.
+  geo.farBlock = assembly(plate => {
+    plate(0,0,0,1.9,2.4,.93,iron);
+    plate(0,.92,.44,1.54,.51,.06,red);
+    for (const x of [-.79,.79]) plate(x,0,.46,.27,2.04,.07,red,0,1.35);
+    plate(0,.26,.46,.48,.48,.04,red,0,2.5);
+    plate(0,.26,.49,.22,.22,.02,enamel,0,3);
+  });
+  geo.farLow = assembly(plate => {
+    plate(0,0,0,2.1,.7,.44,steel);
+    plate(0,0,.19,1.62,.55,.1,gold);
+    plate(0,.14,.25,1.6,.07,.04,enamel,0,1.6);
+  });
+  geo.farHigh = assembly(plate => {
+    for (const x of [-.85,.85]) plate(x,2.075,0,.07,3.6,.07,steel);
+    plate(0,0,0,2.1,.55,.36,iron);
+    plate(0,.15,.18,1.76,.17,.06,violet,0,1.7);
+    plate(0,-.14,.18,1.5,.13,.04,violet,0,1.7);
+  });
+  for (const [type,key] of Object.entries({block:'farBlock',low:'farLow',high:'farHigh'})) {
+    mat[key] = painted;
+    distant[type] = batch(key,80);
+  }
 }
 
 function drawMachine(o,z,t) {
-  const {x,y,type} = o, body = obstacles[type];
+  const {x,y,type} = o, body = z < -95 ? distant[type] : obstacles[type];
   body.setMatrixAt(body.count++, _m.makeTranslation(x,y,z));
+  spill(x,z,signals[type],type === 'high' ? 2.5 : 3.6);
+  if (body === distant[type]) return;
   const still = reducedMotion.matches;
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
@@ -931,7 +1107,6 @@ function drawMachine(o,z,t) {
       pistons.setMatrixAt(pistons.count++,_m.makeTranslation(x+j*.214,y-.103+lift,z));
     }
   }
-  spill(x,z,signals[type],type === 'high' ? 2.5 : 3.6);
 }
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -986,7 +1161,7 @@ function buildRunner() {
   });
   player = new THREE.Mesh(chassis,painted);
   player.castShadow = true;
-  for (const mood of ['ready','blink','air','happy','focus','hurt']) faces[mood] = expression(mood);
+  for (const mood of ['ready','left','right','blink','squint','air','happy','focus','hurt']) faces[mood] = expression(mood);
   visor = new THREE.Mesh(new THREE.PlaneGeometry(.843,.563),
     new THREE.MeshBasicMaterial({map:faces.ready,alphaTest:.5}));
   visor.position.set(0,.009,.499);
@@ -994,48 +1169,91 @@ function buildRunner() {
   scene.add(player);
 }
 
+// Prepaint the expressions. Keep the specular highlights fixed on the
+// glass while the gaze moves independently beneath them.
 function expression(mood) {
-  return texture(288,192,g => {
-    g.scale(1.5,1.5);
-    g.beginPath(); g.roundRect(0,0,192,128,23); g.clip();
+  return texture(384,256,g => {
+    g.scale(2,2);
+    g.beginPath(); g.roundRect(0,0,192,128,24); g.clip();
     const glass = g.createLinearGradient(0,0,0,128);
-    glass.addColorStop(0,'#324369'); glass.addColorStop(.45,'#03091f'); glass.addColorStop(1,'#101936');
+    glass.addColorStop(0,'#263d64'); glass.addColorStop(.25,'#091129');
+    glass.addColorStop(.68,'#03081d'); glass.addColorStop(1,'#18254a');
     g.fillStyle = glass; g.fillRect(0,0,192,128);
-    g.fillStyle = '#adcfff44'; g.fillRect(16,6,105,3);
     g.lineCap = g.lineJoin = 'round';
-    g.lineWidth = 11;
-    g.shadowColor = '#00eaff'; g.shadowBlur = 13;
+    const gaze = mood === 'left' ? -8 : mood === 'right' ? 8 : 0;
+    const hurt = mood === 'hurt', air = mood === 'air', happy = mood === 'happy';
+    const focus = mood === 'focus', blink = mood === 'blink';
+    const glow = hurt ? '#ff7988' : '#40eeff';
     for (const side of [-1,1]) {
       g.save();
-      g.translate(96+side*46,56);
+      g.translate(96+side*45+gaze*.6,55);
       g.scale(side,1);
-      g.strokeStyle = '#83ffff';
+      g.shadowColor = glow; g.shadowBlur = 17;
+      g.lineWidth = 11;
+      g.strokeStyle = glow;
       g.beginPath();
-      if (mood === 'happy') {
-        g.moveTo(-16,2); g.quadraticCurveTo(0,-30,16,2);
-      } else if (mood === 'focus' || mood === 'blink') {
-        g.moveTo(-18,7); g.lineTo(17,mood === 'blink' ? 7 : -10);
-      } else if (mood === 'hurt') {
-        g.moveTo(-16,-14); g.lineTo(4,0); g.lineTo(-16,14);
+      if (happy || hurt || blink) {
+        g.moveTo(-18,6);
+        g.quadraticCurveTo(0,happy ? -29 : hurt ? -14 : 10,18,hurt ? -4 : 6);
+        g.stroke();
       } else {
-        g.roundRect(-7,-20,14,40,7);
-        g.fillStyle = '#bfffff'; g.fill();
+        if (focus) {
+          g.beginPath();
+          g.moveTo(-30,0); g.lineTo(30,-24); g.lineTo(30,32); g.lineTo(-30,32);
+          g.clip();
+        }
+        if (mood === 'squint') g.scale(1,.48);
+        const iris = g.createLinearGradient(0,-23,0,24);
+        iris.addColorStop(0,'#78faff'); iris.addColorStop(.48,'#11b7ff'); iris.addColorStop(1,'#73ffed');
+        g.fillStyle = iris;
+        g.beginPath(); g.ellipse(0,0,air ? 25 : 22,air ? 29 : 26,0,0,Math.PI*2); g.fill();
+        g.shadowBlur = 0;
+        const x = gaze*side*.55;
+        g.fillStyle = '#071630';
+        g.beginPath(); g.ellipse(x,-3,13,17,0,0,Math.PI*2); g.fill();
+        g.fillStyle = 'white';
+        g.beginPath(); g.arc(x-6*side,-11,6.3,0,Math.PI*2); g.fill();
+        g.beginPath(); g.arc(x+6*side,4,3,0,Math.PI*2); g.fill();
       }
-      g.stroke();
-      g.shadowBlur = 0;
-      g.fillStyle = '#ff7292'; g.fillRect(3,32,19,6);
       g.restore();
+      g.fillStyle = '#ff789d';
+      g.beginPath(); g.ellipse(96+side*56,87,11,4.6,0,0,Math.PI*2); g.fill();
     }
-    g.shadowBlur = 0;
-    g.strokeStyle = '#fff'; g.lineWidth = 7;
+    g.save();
+    g.translate(96+gaze*.5,81);
+    g.lineWidth = 6; g.strokeStyle = '#e5fdff';
     g.beginPath();
-    if (mood === 'air' || mood === 'hurt') g.arc(96,87,10,0,2*Math.PI);
-    else {
-      g.moveTo(78,80);
-      g.quadraticCurveTo(96,mood === 'happy' ? 115 : mood === 'focus' ? 80 : 102,114,80);
+    if (air || happy) {
+      if (happy) {
+        g.moveTo(-18,-2); g.lineTo(18,-2); g.bezierCurveTo(15,25,-15,25,-18,-2);
+      } else g.ellipse(0,5,8,10,0,0,Math.PI*2);
+      g.fillStyle = '#ff7498'; g.fill();
+    } else {
+      g.moveTo(-15,1); g.quadraticCurveTo(0,hurt ? -13 : focus ? 0 : 19,15,focus ? -4 : 1);
     }
     g.stroke();
+    g.restore();
+    g.strokeStyle = '#b5eaff4d'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(8,21); g.quadraticCurveTo(10,7,28,7); g.lineTo(86,7); g.stroke();
+    g.fillStyle = '#a4d5ff11';
+    g.beginPath(); g.moveTo(0,0); g.lineTo(170,0); g.lineTo(0,39); g.fill();
   });
+}
+
+function runnerMood(now,idleHover) {
+  if (invuln > .9) return 'hurt';
+  if (slideTimer > 0) return 'focus';
+  if (!grounded) return 'air';
+  if (cheer > 0) return 'happy';
+  const turn = lane*LANE-px;
+  if (Math.abs(turn) > .06) return turn < 0 ? 'left' : 'right';
+  if (reducedMotion.matches) return 'ready';
+  const clock = idleHover ? now : elapsed;
+  const blink = Math.abs(clock%3.7-3.55);
+  if (blink < .054) return 'blink';
+  if (blink < .102) return 'squint';
+  if (idleHover && clock%6 < .85) return clock%12 < 6 ? 'right' : 'left';
+  return 'ready';
 }
 
 // Tapered ink strokes race out from the road's vanishing point. Clip their
@@ -1145,17 +1363,17 @@ function buildTransit() {
     plate(0,5.237,.27,3.28,.084,.04,'white',0,1.3);
   });
   mat.gantry = mat.lamps = painted;
-  gantries = batch('gantry',32);
-  gateLights = batch('lamps',32);
+  gantries = batch('gantry',40);
+  gateLights = batch('lamps',40);
   gateLights.setColorAt(0,tierCol);
   gateLights.instanceColor.setUsage(THREE.DynamicDrawUsage);
 
   // Elevated parallel tracks and lit commuter trains on the outside of the gates.
   const tracks = assembly(plate => {
     for (const s of [-1,1]) {
-      plate(s*8.25,1.1,-50,1.9,.28,132,iron);
-      plate(s*7.29,1.14,-50,.04,.068,132,signals.runner,0,.62);
-      plate(s*8.25,1.26,-50,1.62,.12,132,steel);
+      plate(s*8.25,1.1,-84,1.9,.28,204,iron);
+      plate(s*7.29,1.14,-84,.04,.068,204,signals.runner,0,.62);
+      plate(s*8.25,1.26,-84,1.62,.12,204,steel);
     }
   });
   scene.add(new THREE.Mesh(tracks,painted));
@@ -1188,9 +1406,9 @@ function gate(z,colour) {
 
 function drawTransit(vd,now) {
   const presses = gantries.count;
-  for (let i=0;i<8;i++) {
+  for (let i=0;i<11;i++) {
     const z = 17-i*24+vd%48;
-    if (z>Math.max(16,camera.position.z+1) || z < -102) continue;
+    if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
       if (Math.abs(z-gantries.instanceMatrix.array[j*16+14]) < 5) clear = false;
@@ -1202,23 +1420,23 @@ function drawTransit(vd,now) {
   if (!trains.visible) return;
   trains.count = 0;
   for (let i=0;i<4;i++) {
-    const approaching = (vd+now*19+104)%288-132-i*7.65;
-    const departing = 52-(now*22+27)%254-i*7.65;
-    if (approaching > -106 && approaching < Math.max(24,camera.position.z+5))
+    const approaching = (vd+now*19+158)%344-186-i*7.65;
+    const departing = 68-(now*22+43)%310-i*7.65;
+    if (approaching > -181 && approaching < Math.max(24,camera.position.z+5))
       trains.setMatrixAt(trains.count++,_m.makeTranslation(8.25,2.02,approaching));
-    if (departing > -106 && departing < Math.max(24,camera.position.z+5))
+    if (departing > -181 && departing < Math.max(24,camera.position.z+5))
       trains.setMatrixAt(trains.count++,_m.makeRotationY(Math.PI).setPosition(-8.25,2.02,departing));
   }
   trains.instanceMatrix.needsUpdate = true;
 }
 
 function build() {
-  skyline = new THREE.Mesh(new THREE.PlaneGeometry(360,120),
+  skyline = new THREE.Mesh(new THREE.PlaneGeometry(720,240),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
-  skyline.position.set(0,40,-105);
+  skyline.position.set(0,80,-224);
   scene.add(skyline);
 
-  scene.fog = new THREE.Fog(PALETTE.background, 16, 98);
+  scene.fog = new THREE.Fog(PALETTE.background, 24, 176);
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 60 });
 
   groundMat = new THREE.MeshBasicMaterial({ color: PALETTE.background });
@@ -1276,41 +1494,30 @@ function build() {
 
   // Lane dashes that stream past to show speed.
   dashMat = new THREE.MeshBasicMaterial({ color: mix('foreground', 'background', DARK ? 0.35 : 0.2) });
-  dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.02, 1.8), dashMat, 60);
-  for (let i = 0; i < 60; i++) {
-    _m.makeTranslation((i%2-.5)*LANE,.01,Math.floor(i/2)*4-110);
+  dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.02, 1.8), dashMat, 100);
+  for (let i = 0; i < 100; i++) {
+    _m.makeTranslation((i%2-.5)*LANE,.01,Math.floor(i/2)*4-190);
     dashes.setMatrixAt(i,_m);
   }
   scene.add(dashes);
 
-  // Towers either side of the track.
-  towers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map:texture(128,512,windows) }), 70);
-  for (let i = 0; i < 70; i++) {
-    const side = i % 2 ? 1 : -1;
-    towerData.push({ x: side * (10 + random() * 19), h: 4 + random() * (random() < 0.2 ? 20 : 10), w: 1.5 + random() * 3, off: random() * 180 });
-  }
-  for (const [i,t] of towerData.entries()) {
-    _m.makeScale(t.w,t.h,t.w).setPosition(t.x,t.h/2,t.off-160);
-    towers.setMatrixAt(i,_m);
-  }
-  towers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  scene.add(towers);
+  buildCity();
 
   alternateGateColor = col('magenta');
   buildTransit();
 
   // Stars.
   const starPos = new Float32Array(500 * 3);
-  for (let i = 0; i < 500; i++) starPos.set([(random() * 2 - 1) * 120, 16 + random() * 55, -84 - random() * 18], i * 3);
+  for (let i = 0; i < 500; i++) starPos.set([(random() * 2 - 1) * 240, 32 + random() * 110, -177 - random() * 38], i * 3);
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: mix('foreground', 'background', 0.3), size: 0.35, fog: false })));
+  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: mix('foreground', 'background', 0.3), size: 0.7, fog: false })));
 
   buildMachines();
   buildSpill();
   geo.shard = new THREE.OctahedronGeometry(0.38);
   mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
-  shardBatch = batch('shard',128);
+  shardBatch = batch('shard',160);
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
@@ -1331,25 +1538,14 @@ function build() {
   buildRunner();
 
   // Twin light trails taper behind the runner, independent of its flip.
-  const exhaust = texture(64,256,(g,w,h) => {
-    const flame = g.createLinearGradient(0,0,w,0);
-    flame.addColorStop(0,'#ffffff00'); flame.addColorStop(.43,'#ffffffba');
-    flame.addColorStop(.5,'white'); flame.addColorStop(.57,'#ffffffba'); flame.addColorStop(1,'#ffffff00');
-    g.fillStyle = flame;
-    g.fillRect(0,0,w,h);
-    const fade = g.createLinearGradient(0,0,0,h);
-    fade.addColorStop(0,'white'); fade.addColorStop(1,'#ffffff00');
-    g.globalCompositeOperation = 'destination-in';
-    g.fillStyle = fade;
-    g.fillRect(0,0,w,h);
-  });
+  const exhaust = lightMap(true);
   jets = new THREE.Group();
-  const jetGeo = new THREE.PlaneGeometry(.35,2.8);
+  const jetGeo = new THREE.PlaneGeometry(.69,3.2);
   const jetMat = new THREE.MeshBasicMaterial({map:exhaust,color:tierCol,transparent:true,
     depthWrite:false,blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
   for (const side of [-1,1]) {
     const jet = new THREE.Mesh(jetGeo,jetMat);
-    jet.rotation.x = -Math.PI/2; jet.position.set(side*.35,0,1.8);
+    jet.rotation.x = -Math.PI/2; jet.position.set(side*.35,0,1.86);
     jets.add(jet);
   }
   scene.add(jets);
@@ -1528,10 +1724,10 @@ function speedAt(seconds) {
   return Math.min(46, 14 + Math.min(seconds, 60) * 0.34 + Math.max(0, seconds - 60) * 0.08);
 }
 
-function jumpTrail(laneIdx, barrier) {
+function jumpTrail(laneIdx, barrier, time, distance, pace) {
   // The row spawns well ahead of the cube. Estimate speed at the crossing
   // so takeoff and landing stay centred around the barrier as speed rises.
-  const crossingSpeed = speedAt(elapsed + (barrier - dist) / speed);
+  const crossingSpeed = speedAt(time + (barrier - distance) / pace);
   // update() applies gravity before moving. After n ticks the cube's base
   // is at t * (JUMP_V - GRAVITY * (t + STEP) / 2), where t = n * STEP.
   const flight = 2 * JUMP_V / GRAVITY - STEP;
@@ -1550,11 +1746,19 @@ function trail(laneIdx, from, n, step, yAt = () => 0.8) {
 const otherLane = not => { let l; do l = Math.floor(random() * 3) - 1; while (l === not); return l; };
 
 function spawnPattern(d) {
-  const gap = speed * Math.max(0.62, 1.25 - elapsed * 0.009);
+  // Project to the original 95 m decision point, using the same fixed
+  // ticks as update(). A longer view must not shorten gaps or delay tiers.
+  let time = elapsed, distance = dist, pace = speed;
+  while (d-distance >= 95) {
+    time += STEP;
+    pace = speedAt(time);
+    distance += pace*STEP;
+  }
+  const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
   const pool = ['one', 'low', 'two', 'two'];
-  if (elapsed > 10) pool.push('high', 'one');
-  if (elapsed > 22) pool.push('mixed', 'zig', 'high');
-  if (elapsed > 38) pool.push('jumpslide', 'mixed', 'zig', 'zig');
+  if (time > 10) pool.push('high', 'one');
+  if (time > 22) pool.push('mixed', 'zig', 'high');
+  if (time > 38) pool.push('jumpslide', 'mixed', 'zig', 'zig');
   let kind = pool[Math.floor(random() * pool.length)];
   if (kind === lastKind && kind !== 'two') kind = 'two';
   lastKind = kind;
@@ -1576,7 +1780,7 @@ function spawnPattern(d) {
     trail(L, d - 10, 5, 2.5);
   } else if (kind === 'low') {
     for (const l of [-1, 0, 1]) place('low', l, d);
-    jumpTrail(L, d);
+    jumpTrail(L, d, time, distance, pace);
   } else if (kind === 'high') {
     for (const l of [-1, 0, 1]) place('high', l, d);
     trail(L, d - 4, 5, 2, () => 0.4);
@@ -1586,12 +1790,12 @@ function spawnPattern(d) {
     [-1, 0, 1].forEach((l, i) => place(types[i], l, d));
   } else if (kind === 'zig') {
     const second = L === 0 ? (random() < 0.5 ? -1 : 1) : 0;
-    const d2 = d + Math.max(gap * 0.7, speed * 0.5);
+    const d2 = d + Math.max(gap * 0.7, pace * 0.5);
     for (const l of [-1, 0, 1]) { if (l !== L) place('block', l, d); if (l !== second) place('block', l, d2); }
     advance = d2 - d + gap;
   } else if (kind === 'jumpslide') {
     for (const l of [-1, 0, 1]) place('low', l, d);
-    const d2 = d + speed * 1.0;
+    const d2 = d + pace * 1.0;
     for (const l of [-1, 0, 1]) place('high', l, d2);
     advance = d2 - d + gap;
   }
@@ -1845,12 +2049,7 @@ function draw(dt) {
   player.position.set(px, base + halfHeight, 0);
   visualTime += dt;
   const now = visualTime;
-  if (running) {
-    const focus = slideTimer > 0 || Math.abs(lane*LANE-px) > .2;
-    const mood = invuln > .9 ? 'hurt' : focus ? 'focus' : !grounded ? 'air'
-      : cheer > 0 ? 'happy' : (idleHover ? now : elapsed)%3.7 > 3.58 ? 'blink' : 'ready';
-    visor.material.map = faces[mood];
-  }
+  if (running) visor.material.map = faces[runnerMood(now,idleHover)];
   heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
   tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
   const pulse = reducedMotion.matches ? 0 : Math.sin(now*11);
@@ -1860,10 +2059,10 @@ function draw(dt) {
   const cy = player.position.y, show = !wipedOut && (player.visible || invuln > 0);
 
   jets.visible = show;
-  jets.position.set(px,base+.085,0);
+  jets.position.set(px,base+.12*sy,0);
   jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
   jets.rotation.y = (px - lane*LANE)*.12;
-  jets.rotation.z = player.rotation.z;
+  jets.rotation.z = player.rotation.z*.6;
   jets.children[0].material.color.copy(signals.runner).lerp(tierCol,.13*heat).multiplyScalar(DARK ? 1.65 : 1);
 
   // Power-up gear on the cube.
@@ -1944,7 +2143,7 @@ function draw(dt) {
   // Build transforms once per frame, even when several physics steps ran.
   for (const mesh of batches) mesh.count = 0;
   let lastPress = null;
-  if (show) spill(px,-.35,signals.runner,1.55,1.5);
+  if (show) spill(px,-.18,signals.runner,2.55,2.12);
   for (const o of live) {
     if (o.gone || o.taken) continue;
     const z = dist - o.d;
@@ -1985,11 +2184,7 @@ function draw(dt) {
     matrix.needsUpdate = true;
   }
 
-  // Streaming scenery. Only the Z translation changes on each tower.
   dashes.position.z = vd % 4;
-  for (let i = 0; i < towerData.length; i++)
-    towers.instanceMatrix.array[i*16+14] = ((towerData[i].off + vd) % 180) - 160;
-  towers.instanceMatrix.needsUpdate = true;
 
   // Particles: a trail behind the runner, bursts on hits.
   if (running) {
@@ -2032,6 +2227,7 @@ function draw(dt) {
     camera.position.y += kick*.56*Math.sin(elapsed*84);
     camera.rotateZ(kick*.065*Math.sin(elapsed*62));
   }
+  drawCity(vd);
 }
 
 // =============================================================================
