@@ -186,18 +186,33 @@ function harness() {
     reset();
   }
   window.checkAudio = async () => {
-    clearNotes();
-    const liveAudio = _audio;
-    // Render real Web Audio graphs without speakers. The offline clock stays
-    // suspended while we schedule events, so model the device state separately.
-    async function render(play,interrupt) {
-      const ctx = new OfflineAudioContext(1,24000,48000);
+    const liveMixer = mixer;
+    liveMixer.clear();
+    prefs.music = true;
+    liveMixer.prepare();
+    await Promise.all([liveMixer.effectsReady,liveMixer.musicReady]);
+    const clips = liveMixer.buffers;
+    for (const name of [...Object.keys(EFFECT_GAIN),'wind','music']) {
+      const clip = clips.get(name);
+      check(clip && clip.duration > .05, 'missing clip '+name);
+      const first = clip.getChannelData(0).subarray(0,clip.sampleRate*.03);
+      check(first.some(v => Math.abs(v) > .01),'late attack '+name);
+    }
+    // Render the decoded clips through the real mixer. The offline clock stays
+    // suspended until startRendering, so model the device state separately.
+    async function render(play,interrupt,{drive=false, seconds=.6} = {}) {
+      const ctx = new OfflineAudioContext(2,seconds*48000,48000);
       let ready = false;
-      Object.defineProperty(ctx,'state',{get:()=> ready ? 'running' : 'suspended'});
-      _audio = ctx;
+      Object.defineProperty(ctx,'state',{get:()=>ready ? 'running' : 'suspended'});
+      mixer = new SoundEngine(ctx);
+      mixer.buffers = clips;
+      mixer.effectsReady = liveMixer.effectsReady;
+      mixer.musicReady = liveMixer.musicReady;
+      mixer.ready = true;
       play();
       ready = true;
-      flushAudio();
+      mixer.flush();
+      if (drive) mixer.drive();
       const pause = interrupt && ctx.suspend(.04);
       const result = ctx.startRendering();
       if (pause) {
@@ -205,28 +220,81 @@ function harness() {
         interrupt();
         await ctx.resume();
       }
-      const samples = (await result).getChannelData(0);
-      clearNotes();
-      return (from,to) => samples.subarray(from*48000,to*48000)
+      const output = await result;
+      mixer.clear();
+      return (from,to,channel=0) => output.getChannelData(channel).subarray(from*48000,to*48000)
         .reduce((peak,v)=>Math.max(peak,Math.abs(v)),0);
     }
     const pickup = () => grabPower('magnet',0,.8);
-    const chime = await render(pickup);
-    for (const t of [0,.055,.11,.165])
-      check(chime(t,t+.015) > .01,'missing pickup tone '+t);
-    const muted = await render(pickup,()=>{ toggleMute(); toggleMute(); });
-    check(muted(0,.03) > .01 && muted(.055,.49) < .00001,'muted notes leaked');
-    const paused = await render(()=>{sound();noise();},()=>show('paused'));
-    check(paused(.06,.49) < .00001,'paused sources leaked');
-    const impact = await render(()=>{startRound(); crash();});
-    check(impact(.01,.04) > .01,'missing crash');
-    const restart = await render(()=>{startRound(); crash();},startRound);
-    check(restart(.19,.49) < .00001,'crash tail after restart');
+    const muted = await render(pickup,()=>{ toggleMute(); toggleMute(); },{drive:true});
+    check(muted(0,.04) > .01 && muted(.07,.6) === 0,'muted mix leaked');
+    const paused = await render(()=>{effect('jump'); pickup();},()=>show('paused'),{drive:true});
+    check(paused(.07,.6) === 0,'paused mix leaked');
     prefs.effects = false;
-    const silent = await render(()=>{pickup();noise();cue(0);});
-    check(silent(0,.49) === 0,'effects disabled');
+    const music = await render(()=>{effect('crash');},()=>{
+      check(mixer.voices.size === 1 && mixer.music,'music without effects');
+      mixer.drive();
+      check(mixer.voices.size === 1,'duplicate music');
+    },{drive:true, seconds:30.2});
+    check(music(0,30.2) < .4 && music(29.97,30) > .01 && music(30,30.08) > .01,'music loop');
+    await render(()=>{},()=>{
+      mixer.clear();
+      check(Math.abs(mixer.musicOffset-.04) < .003,'lost music position');
+      mixer.drive();
+      check(mixer.music,'music did not resume');
+      startRound();
+      check(!mixer.music && mixer.musicOffset === 0,'music did not reset');
+    },{drive:true});
+    prefs.music = false;
+    const silent = await render(()=>{pickup();effect('crash');cue(0);});
+    check(silent(0,.6) === 0,'effects disabled');
     prefs.effects = true;
-    _audio = liveAudio;
+    speed = 14;
+    const wind = await render(()=>{},()=>{
+      check(mixer.voices.size === 1 && mixer.wind,'wind without music');
+      const initial = mixer.wind.rate;
+      speed = 46;
+      mixer.drive();
+      check(mixer.wind.rate > initial,'wind speed unchanged');
+    },{drive:true});
+    check(wind(.3,.6) > .01,'missing wind');
+    const chime = await render(pickup);
+    check(chime(0,.035) > .01 && chime(.15,.3) > .01,'missing pickup');
+    const impact = await render(()=>{startRound(); crash();});
+    check(impact(.01,.04) > .01 && impact(.35,.55) > .01,'missing crash');
+    const restart = await render(()=>{startRound(); crash();},startRound,{seconds:1.6});
+    check(restart(.08,.35) > .01 && restart(.95,1.6) === 0,'restart cue or crash tail');
+    const left = await render(()=>effect('lane',1,-.55));
+    check(left(.01,.14,0) > 1.5*left(.01,.14,1),'lane stereo position');
+    const expired = await render(()=>{
+      effect('crash');
+      mixer.pending[0].expiry = 0;
+    });
+    check(expired(.08,.6) === 0,'stale audio after device interruption');
+    const burst = await render(()=>{
+      for (let i=0; i<20; i++) effect('shard');
+      check(mixer.pending.length === 8,'bounded unlock queue');
+    },()=>{
+      check(mixer.voices.size === 1,'duplicate simultaneous shards');
+    });
+    check(burst(0,.04) > .01 && burst(0,.6) < .15,'shard burst clipping');
+    await render(()=>{
+      startRound();
+      nextRow = Infinity;
+      press('ArrowDown');
+      simulate(STEP);
+      press('Space');
+      simulate(STEP);
+      check(!mixer.pending.some(v=>v.name === 'slide'),'slide continued into jump');
+      press('ArrowDown');
+      simulate(STEP);
+      check(!mixer.pending.some(v=>v.name === 'jump'),'jump continued into fast drop');
+      check(mixer.pending.some(v=>v.name === 'dive'),'missing fast drop');
+      _pressed.clear();
+      loseFocus();
+      check(!mixer.pending.length,'pending effects after blur');
+    });
+    mixer = liveMixer;
   };
   window.checkSeed = () => {
     check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
@@ -336,9 +404,9 @@ function harness() {
     steps(50);
     check(shards === 1 && score > 60 && score < 65, 'magnet and double collection');
     camX = 1;
-    const previousNotes = [...notes];
+    const previousVoices = [...mixer.voices];
     startRound();
-    check(!camX && waveT === 1 && previousNotes.every(note => !notes.has(note)) && !power.magnet && !power.double &&
+    check(!camX && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
     checkClearance();
     checkControls();

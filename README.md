@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.0.0
+# Hyperlane v1.1.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. You're a glowing cube racing down a three-lane track at night. Dodge the walls, jump the barriers, slide under the bars and grab shards, while the track speeds up and the world changes colour around you.
 
@@ -58,6 +58,14 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
 Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+
+## Sound
+
+Lane changes pan toward the direction you move. Wind builds as you accelerate and changes when you jump or slide. Each power-up has its own cue, and the pitch of shard pickups rises as you collect a chain. A sharp glass break means your shield took the hit. A heavier crash ends the run.
+
+Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind and action cues together.
+
+The game embeds 18 effects and two stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
 
 ## How to play
 
@@ -145,7 +153,7 @@ The track speeds up steadily for about the first minute, then slowly after that.
 ## Made with
 
 - [three.js](https://threejs.org) 0.180, loaded from the `three.min.js` Game Vibes keeps beside the games, so it plays offline
-- Web Audio for all sound effects (no audio files)
+- Original effects, wind and music generated with OpenAI Sound, mixed in Web Audio
 - Built for Omarchy's Game Vibes launcher
 
 ## Regression tests
@@ -162,4 +170,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Offline Web Audio checks cover pickup timing, muting, pause and crash sounds. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Offline Web Audio checks cover clip decoding, stereo placement, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
