@@ -217,6 +217,66 @@ function harness() {
     check(!wind.visible || gusts.force.value < .25,'speed carried over on restart');
     check(!runway.visible || runway.geometry.drawRange.count === sideLanes.start,'lit lanes on restart');
   }
+  function checkTunnels() {
+    reset();
+    nextRow = Infinity;
+    const rng = tunnelRandom, hazards = random.snapshot();
+    tunnelRandom = () => .99;
+    tier = 2;
+    elapsed = 40;
+    check(!planTunnel(), 'tunnel forced on every level');
+    // Exercise the longest tunnel at the latest legal entry on every tier.
+    tier = elapsed = 0;
+    let roll = 0;
+    tunnelRandom = () => roll++%3 ? .9999 : 0;
+    let visited = 0, repeats = 0, previous = null;
+    while (elapsed < 250) {
+      const level = tier, before = tunnel;
+      update(STEP);
+      if (level !== tier) check(!before, 'tunnel still present at level change');
+      if (!tunnel) continue;
+      check(tier >= 2, 'early tunnel');
+      if (dist < tunnel.entry || dist >= tunnel.exit) continue;
+      const start = tier === 6 ? 140 : tier*20;
+      const end = tier === 5 ? 140 : tier === 6 ? Infinity : start+20;
+      check(elapsed-start >= 6.98 && end-elapsed >= 3.99,'tunnel overlaps level transition');
+      if (previous === tunnel) continue;
+      previous = tunnel;
+      visited |= 1 << tier;
+      if (tier === 6) repeats++;
+    }
+    check(visited === 0b1111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(random.snapshot() === hazards, 'tunnels changed the course RNG');
+    tunnelRandom = rng;
+
+    reset();
+    nextRow = Infinity;
+    tier = heat = 3;
+    elapsed = 70;
+    tunnel = {entry:100,exit:340};
+    draw(0);
+    check(portal.visible && !headlights.visible,'tunnel approach');
+    dist = 155;
+    lane = 1;
+    place('block',-1,dist+9);
+    tick();
+    check(liningMesh.visible && !skyline.visible && !trains.visible && headlights.visible &&
+      track.material === nightRoad && beam.x === px && beam.w === 1, 'tunnel lighting');
+    check(lampColour[0].equals(signals.block) && liningMesh.count <= liningMesh.instanceMatrix.count,
+      'tunnel bounce light and bay capacity');
+    const frozen = dist;
+    key('Escape');
+    tick();
+    check(state === 'paused' && dist === frozen && headlights.visible,'tunnel pause');
+    resume();
+    dist = 360;
+    draw(0);
+    check(!headlights.visible && skyline.visible && track.material === openRoad &&
+      scene.fog.far === 176 && !haze.visible, 'daylight after exit');
+    reset();
+    draw(0);
+    check(!tunnel && !liningMesh.visible && nextTunnel === Infinity,'stale tunnel on restart');
+  }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
     reset();
@@ -414,6 +474,18 @@ function harness() {
     crash();
     check(first === course(SPAWN_AHEAD), 'seed replay on restart');
     check(first === course(95), 'longer view changed seeded course');
+    function tunnels() {
+      startRound();
+      nextRow = Infinity;
+      const entries = [];
+      while (elapsed < 170) {
+        update(STEP);
+        if (tunnel && tunnel.entry !== entries.at(-1)) entries.push(tunnel.entry);
+      }
+      return entries.join(',');
+    }
+    const route = tunnels();
+    check(route && route === tunnels(), 'seeded tunnels changed on restart');
     check(JSON.stringify(localStorage) === savedBefore, 'seeded run changed save');
   };
   window.checkLayout = () => {
@@ -524,6 +596,7 @@ function harness() {
     check(!camX && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
     checkScenery();
+    checkTunnels();
     checkClearance();
     checkControls();
     // The physical A key produces P on this simulated layout.
