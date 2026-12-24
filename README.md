@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.5.0
+# Hyperlane v1.5.1
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -147,6 +147,8 @@ The run gets more intense as you survive:
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
 Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
+
+Both outer lanes start glowing at level 4 and reach full brightness at level 5. They stay lit through level 6. At level 7 the centre lane lights up too, turning the whole road gold.
 
 The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
