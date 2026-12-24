@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.1">
+<meta name="version" content="1.5.2">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -256,23 +256,21 @@
 // as it opens; the colours written here only stand in without one, so leave them and take
 // every colour in the game from PALETTE.
 // =============================================================================
+// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
+// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
+const launchParams = new URLSearchParams(location.hash.slice(1));
+
 const NAME = 'hyperlane';
 const PALETTE = themed({
   mode: 'dark',
   background: '#1a1b26', foreground: '#a9b1d6', accent: '#7aa2f7', muted: '#414868',
-  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
+  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
 });
 const formatScore = value => Math.floor(value).toLocaleString();
 
-// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
-// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
-function launchParam(name) {
-  return new URLSearchParams(location.hash.slice(1)).get(name);
-}
-
 function themed(fallback) {
   let current = {};
-  try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
+  try { current = JSON.parse(launchParams.get('palette') ?? '{}'); } catch {}
   const palette = { ...fallback };
   for (const key of Object.keys(fallback)) {
     const value = current?.[key];
@@ -295,7 +293,7 @@ const saved = {
 
 const DARK = PALETTE.mode === 'dark';
 const themeBackground = PALETTE.background;
-let OLED = DARK && (launchParam('oled') === null ? saved.get('oled',true) : launchParam('oled') !== '0');
+let OLED = DARK && (!launchParams.has('oled') ? saved.get('oled',true) : launchParams.get('oled') !== '0');
 if (OLED) {
   PALETTE.background = '#000000';
   document.documentElement.classList.add('oled');
@@ -303,8 +301,8 @@ if (OLED) {
 for (const [key, value] of Object.entries(PALETTE)) document.documentElement.style.setProperty(`--${key}`, value);
 
 // Seeded randomness, so #seed=1 plays the same round on every run.
-const FIXED_SEED = launchParam('seed') !== null;
-const _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+const FIXED_SEED = launchParams.has('seed');
+const _seed = Number(launchParams.get('seed') ?? Date.now()) >>> 0;
 function randomStream(seed) {
   const next = () => {
     seed = (seed + 0x6d2b79f5) >>> 0;
@@ -338,9 +336,8 @@ scene.background = new THREE.Color(PALETTE.background);
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 360);
 
 // Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
-const _light = PALETTE.mode === 'light';
-scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, _light ? 0.7 : 0.9));
-const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.2 : 1.5);
+scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, DARK ? 0.9 : 0.7));
+const sun = new THREE.DirectionalLight('#ffffff', DARK ? 1.5 : 1.2);
 sun.position.set(6, 15, 8);
 scene.add(sun);
 
@@ -376,7 +373,12 @@ function flushMoves() {
 }
 const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
 let _inStep = false;
-const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
+function wasPressed(action) {
+  const keys = _inStep ? _stepPressed : _pressed;
+  if (!keys.size) return false;
+  for (const key of ACTIONS[action]) if (keys.has(key)) return true;
+  return false;
+}
 addEventListener('keydown', event => {
   if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
       ['Shift','Control','Alt','Meta'].includes(event.key)) return;
@@ -640,18 +642,19 @@ const mix = (a, b, t) => col(a).lerp(col(b), t);
 let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
 let composer = null, bloom = null, idle = 0, visualTime = 0;
-const geo = {}, mat = {}, free = { shard: [], shield: [], magnet: [], double: [] };
+const geo = {}, mat = {}, free = { shield: [], magnet: [], double: [] };
 const obstacles = {}, batches = [];
 const POWERS = ['shield', 'magnet', 'double'], POWER_TIME = { magnet: 9, double: 10 };
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
 const TIERS = ['accent', 'cyan', 'green', 'magenta', 'orange', 'red', 'yellow'];
 let power = { shield: false, magnet: 0, double: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const tierColors = TIERS.map(col);
-const fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
+const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
 const tierCol = new THREE.Color(), _c = new THREE.Color();
-let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites = [], wave, waveT = 1;
-let live = [];
+let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites, wave, waveT = 1;
+const live = [];
 let dashes, shardBatch, shadows;
+const shardTransform = new THREE.Matrix4(), orbitRotation = new THREE.Euler();
 const towers = [];
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
 let pCount = 0, particles, trailTimer = 0;
@@ -818,6 +821,12 @@ function buildCity() {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.geometry.computeBoundingBox();
+    // The towers only translate along y and z. Scale each box once.
+    for (const b of blocks) {
+      const box = mesh.geometry.boundingBox.clone();
+      box.applyMatrix4(_m.makeScale(b.width,b.height,b.width).setPosition(b.x,0,0));
+      b.bounds = box;
+    }
     towers.push({mesh,blocks});
     scene.add(mesh);
   }
@@ -828,16 +837,22 @@ function drawCity(vd) {
   camera.updateMatrixWorld();
   cityView.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for (const {mesh,blocks} of towers) {
-    const {min,max} = mesh.geometry.boundingBox;
+    const matrices = mesh.instanceMatrix.array;
     mesh.count = 0;
-    for (const {x,width,height,offset} of blocks) {
+    for (const {x,width,height,offset,bounds} of blocks) {
       const z = (vd+offset)%CITY_LOOP - 210;
       // Sink the far silhouette into the haze before it wraps behind us.
       const y = -18*height*THREE.MathUtils.smoothstep(-z,130,204);
-      buildingBounds.min.set(x+width*min.x,y+height*min.y,z+width*min.z);
-      buildingBounds.max.set(x+width*max.x,y+height*max.y,z+width*max.z);
+      buildingBounds.min.set(bounds.min.x,y+bounds.min.y,z+bounds.min.z);
+      buildingBounds.max.set(bounds.max.x,y+bounds.max.y,z+bounds.max.z);
       if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
-      mesh.setMatrixAt(mesh.count++,_m.makeScale(width,height,width).setPosition(x,y,z));
+      // InstancedMesh starts with identity matrices. Only scale and translation change.
+      const k = 16*mesh.count++;
+      matrices[k] = matrices[k+10] = width;
+      matrices[k+5] = height;
+      matrices[k+12] = x;
+      matrices[k+13] = y;
+      matrices[k+14] = z;
     }
     mesh.visible = mesh.count > 0;
     if (!mesh.visible) continue;
@@ -1109,12 +1124,11 @@ function buildMachines() {
   }
 }
 
-function drawMachine(o,z,t) {
+function drawMachine(o,z,t,still) {
   const {x,y,type} = o, body = z < -95 ? distant[type] : obstacles[type];
   body.setMatrixAt(body.count++, _m.makeTranslation(x,y,z));
   spill(x,z,signals[type],type === 'high' ? 2.5 : 3.6);
   if (body === distant[type]) return;
-  const still = reducedMotion.matches;
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
     // Sweep the road, then lock onto the approaching runner.
@@ -1560,7 +1574,7 @@ function gate(z,colour) {
   gateLights.count++;
 }
 
-function drawTransit(vd,now) {
+function drawTransit(vd,now,still = reducedMotion.matches) {
   const presses = gantries.count;
   for (let i=0;i<11;i++) {
     const z = 17-i*24+vd%48;
@@ -1572,7 +1586,7 @@ function drawTransit(vd,now) {
     if (clear) gate(z,i%2 ? tierCol : alternateGateColor);
   }
   gateLights.instanceColor.needsUpdate = true;
-  trains.visible = !reducedMotion.matches;
+  trains.visible = !still;
   if (!trains.visible) {
     if (mixer?.passes.size) {
       mixer.cancel('train');
@@ -1737,12 +1751,9 @@ function build() {
   scene.add(magnetRing);
   shell = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.55, 1.55, 1.55)), new THREE.LineBasicMaterial({ color: col('accent'), transparent: true, opacity: 0 }));
   scene.add(shell);
-  for (let i = 0; i < 3; i++) {
-    const sat = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), glowMat('accent', 2.0));
-    sat.visible = false;
-    scene.add(sat);
-    satellites.push(sat);
-  }
+  geo.satellite = new THREE.BoxGeometry(.24,.24,.24);
+  mat.satellite = glowMat('accent',2);
+  satellites = batch('satellite',3);
 
   const spark = texture(32,32,g => {
     const halo = g.createRadialGradient(16,16,0,16,16,16);
@@ -1850,11 +1861,11 @@ function updateParticles(dt) {
     if (dst !== src) pCol.copyWithin(dst,src,src+3);
   }
   pCount = kept;
-  const geo = particles.geometry;
-  geo.setDrawRange(0,kept);
+  const geometry = particles.geometry;
+  geometry.setDrawRange(0,kept);
   particles.visible = kept > 0;
   if (!kept) return;
-  for (const attr of [geo.attributes.position,geo.attributes.color]) {
+  for (const attr of [geometry.attributes.position,geometry.attributes.color]) {
     attr.clearUpdateRanges();
     attr.addUpdateRange(0,kept*3);
     attr.needsUpdate = true;
@@ -1863,7 +1874,6 @@ function updateParticles(dt) {
 
 // ---- the track: obstacles and shards ------------------------------------------------
 function makePickup(type) {
-  if (type === 'shard') return new THREE.Object3D();
   const group = new THREE.Group();
   const core = new THREE.Mesh(geo[type], mat[type]);
   group.add(core, new THREE.Mesh(geo.halo, mat[type + 'Halo']));
@@ -1882,13 +1892,10 @@ function place(type, laneIdx, d, y = 0) {
   if (type === 'block') y = 1.2;
   if (type === 'low') y = 0.35;
   if (type === 'high') y = 1.25;
-  const mesh = obstacles[type] ? null : free[type].pop() ?? makePickup(type);
-  if (mesh) {
-    mesh.visible = true;
-    if (type === 'shard') mesh.rotation.y = 0;
-    mesh.position.set(x, y, dist - d);
-  }
-  const o = { type, d, x, y, mesh, taken: false, gone: false };
+  // Only power-ups have individual meshes. Shards and hazards render in batches.
+  const mesh = free[type] ? free[type].pop() ?? makePickup(type) : null;
+  if (mesh) mesh.visible = true;
+  const o = { type, d, x, y, mesh, born:visualTime, gone:false };
   live.push(o);
   return o;
 }
@@ -1971,7 +1978,7 @@ function spawnPattern(d) {
     advance = d2 - d + gap;
   } else if (kind === 'jumpslide') {
     for (const l of [-1, 0, 1]) place('low', l, d);
-    const d2 = d + pace * 1.0;
+    const d2 = d + pace;
     for (const l of [-1, 0, 1]) place('high', l, d2);
     advance = d2 - d + gap;
   }
@@ -1981,7 +1988,6 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   if (FIXED_SEED) random = randomStream(courseSeed);
-  if (state !== 'title') visualTime = 0;
   camX = 0;
   camera.fov = 58;
   hitTime = 0;
@@ -1990,9 +1996,8 @@ function reset() {
   scorePulse?.cancel();
   $('banner').classList.remove('flash');
   alternateGateColor.set(PALETTE.magenta);
-  mixer?.clear();
   for (const o of live) recycle(o);
-  live = [];
+  live.length = 0;
   lane = 0; px = 0; py = 0; vy = 0; grounded = true; slideTimer = 0; slideQueued = false; squash = 0;
   dist = 0; speed = 14; elapsed = 0; shards = 0; combo = 0; comboTimer = 0; milestone = 1000; lastKind = null;
   nextRow = 55;
@@ -2003,7 +2008,7 @@ function reset() {
   player.visible = true;
   player.rotation.set(0, 0, 0);
   // Only the scenery has been moving in the title shot. Keep its offset.
-  if (state !== 'title') idle = 0;
+  if (state !== 'title') idle = visualTime = 0;
   launch = state === 'title' ? 0 : 1;
   kick = rush = chargeFlash = 0;
   pCount = trailTimer = 0;
@@ -2088,8 +2093,9 @@ function update(dt) {
     impulse(.06,.24);
     effect('lane',1 + .08*move,.55*move);
   }
-  if (wasPressed('up') || wasPressed('action')) jumpBuffer = .12;
-  if (wasPressed('down')) jumpBuffer = 0;
+  const down = wasPressed('down');
+  if (down) jumpBuffer = 0;
+  else if (wasPressed('up') || wasPressed('action')) jumpBuffer = .12;
   if (jumpBuffer > 0 && grounded) {
     jumpBuffer = 0;
     impulse(.08,.46);
@@ -2097,7 +2103,7 @@ function update(dt) {
     mixer?.cancel('slide');
     effect('jump');
   }
-  if (wasPressed('down')) {
+  if (down) {
     impulse(.11,.65);
     if (!grounded) {
       if (!slideQueued) {
@@ -2129,24 +2135,25 @@ function update(dt) {
 
   while (nextRow - dist < SPAWN_AHEAD) spawnPattern(nextRow);
 
+  // Only the magnet reaches beyond one metre. Skip distant hit tests and
+  // compact the list only on ticks where an object leaves the course.
+  let pull = 0;
+  let dirty = false;
   for (const o of live) {
-    if (o.gone || o.taken) continue;
     const z = dist - o.d;
-    if (POWERS.includes(o.type)) {
-      if (Math.abs(o.x - px) < 1.1 && Math.abs(z) < 1.0 && o.y > py - 0.5 && o.y < py + h + 0.5) {
-        o.taken = true; o.mesh.visible = false;
-        grabPower(o.type, o.x, o.y);
-      }
+    if (z >= 10) {
+      o.gone = dirty = true;
       continue;
     }
+    if (z >= 1 || z <= -22) continue;
     if (o.type === 'shard') {
-      if (power.magnet > 0 && z > -22 && z < 1) {
-        const pull = 1 - Math.exp(-9 * dt);
+      if (power.magnet > 0) {
+        pull ||= 1-Math.exp(-9*dt);
         o.x += (px - o.x) * pull;
         o.y += (py + h * 0.5 - o.y) * pull;
       }
       if (Math.abs(o.x - px) < 1.0 && Math.abs(z) < 0.9 && o.y > py - 0.4 && o.y < py + h + 0.4) {
-        o.taken = true; o.mesh.visible = false;
+        o.gone = dirty = true;
         chargeFlash = .28;
         shards++; combo++; comboTimer = 0.7;
         score += 25 * mult;
@@ -2160,25 +2167,38 @@ function update(dt) {
       }
       continue;
     }
+    if (z <= -1) continue;
+    if (o.mesh) {
+      if (Math.abs(o.x - px) < 1.1 && o.y > py - .5 && o.y < py + h + .5) {
+        o.gone = dirty = true;
+        grabPower(o.type,o.x,o.y);
+      }
+      continue;
+    }
     const [hx, hz, bottom, top] = HIT[o.type];
     if (invuln === 0 && Math.abs(o.x - px) < hx + 0.4 && Math.abs(z) < hz + 0.4 && py < top - 0.05 && py + h > bottom + 0.05) {
-      if (!power.shield) return crash(o);
+      if (!power.shield) {
+        crash(o);
+        break;
+      }
       // The shield takes the hit: the obstacle shatters and the runner gets a moment to recover.
-      power.shield = false; invuln = 1.0; o.gone = true;
+      power.shield = false; invuln = 1.0; o.gone = dirty = true;
       emit(o.x, o.y, z, o.type, 60, 9, 2, 0.9);
       emit(px, py + h / 2, 0, 'cyan', 40, 7, 1, 0.6);
       impulse(.32,.55); effect('smash');
       flashWave('cyan');
     }
   }
-  let kept = 0;
-  for (const o of live) {
-    if (!o.gone && dist - o.d < 10) live[kept++] = o;
-    else recycle(o);
+  if (dirty) {
+    let kept = 0;
+    for (const o of live) {
+      if (o.gone) recycle(o);
+      else live[kept++] = o;
+    }
+    live.length = kept;
   }
-  live.length = kept;
 
-  if (score >= milestone) {
+  if (state === 'playing' && score >= milestone) {
     milestone += 1000;
     effect('bonus');
     banner(formatScore(milestone - 1000));
@@ -2186,10 +2206,12 @@ function update(dt) {
 }
 
 function draw(dt) {
-  const running = state === 'playing' || state === 'title' || state === 'over';
+  const still = reducedMotion.matches;
+  const playing = state === 'playing';
+  const running = playing || state === 'title' || state === 'over';
   if (!running) dt = 0;
-  if (state === 'title' && !reducedMotion.matches) idle += dt * 14;
-  if (state === 'playing' && launch < 1) launch = reducedMotion.matches ? 1 : THREE.MathUtils.smootherstep(elapsed,0,.85);
+  if (state === 'title' && !still) idle += dt * 14;
+  if (playing && launch < 1) launch = still ? 1 : THREE.MathUtils.smootherstep(elapsed,0,.85);
   const vd = dist + idle;
   if (state === 'over') hitTime = Math.max(0,hitTime-dt);
   hitOutline.visible = hitTime > 0 && state === 'over';
@@ -2207,7 +2229,7 @@ function draw(dt) {
   // Sliding already widens the cube. Avoid stacking both expansions on a fast drop.
   const sx = 1 + Math.max(squash * .7, slideTimer > 0 ? .25 : 0);
   player.scale.set(sx, sy, sx);
-  const idleHover = state === 'title' && !reducedMotion.matches;
+  const idleHover = state === 'title' && !still;
   const bank = idleHover ? .046*Math.sin(visualTime*2.3) : (lane*LANE-px)*-.18;
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z,bank,14,dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
@@ -2228,77 +2250,90 @@ function draw(dt) {
   if (running) visor.material.map = faces[visorMode(now,idleHover)];
   heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
   tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
-  const pulse = reducedMotion.matches ? 0 : Math.sin(now*11);
+  const pulse = still ? 0 : Math.sin(now*11);
   visor.material.color.setScalar(1 + .07*heat + .06*pulse);
   const wipedOut = state === 'over' || (state === 'help' && _helpFrom === 'over') || (state === 'settings' && settingsFrom === 'over');
   player.visible = !wipedOut && (invuln === 0 || Math.floor(now * 14) % 2 === 0);
-  const cy = player.position.y, show = !wipedOut && (player.visible || invuln > 0);
+  const cy = player.position.y;
 
-  jets.visible = show;
+  jets.visible = !wipedOut;
   jets.position.set(px,base+.12*sy,0);
   jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
   jets.rotation.y = (px - lane*LANE)*.12;
   jets.rotation.z = player.rotation.z*.6;
   jets.children[0].material.color.copy(signals.runner).lerp(tierCol,.13*heat).multiplyScalar(DARK ? 1.65 : 1);
 
+  // Build transforms once per frame, even when several physics steps ran.
+  for (const mesh of batches) mesh.count = 0;
+
   // Power-up gear on the cube.
-  shieldMesh.visible = show && power.shield;
+  shieldMesh.visible = !wipedOut && power.shield;
   // Fit the widest corners inside the octagon's flat sides. Keep the
   // shield lip clear of lane markings and the roof below a slide bar.
   const radius = grounded ? Math.hypot(Math.abs(basis[0])+Math.abs(basis[4]),sx)/2
     : Math.hypot(sx,sy,sx)/2;
   const width = (radius + .16) / Math.cos(Math.PI/8);
-  shieldMesh.position.set(px, base + .035, 0);
-  shieldMesh.scale.set(width, halfHeight*2 + .19, width);
-  shieldMesh.material.opacity = .12 + .035 * Math.sin(now * 6);
-  magnetRing.visible = show && power.magnet > 0 && (power.magnet > 2 || Math.floor(now * 8) % 2 === 0);
-  // Orbit outside the canopy at ankle height, clear of the visor.
-  const ringRadius = width + .13 + .04*Math.sin(now*10);
-  magnetRing.position.set(px, base + .06, 0);
-  magnetRing.scale.set(ringRadius,ringRadius,.55);
+  if (shieldMesh.visible) {
+    shieldMesh.position.set(px, base + .035, 0);
+    shieldMesh.scale.set(width, halfHeight*2 + .19, width);
+    shieldMesh.material.opacity = .12 + .035 * Math.sin(now * 6);
+  }
+  magnetRing.visible = !wipedOut && power.magnet > 0 && (power.magnet > 2 || Math.floor(now * 8) % 2 === 0);
+  if (magnetRing.visible) {
+    const ringRadius = width + .13 + .04*Math.sin(now*10);
+    magnetRing.position.set(px, base + .06, 0);
+    magnetRing.scale.set(ringRadius,ringRadius,.55);
+  }
 
   // Level gear: a spinning shell from level 3, orbiting satellites from level 2.
-  shell.visible = show && heat > 1 && !power.shield;
-  shell.material.opacity = THREE.MathUtils.clamp(heat - 1, 0, 1) * 0.85;
-  shell.material.color.copy(tierCol);
-  const shellWidth = (radius + .09 + .025*Math.sin(now*5)) / .775;
-  shell.position.set(px, cy + (power.magnet > 0 ? .17 : .09), 0);
-  shell.rotation.y = now * .9;
-  shell.scale.set(shellWidth, (halfHeight + .05) / .775, shellWidth);
-  satellites.forEach((sat, i) => {
-    sat.visible = show && heat > i + .5;
-    const a = now * (2.5 + heat * 0.3) + i * Math.PI * 2 / 3;
+  shell.visible = !wipedOut && heat > 1 && !power.shield;
+  if (shell.visible) {
+    shell.material.opacity = Math.min(heat-1,1)*.85;
+    shell.material.color.copy(tierCol);
+    const shellWidth = (radius + .09 + .025*Math.sin(now*5)) / .775;
+    shell.position.set(px, cy + (power.magnet > 0 ? .17 : .09), 0);
+    shell.rotation.y = now * .9;
+    shell.scale.set(shellWidth, (halfHeight + .05) / .775, shellWidth);
+  }
+  if (!wipedOut && heat > .5) {
     const orbit = Math.max(1.15, width + .25);
-    // A rotated satellite extends at most half its space diagonal.
-    const floor = base + .16 + Math.sqrt(3)*.12; // clear the raised rail and magnet
+    // Clear the raised rail and magnet even at the cube's maximum diagonal.
+    const floor = base + .16 + Math.sqrt(3)*.12;
     const bob = Math.min(.35, Math.max(0,cy - floor));
-    sat.position.set(px + Math.cos(a)*orbit, Math.max(floor,cy) + Math.sin(a*1.7)*bob, Math.sin(a)*orbit);
-    sat.rotation.set(a, a * 1.3, 0);
-    sat.material.color.copy(tierCol); sat.material.emissive.copy(tierCol);
-  });
+    mat.satellite.color.copy(tierCol);
+    mat.satellite.emissive.copy(tierCol);
+    for (let i=0; i<3 && heat > i+.5; i++) {
+      const a = now*(2.5+heat*.3) + i*Math.PI*2/3;
+      _m.makeRotationFromEuler(orbitRotation.set(a,a*1.3,0));
+      _m.setPosition(px+Math.cos(a)*orbit,Math.max(floor,cy)+Math.sin(a*1.7)*bob,Math.sin(a)*orbit);
+      satellites.setMatrixAt(satellites.count++,_m);
+    }
+  }
 
   // The world warms to the level's colour.
-  const tint = Math.min(heat, 6) * (DARK ? 0.006 : 0.008);
-  _c.set(PALETTE.background).lerp(tierCol, tint);
-  scene.background.copy(_c);
-  scene.fog.color.copy(_c).lerp(fogTint,DARK ? .13 : .35);
+  const tint = heat * (DARK ? 0.006 : 0.008);
+  scene.background.copy(backgroundColor).lerp(tierCol, tint);
+  scene.fog.color.copy(scene.background).lerp(fogTint,DARK ? .13 : .35);
   skyline.material.color.set(0xffffff).lerp(tierCol,tint*5);
   groundMat.color.copy(skyline.material.color);
   railMat.color.copy(tierCol).multiplyScalar(DARK ? 0.95 : 1);
   dashMat.color.copy(dashBase).lerp(tierCol, Math.min(1, heat * 0.2));
   alternateGateColor.lerp(tierColors[(tier + 2) % TIERS.length], 1 - Math.exp(-2.5 * dt));
   if (bloom) bloom.strength = (OLED ? .32 : .45) + heat * .025;
-  if (power.double > 0) $('score').style.color = Math.floor(now * 6) % 2 ? PALETTE.yellow : '';
-  else $('score').style.color = '';
+  const flashing = power.double > 0 && Math.floor(now*6)%2 === 1;
+  if (flashing !== scoreLit) {
+    scoreLit = flashing;
+    $('score').style.color = flashing ? PALETTE.yellow : '';
+  }
 
   // Shockwave ring.
   wave.visible = waveT < 1;
-  if (waveT < 1) {
+  if (wave.visible) {
     waveT = Math.min(1, waveT + dt / 0.6);
     wave.position.x = px;
     wave.scale.setScalar(1 + waveT * 13);
     wave.material.opacity = (1 - waveT) * 0.8;
-  } else wave.material.opacity = 0;
+  }
 
   const readout = `LV ${tier+1}   /   ${Math.floor(dist)} M`;
   if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
@@ -2316,15 +2351,12 @@ function draw(dt) {
     chip.querySelector('i').style.transform = `scaleX(${power[p]/POWER_TIME[p]})`;
   }
 
-  // Build transforms once per frame, even when several physics steps ran.
-  for (const mesh of batches) mesh.count = 0;
-  let lastPress = null;
-  if (show) {
+  let lastPress = null, lastTrail = -1;
+  if (!wipedOut) {
     shadow(px-.15,0,1.68*sx+.18*py,1.86*sx+.18*py);
     spill(px,-.18,signals.runner,2.55,2.12);
   }
   for (const o of live) {
-    if (o.gone || o.taken) continue;
     const z = dist - o.d;
     if (z > -48) {
       if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12);
@@ -2335,28 +2367,30 @@ function draw(dt) {
         gate(z,signals.high);
         lastPress = o.d;
       }
-      drawMachine(o,z,now);
+      drawMachine(o,z,now,still);
       continue;
     }
-    o.mesh.position.set(o.x,o.y,z);
     if (o.type === 'shard') {
-      o.mesh.rotation.y += dt * 3;
+      // A whole trail spawns together and shares its rotation.
+      if (lastTrail !== o.born) {
+        lastTrail = o.born;
+        shardTransform.makeRotationY((now-o.born)*3);
+      }
       // Leave room for the .38 tip even on slide trails and magnet pulls.
-      o.mesh.position.y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
-      o.mesh.updateMatrix();
-      shardBatch.setMatrixAt(shardBatch.count++,o.mesh.matrix);
-    }
-    else if (POWERS.includes(o.type)) {
-      const pulse = 1 + .15 * Math.sin(now * 8);
-      const haloRadius = (.72 + .045) * pulse;
-      o.mesh.position.y = Math.max(haloRadius + .05, o.y + Math.sin(now * 3) * .15);
+      const y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
+      shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
+    } else {
+      const scale = 1 + .15 * Math.sin(now * 8);
+      const haloRadius = (.72 + .045) * scale;
+      const y = Math.max(haloRadius + .05, o.y + Math.sin(now * 3) * .15);
+      o.mesh.position.set(o.x,y,z);
       o.mesh.children[0].rotation.set(now * 1.5, now * 2, 0);
       o.mesh.children[1].rotation.set(Math.PI / 2 + Math.sin(now) * 0.4, now * 2.5, 0);
-      o.mesh.children[1].scale.setScalar(pulse);
+      o.mesh.children[1].scale.setScalar(scale);
     }
   }
 
-  drawTransit(vd,now);
+  drawTransit(vd,now,still);
   pools.instanceColor.needsUpdate = true;
   for (const mesh of batches) {
     mesh.visible = mesh.count > 0;
@@ -2370,24 +2404,21 @@ function draw(dt) {
   dashes.position.z = vd % 4;
 
   // Particles: a trail behind the runner, bursts on hits.
-  if (running) {
-    if (state === 'playing' && player.visible) {
-      trailTimer -= dt;
-      if (trailTimer <= 0) {
-        trailTimer = 0.02 / (1 + heat * 0.4);
-        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'runner';
-        emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
-      }
+  if (playing && player.visible) {
+    trailTimer -= dt;
+    if (trailTimer <= 0) {
+      trailTimer = 0.02 / (1 + heat * 0.4);
+      const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'runner';
+      emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
     }
   }
   if (running && pCount) updateParticles(dt);
 
   // Ease forward from the title shot. In play, widen with speed and
   // briefly punch out on a jump, slide, power pickup or level change.
-  const playing = state === 'playing';
   const pace = (speed-14)/32;
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
-  const effects = playing && !reducedMotion.matches;
+  const effects = playing && !still;
   drawSpeed(effects,surge);
   if (effects) {
     // Limit zoom-out when the narrow viewport already requires a long camera distance.
@@ -2482,6 +2513,7 @@ function changeOption(direction) {
       OLED = prefs.oled;
       document.documentElement.classList.toggle('oled',OLED);
       PALETTE.background = OLED ? '#000000' : themeBackground;
+      backgroundColor.set(PALETTE.background);
       document.documentElement.style.setProperty('--background',PALETTE.background);
       for (const [map,paint] of [[grid,paintGrid],[skyline.material.map,sunset]]) {
         const canvas = map.image, g = canvas.getContext('2d');
@@ -2532,7 +2564,19 @@ function menuInput() {
     changeOption(wasPressed('left') ? -1 : 1);
 }
 
-let padIndex = null, padHeld = new Set();
+let padIndex = null;
+const padHeld = new Set();
+const padButtons = ['Space','Escape','r','c',null,null,null,null,'?','Escape',null,null,
+  'ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+const padAxes = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+function padEdge(id,key,down) {
+  if (!down) padHeld.delete(id);
+  else if (!padHeld.has(id)) {
+    padHeld.add(id);
+    _unlockSound();
+    press(key);
+  }
+}
 function pollPad() {
   if (document.hidden) return;
   let pads;
@@ -2555,23 +2599,17 @@ function pollPad() {
     $('controlsHint').textContent = 'Y Settings · View Controls';
   }
   padIndex = pad.index;
-  const next = new Set();
-  const buttons = ['Space', state === 'playing' ? 'ArrowDown' : 'Escape','r','c',
-    null,null,null,null,'?','Escape',null,null,'ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-  const edge = (id,key,down) => {
-    if (!down) return;
-    next.add(id);
-    if (!padHeld.has(id)) { _unlockSound(); press(key); }
-  };
-  buttons.forEach((key,i) => { if (key) edge(i,key,pad.buttons[i]?.pressed); });
-  ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].forEach((key,i) => {
+  for (let i=0; i<padButtons.length; i++) {
+    const key = i === 1 && state === 'playing' ? 'ArrowDown' : padButtons[i];
+    if (key) padEdge(i,key,pad.buttons[i]?.pressed);
+  }
+  for (let i=0; i<padAxes.length; i++) {
     const id = i+20, value = pad.axes[i>>1] * (i%2 ? 1 : -1);
-    edge(id,key,value > (padHeld.has(id) ? .32 : .6));
-  });
-  padHeld = next;
+    padEdge(id,padAxes[i],value > (padHeld.has(id) ? .32 : .6));
+  }
 }
 const launchKeys = [];
-let scorePulse, restartWindow = 0, countdown = 0, goTime = 0;
+let scoreLit = false, scorePulse, restartWindow = 0, countdown = 0, goTime = 0;
 let frameTime = 0, frames = 0;
 function cue(index) {
   const el = $('count');
@@ -2634,9 +2672,9 @@ function show(next) {
 function startRound() {
   reset();
   activeRun = true;
-  if (mixer) mixer.musicOffset = 0;
   _accumulator = 0;
   show('playing');
+  if (mixer) mixer.musicOffset = 0;
   effect('start');
 }
 

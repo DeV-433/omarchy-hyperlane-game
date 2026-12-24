@@ -226,7 +226,7 @@ function harness() {
     const pickup = place('shield', 1, 40, .95);
     const shard = place('shard', -1, 42, .4);
     const bounds = new THREE.Box3();
-    const objects = [player, shieldMesh, magnetRing, shell, ...satellites, pickup.mesh];
+    const objects = [player, shieldMesh, magnetRing, shell, satellites, pickup.mesh];
     for (let i = 0; i < 180; i++) {
       power.shield = i % 2 === 0;
       lane = (i % 3) - 1;
@@ -238,6 +238,8 @@ function harness() {
       py = grounded ? 0 : (JUMP_V**2-vy**2)/(2*GRAVITY);
       draw(1/30);
       check(shieldMesh.visible === power.shield, 'shield visibility');
+      check(satellites.count === 3, 'missing orbiting cubes');
+      satellites.computeBoundingBox();
       for (const obj of objects) {
         if (!obj.visible) continue;
         bounds.setFromObject(obj,true);
@@ -246,7 +248,9 @@ function harness() {
         if (slideTimer && obj !== pickup.mesh)
           check(bounds.max.y < HIT.high[2], 'slide bar clipping on ' + obj.type);
       }
-      check(shard.mesh.position.y - .38 > .02, 'low shard clipping');
+      const matrix = shardBatch.instanceMatrix.array;
+      check(shardBatch.count === 1 && matrix[12] === Math.fround(shard.x) &&
+        matrix[13] - .38 > .02, 'low shard placement');
     }
     reset();
   }
@@ -444,7 +448,7 @@ function harness() {
     for (const el of [...$('hud').children,...$('powers').children]) inside(el);
     const chips = [...$('powers').children].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
-    for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch])
+    for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch,satellites])
       check(!mesh.visible && mesh.count === 0,'clear hazards and pickups on restart');
     check(pools.count === 1 && gantries.count === gateLights.count,'runner light and gate lamps after restart');
     key('Escape');
@@ -502,11 +506,18 @@ function harness() {
     place('block',0,.2);
     steps(2);
     check(!power.shield && invuln > 0 && state === 'playing', 'shield consumed');
-    place('magnet',0,dist,.95);
+    const magnet = place('magnet',0,dist,.95);
     place('double',0,dist,.95);
     place('shard',-1,dist+5,.8);
     steps(50);
     check(shards === 1 && score > 60 && score < 65, 'magnet and double collection');
+    check(!live.length && !magnet.mesh.visible, 'collected items still active');
+    check(place('magnet',0,dist,.95).mesh === magnet.mesh, 'magnet mesh not reused');
+    invuln = 0;
+    const fatal = place('block',0,dist);
+    steps(1);
+    check(state === 'over' && live.length === 1 && live[0] === fatal && !magnet.mesh.visible,
+      'pickup cleanup on the same tick as a crash');
     camX = 1;
     const previousVoices = [...mixer.voices];
     startRound();
