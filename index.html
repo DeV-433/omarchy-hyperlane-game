@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.1.1">
+<meta name="version" content="1.2.0">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -236,8 +236,8 @@
   <h1>CONTROLS</h1>
   <table>
     <tr><td class="key">← → / A D</td><td>Switch lane</td></tr>
-    <tr><td class="key">↑ / W / Space</td><td>Jump over low barriers</td></tr>
-    <tr><td class="key">↓ / S</td><td>Slide under bars (drops you fast in the air)</td></tr>
+    <tr><td class="key">↑ / W / Space</td><td>Jump over rollers</td></tr>
+    <tr><td class="key">↓ / S</td><td>Slide under presses (fast drop in the air)</td></tr>
     <tr><td class="key">Space</td><td>Start, play again</td></tr>
     <tr><td style="color: var(--cyan)">Shield</td><td>Takes one hit for you</td></tr>
     <tr><td style="color: var(--green)">Magnet</td><td>Pulls in shards from every lane</td></tr>
@@ -627,9 +627,9 @@ let power = { shield: false, magnet: 0, double: 0 }, invuln = 0, nextPowerD, tie
 const tierColors = TIERS.map(col);
 const fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
 const tierCol = new THREE.Color(), _c = new THREE.Color();
-let railMat, dashMat, gateA, gateB, groundMat, shieldMesh, magnetRing, shell, satellites = [], streakData = [], wave, waveT = 1;
+let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites = [], streakData = [], wave, waveT = 1;
 let live = [];
-let dashes, towers, towerData = [], arches, shardBatch;
+let dashes, towers, towerData = [], shardBatch;
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
 let pCount = 0, particles, trailTimer = 0;
 const _m = new THREE.Matrix4();
@@ -698,48 +698,240 @@ function windows(g,w,h) {
   g.fillStyle = PALETTE.cyan; g.fillRect(0,0,2,h*.32);
 }
 
+// Each deck panel is four metres long. Put expansion joints and light
+// strips at the actual lane boundaries, leaving the racing line uncluttered.
 function asphalt(g,w,h) {
-  const base = DARK ? '#11112c' : '#c5c6df';
-  const edge = mix('accent',base,.55).getStyle();
-  const sheen = g.createLinearGradient(0,0,w,0);
-  for (const p of [0,.5,1]) sheen.addColorStop(p,p === .5 ? mix('magenta',base,.94).getStyle() : edge);
-  for (const p of [.1,.9]) sheen.addColorStop(p,base);
-  g.fillStyle = sheen; g.fillRect(0,0,w,h);
-  g.fillStyle = PALETTE.accent;
-  for (const x of [20,w-20]) {
-    g.fillRect(x,0,2,h);
-    for (let y = 0; y < h; y += 32) g.fillRect(x-5,y,12,16);
+  const base = DARK ? '#14172e' : '#bec6de';
+  g.fillStyle = DARK ? '#070a18' : '#818aa8'; g.fillRect(0,0,w,h);
+  for (let i=-1;i<=1;i++) {
+    const x = w/2 + i*w*LANE/7.8;
+    const sheen = g.createLinearGradient(x-76,0,x+76,0);
+    sheen.addColorStop(0,mix('accent',base,.75).getStyle());
+    sheen.addColorStop(.18,base);
+    sheen.addColorStop(.55,mix('magenta',base,.95).getStyle());
+    sheen.addColorStop(.86,base);
+    sheen.addColorStop(1,mix('cyan',base,.76).getStyle());
+    g.fillStyle = sheen;
+    g.beginPath();g.roundRect(x-75,1,150,h-2,8);g.fill();
+    for (const side of [-1,1]) {
+      g.fillStyle = DARK ? '#080b1c' : '#9aa3be';
+      g.fillRect(x+side*66-2,0,4,h);
+      g.fillStyle = PALETTE.accent;
+      g.fillRect(x+side*66-1,14,2,28);
+      g.fillStyle = DARK ? '#617197' : '#eff3ff';
+      for (const y of [5,h-8]) g.fillRect(x+side*59-1,y,3,3);
+    }
   }
-  g.globalAlpha = .16;
-  for (const x of [177,335]) g.fillRect(x,0,2,h);
-  g.fillRect(0,0,w,2);
-  for (let x = 0; x < w; x += 4) g.fillRect(x,0,1,h);
+  for (const x of [9,w-9]) {
+    g.fillStyle = PALETTE.accent;
+    g.fillRect(x,0,2,h);
+    for (let y=0;y<h;y+=32) g.fillRect(x-4,y,9,15);
+  }
+  const grain = randomStream(194);
+  for (let i=0;i<2400;i++) {
+    g.fillStyle = i%2 ? '#ffffff0b' : '#0000000f';
+    g.fillRect(grain()*w,grain()*h,1,grain()*15);
+  }
 }
 
-// Use symbols as well as colour so the required move reads from a distance.
-function paintPanel(type) {
-  return texture(256,256,(g,w,h) => {
-    const color = PALETTE[({block:'red',low:'orange',high:'magenta',runner:'accent'})[type]];
-    g.fillStyle = color; g.fillRect(0,0,w,h);
-    g.fillStyle = DARK ? '#121031' : '#424467'; g.fillRect(10,10,236,236);
-    g.strokeStyle = color; g.lineWidth = 4; g.strokeRect(20,20,216,216);
-    g.fillStyle = color;
-    for (let x = 32; x <= 212; x += 24) {
-      g.fillRect(x,28,12,12); g.fillRect(x,216,12,12);
+function buildSpill() {
+  const map = texture(128,256,(g,w,h) => {
+    const grain = randomStream(385);
+    const fade = g.createLinearGradient(0,0,w,0);
+    fade.addColorStop(0,'#ffffff00'); fade.addColorStop(.27,'white'); fade.addColorStop(.73,'white'); fade.addColorStop(1,'#ffffff00');
+    for (let y=0;y<h;y++) {
+      g.globalAlpha = (1-y/h)**2 * (.45+grain()*.55);
+      g.fillStyle = fade;
+      g.fillRect(0,y,w,1);
     }
-    g.lineWidth = 23;
-    g.beginPath();
-    if (type === 'block') {
-      g.moveTo(70,70); g.lineTo(186,186); g.moveTo(70,186); g.lineTo(186,70);
-    } else if (type === 'runner') {
-      g.translate(128,128); g.rotate(Math.PI/4);
-      g.strokeRect(-42,-42,84,84); g.fillStyle = 'white'; g.fillRect(-18,-18,36,36);
-    } else {
-      if (type === 'high') { g.translate(0,h); g.scale(1,-1); }
-      for (const x of [75,181]) { g.moveTo(x-42,185); g.lineTo(x,72); g.lineTo(x+42,185); }
-    }
-    g.stroke();
   });
+  geo.spill = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+  mat.spill = new THREE.MeshBasicMaterial({map,transparent:true,opacity:DARK ? .77 : .45,depthWrite:false,
+    blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
+  pools = batch('spill',64);
+  pools.renderOrder = -1;
+  pools.setColorAt(0,signals.runner);
+  pools.instanceColor.setUsage(THREE.DynamicDrawUsage);
+}
+
+function spill(x,z,tint,length,width=2.24) {
+  const i = pools.count++;
+  pools.setColorAt(i,tint);
+  pools.setMatrixAt(i,_m.makeScale(width,1,length).setPosition(x,.013,z+length/2));
+}
+
+
+// Assemble each rigid part once. Bake the soft overhead light and edge
+// highlights into vertex colours so an entire row shares a single draw.
+const painted = new THREE.MeshBasicMaterial({vertexColors:true});
+const iron = '#242944', steel = '#576189', alloy = '#9caace', rubber = '#090d21';
+const enamel = '#f1f7ff', amber = '#ffae2c';
+const signals = {
+  block:mix('red','#ff153c',.79), low:mix('orange','#ff9200',.84),
+  high:mix('magenta','#ec29ff',.82), runner:mix('cyan','#23faff',.85)
+};
+function assembly(buildParts) {
+  const vertices = [], shades = [], indices = [];
+  function add(shape, tint, power = 0) {
+    const {position:p,normal:n} = shape.attributes;
+    const c = new THREE.Color(tint), offset = vertices.length/3;
+    for (let i=0;i<p.count;i++) {
+      const light = power || Math.max(.15,.48 + .59*n.getY(i) + .28*n.getZ(i) + .21*n.getX(i));
+      vertices.push(p.getX(i),p.getY(i),p.getZ(i));
+      shades.push(c.r*light,c.g*light,c.b*light);
+    }
+    const index = shape.index;
+    for (let i=0;i<(index ? index.count : p.count);i++) indices.push(offset + (index ? index.getX(i) : i));
+  }
+  // Cut the corners off a plate in the plane facing the player.
+  function plate(x,y,z,w,h,d,tint,cut=0,power=0) {
+    if (!cut) return add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),tint,power);
+    const a = w/2, b = h/2, path = new THREE.Shape();
+    path.moveTo(-a+cut,-b);
+    path.lineTo(a-cut,-b); path.lineTo(a,-b+cut); path.lineTo(a,b-cut);
+    path.lineTo(a-cut,b); path.lineTo(-a+cut,b); path.lineTo(-a,b-cut); path.lineTo(-a,-b+cut);
+    path.closePath();
+    add(new THREE.ExtrudeGeometry(path,{depth:d,bevelEnabled:false}).translate(x,y,z-d/2),tint,power);
+  }
+  buildParts(plate,add);
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+  shape.setIndex(indices);
+  return shape;
+}
+
+// A ribbed drum with helical grips. Build stripes into the surface so they
+// stay attached as it spins, even viewed edge-on during a jump.
+function drum() {
+  const vertices = [], shades = [], normals = [], indices = [];
+  const stops = [0,.1,.22,.29,.79,1];
+  const colours = [steel,rubber,amber,signals.low,'#fff0a4'];
+  const powers = [1,1,.95,1.34,2];
+  for (let tooth=0;tooth<6;tooth++) for (let k=0;k<colours.length;k++) {
+    const c = new THREE.Color(colours[k]).multiplyScalar(powers[k]);
+    const base = vertices.length/3;
+    for (let j=0;j<=12;j++) {
+      const u = j/12;
+      for (let edge=0;edge<2;edge++) {
+        const a = (tooth+stops[k+edge]+u*1.8)*Math.PI/3;
+        vertices.push((u-.5)*1.65,.25*Math.cos(a),.25*Math.sin(a));
+        shades.push(c.r,c.g,c.b);
+        normals.push(0,Math.cos(a),Math.sin(a));
+      }
+      const i = base+j*2;
+      if (j) indices.push(i-2,i-1,i,i,i-1,i+1);
+    }
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+  shape.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  shape.setIndex(indices);
+  return shape;
+}
+
+let scanner, rollers, pistons, pools;
+function buildMachines() {
+  const {block:red, low:gold, high:violet} = signals;
+  // A 105 m window with at least 7 m between rows and up to three
+  // hazards per row fits 64 bodies, two cables and seven pistons each.
+  // Sentinel. Recessed optical carriage, cooling fins and split red armour.
+  geo.block = assembly(plate => {
+    plate(0,0,-.09,1.77,2.32,.82,iron,.2);
+    plate(0,.26,.32,1.65,.84,.14,rubber,.18);
+    plate(0,.26,.399,1.42,.075,.015,red,0,1.4);
+    plate(0,.92,.04,1.54,.51,.79,red,.14);
+    plate(0,.885,.44,.94,.14,.04,iron,.055);
+    plate(0,.885,.464,.66,.056,.02,red,0,2.6);
+    plate(0,-.69,.22,1.36,.97,.46,rubber,.16);
+    for (let i=0;i<4;i++) plate(0,-.38-i*.16,.45,1.04-i*.08,.088,.055,steel,.035);
+    for (const side of [-1,1]) {
+      const x = side*.786;
+      plate(x,0,.01,.325,2.4,.94,steel,.12);
+      plate(x,-.64,.37,.34,.9,.24,red,.08);
+      plate(x,.5,.425,.325,1.02,.13,red,.07);
+      plate(x,.49,.495,.078,.8,.01,'#ffb5b5',0,2);
+      plate(x,-.61,.495,.076,.65,.01,red,0,2);
+      plate(x,-1.08,.14,.33,.24,.72,iron,.04);
+      plate(side*.42,-1.037,.46,.27,.062,.02,red,0,3);
+    }
+  });
+  geo.eye = assembly((plate,add) => {
+    for (const [r,z,c,gain] of [[.343,.418,steel,1],[.29,.435,rubber,1],[.244,.45,red,2.5],
+        [.163,.465,'#ff193a',2],[.115,.48,'#fff5dc',3]]) {
+      add(new THREE.CircleGeometry(r,24).translate(0,.26,z),c,gain);
+    }
+  });
+  // Roller. Low side bearings hold a rotating amber cylinder above a skid.
+  geo.low = assembly(plate => {
+    plate(0,-.29,0,2.1,.12,.49,iron,.05);
+    plate(0,-.28,.246,1.62,.055,.008,gold,0,1.7);
+    for (const side of [-1,1]) {
+      const x = side*.92;
+      plate(x,0,-.017,.26,.7,.466,steel,.08);
+      plate(x,.008,.167,.254,.41,.134,rubber,.045);
+      plate(x,0,.241,.122,.232,.018,gold,.035,2.5);
+      plate(x,.299,0,.156,.08,.47,gold,0,1.8);
+    }
+  });
+  geo.rotor = drum();
+  // Press. A row of luminous plungers cycles inside the lower jaw.
+  geo.high = assembly(plate => {
+    plate(0,.09,-.045,2.1,.37,.35,iron,.095);
+    plate(0,.155,.119,1.76,.17,.16,violet,.06,1.7);
+    plate(0,.163,.202,1.46,.036,.012,'#ffcfff',0,2);
+    plate(0,-.118,-.12,1.95,.285,.2,violet,.05,.76);
+    for (const side of [-1,1]) {
+      const x = side*.91;
+      plate(x,0,-.023,.28,.55,.394,steel,.075);
+      plate(x,-.06,.151,.272,.29,.09,rubber,.04);
+      plate(x,-.143,.213,.24,.091,.014,violet,0,2.1);
+    }
+  });
+  geo.piston = assembly(plate => {
+    plate(0,0,.043,.19,.22,.24,alloy,.032);
+    plate(0,-.038,.161,.19,.136,.052,violet,.03,1.7);
+    plate(0,-.087,.19,.146,.045,.02,'#ffceff',0,2.5);
+  });
+  geo.cable = assembly(plate => {
+    plate(0,0,0,.067,3.6,.072,steel);
+    plate(0,-1.57,0,.166,.46,.19,iron,.04);
+    plate(0,-1.59,.097,.14,.082,.018,violet,0,2);
+    plate(0,-1.275,0,.112,.184,.114,alloy);
+  });
+  for (const type of ['block','low','high','cable','eye','piston']) mat[type] = painted;
+  mat.rotor = new THREE.MeshLambertMaterial({vertexColors:true});
+  for (const type of ['block','low','high']) obstacles[type] = batch(type,64);
+  obstacles.cable = batch('cable',128);
+  scanner = batch('eye',64);
+  rollers = batch('rotor',64);
+  pistons = batch('piston',64*7);
+  rollers.castShadow = true;
+}
+
+function drawMachine(o,z,t) {
+  const {x,y,type} = o, body = obstacles[type];
+  body.setMatrixAt(body.count++, _m.makeTranslation(x,y,z));
+  const still = reducedMotion.matches;
+  const phase = still ? 0 : t*3 + o.d*.31 + x;
+  if (type === 'block') {
+    // Sweep the road, then lock onto the approaching runner.
+    const lock = THREE.MathUtils.smoothstep(z,-24,-6);
+    const aim = THREE.MathUtils.lerp(Math.sin(phase),THREE.MathUtils.clamp((px-x)*.6,-1,1),lock);
+    scanner.setMatrixAt(scanner.count++,_m.makeTranslation(x+(still ? 0 : aim*.32),y,z));
+  } else if (type === 'low') {
+    rollers.setMatrixAt(rollers.count++,_m.makeRotationX(-phase*.72).setPosition(x,y,z));
+  } else {
+    const cables = obstacles.cable;
+    cables.setMatrixAt(cables.count++, _m.makeTranslation(x-.85,3.325,z));
+    cables.setMatrixAt(cables.count++, _m.makeTranslation(x+.85,3.325,z));
+    for (let j=-3;j<=3;j++) {
+      const lift = still ? 0 : .062*Math.sin(phase*2+j*1.12);
+      pistons.setMatrixAt(pistons.count++,_m.makeTranslation(x+j*.214,y-.103+lift,z));
+    }
+  }
+  spill(x,z,signals[type],type === 'high' ? 2.5 : 3.6);
 }
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -753,39 +945,94 @@ function impulse(amount, boost) {
   rush = Math.max(rush, boost);
 }
 
-// Prepaint a small expression sheet. Switching maps avoids uploading a canvas
-// every frame, and the visor stays attached to the cube through its flip.
+// Round a box by projecting its edge vertices onto a smaller box plus a
+// spherical fillet. Keep everything inside the same 1 x 1 x 1 flip envelope.
+function casing(w,h,d,r) {
+  const box = new THREE.BoxGeometry(w,h,d,7,7,7);
+  const p = box.attributes.position;
+  const inner = new THREE.Vector3(w/2-r,h/2-r,d/2-r);
+  const v = new THREE.Vector3(), centre = new THREE.Vector3();
+  const edge = n => Math.sign(n)*Math.max(0,(7*Math.abs(n)-.5)/3);
+  for (let i=0;i<p.count;i++) {
+    v.fromBufferAttribute(p,i);
+    centre.set(Math.sign(v.x)*inner.x,Math.sign(v.y)*inner.y,Math.sign(v.z)*inner.z);
+    v.set(edge(v.x/w),edge(v.y/h),edge(v.z/d)).normalize().multiplyScalar(r).add(centre);
+    p.setXYZ(i,v.x,v.y,v.z);
+  }
+  box.computeVertexNormals();
+  return box;
+}
+
+function buildRunner() {
+  const chassis = assembly((plate,add) => {
+    add(casing(.96,.945,.86,.16).translate(0,.02,-.047),enamel);
+    add(casing(.98,.34,.91,.12).translate(0,.325,-.035),amber);
+    add(casing(.998,.796,.239,.115).translate(0,-.017,.365),enamel);
+    add(casing(.868,.602,.149,.07).translate(0,.005,.422),rubber);
+    for (const x of [.13,.246]) {
+      plate(x,.496,-.025,.078,.008,.683,iron);
+      plate(x,.428,.421,.078,.059,.005,iron);
+    }
+    for (const sign of [-1,1]) {
+      const x = sign*.35;
+      plate(x,-.353,.23,.265,.27,.52,enamel,.064);
+      plate(x,-.382,.461,.217,.147,.072,iron,.035);
+      plate(x,-.382,.498,.151,.068,.004,signals.runner,.02,2.5);
+      plate(sign*.47,-.036,-.029,.043,.47,.52,iron);
+      for (let j=0;j<3;j++) plate(sign*.49,-.135+j*.093,-.028,.02,.036,.35,alloy);
+    }
+    plate(0,-.425,.443,.41,.133,.094,iron,.038);
+    plate(0,-.429,.493,.22,.036,.009,signals.runner,0,1.8);
+  });
+  player = new THREE.Mesh(chassis,painted);
+  player.castShadow = true;
+  for (const mood of ['ready','blink','air','happy','focus','hurt']) faces[mood] = expression(mood);
+  visor = new THREE.Mesh(new THREE.PlaneGeometry(.843,.563),
+    new THREE.MeshBasicMaterial({map:faces.ready,alphaTest:.5}));
+  visor.position.set(0,.009,.499);
+  player.add(visor);
+  scene.add(player);
+}
+
 function expression(mood) {
-  return texture(192,160,g => {
-    g.fillStyle = '#090c24';
-    g.fillRect(0,0,192,160);
-    g.fillStyle = g.strokeStyle = '#a4ffff';
+  return texture(288,192,g => {
+    g.scale(1.5,1.5);
+    g.beginPath(); g.roundRect(0,0,192,128,23); g.clip();
+    const glass = g.createLinearGradient(0,0,0,128);
+    glass.addColorStop(0,'#324369'); glass.addColorStop(.45,'#03091f'); glass.addColorStop(1,'#101936');
+    g.fillStyle = glass; g.fillRect(0,0,192,128);
+    g.fillStyle = '#adcfff44'; g.fillRect(16,6,105,3);
     g.lineCap = g.lineJoin = 'round';
-    g.lineWidth = 12;
+    g.lineWidth = 11;
+    g.shadowColor = '#00eaff'; g.shadowBlur = 13;
     for (const side of [-1,1]) {
       g.save();
-      g.translate(96 + side*46,65);
+      g.translate(96+side*46,56);
       g.scale(side,1);
+      g.strokeStyle = '#83ffff';
       g.beginPath();
       if (mood === 'happy') {
-        g.moveTo(-19,6); g.lineTo(0,-15); g.lineTo(19,6);
+        g.moveTo(-16,2); g.quadraticCurveTo(0,-30,16,2);
       } else if (mood === 'focus' || mood === 'blink') {
-        g.moveTo(-19,6); g.lineTo(19,mood === 'blink' ? 6 : -13);
+        g.moveTo(-18,7); g.lineTo(17,mood === 'blink' ? 7 : -10);
       } else if (mood === 'hurt') {
-        g.moveTo(-15,-15); g.lineTo(15,15); g.moveTo(-15,15); g.lineTo(15,-15);
+        g.moveTo(-16,-14); g.lineTo(4,0); g.lineTo(-16,14);
       } else {
-        g.roundRect(-10,-23,20,46,10); g.fill();
+        g.roundRect(-7,-20,14,40,7);
+        g.fillStyle = '#bfffff'; g.fill();
       }
       g.stroke();
-      g.fillStyle = '#ff669d'; g.fillRect(4,33,25,8);
+      g.shadowBlur = 0;
+      g.fillStyle = '#ff7292'; g.fillRect(3,32,19,6);
       g.restore();
     }
-    g.strokeStyle = '#fff'; g.lineWidth = 8;
+    g.shadowBlur = 0;
+    g.strokeStyle = '#fff'; g.lineWidth = 7;
     g.beginPath();
-    if (mood === 'air' || mood === 'hurt') g.arc(96,113,12,0,2*Math.PI);
+    if (mood === 'air' || mood === 'hurt') g.arc(96,87,10,0,2*Math.PI);
     else {
-      g.moveTo(73,105);
-      g.quadraticCurveTo(96,mood === 'happy' ? 148 : mood === 'focus' ? 106 : 130,119,105);
+      g.moveTo(78,80);
+      g.quadraticCurveTo(96,mood === 'happy' ? 115 : mood === 'focus' ? 80 : 102,114,80);
     }
     g.stroke();
   });
@@ -865,11 +1112,104 @@ function batch(type, capacity) {
   const mesh = new THREE.InstancedMesh(geo[type], mat[type], capacity);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
-  mesh.castShadow = type !== 'cable';
+  mesh.castShadow = type in HIT || type === 'shard';
   mesh.count = 0;
   batches.push(mesh);
   scene.add(mesh);
   return mesh;
+}
+
+// The presses hang from their own gantries. Regular gates share the same
+// frame and leave space for a press wherever one crosses the road.
+let gantries, gateLights, trains;
+function buildTransit() {
+  geo.gantry = assembly((plate,add) => {
+    plate(0,5.25,0,8.52,.37,.51,iron,.13);
+    plate(0,5.39,.26,7.95,.046,.028,steel);
+    for (const s of [-1,1]) {
+      plate(s*5.18,2,0,.36,4,.52,iron,.09);
+      plate(s*5.18,.71,0,.62,1.42,.8,steel,.1);
+      plate(s*5.18,.52,.34,.46,.93,.16,iron,.06);
+      for (let j=0;j<3;j++) plate(s*5.18,.37+.15*j,.43,.28,.052,.025,alloy);
+      add(new THREE.BoxGeometry(.38,1.91,.52).rotateZ(s*Math.PI/4).translate(4.555*s,4.625,0),iron);
+      plate(s*3.75,5.25,0,.65,.48,.64,steel,.1);
+      plate(s*3.75,5.25,.32,.41,.18,.04,rubber,.04);
+    }
+  });
+  geo.lamps = assembly((plate,add) => {
+    for (const s of [-1,1]) {
+      plate(s*5.18,2.67,.27,.117,2.43,.04,'white',0,1.6);
+      add(new THREE.BoxGeometry(.117,1.76,.04).rotateZ(s*Math.PI/4).translate(4.555*s,4.625,.27),'white',1.6);
+      for (let i=0;i<3;i++) plate(s*(3.05-i*.45),5.237,.27,.34,.136,.04,'white',0,1.55);
+    }
+    plate(0,5.237,.27,3.28,.084,.04,'white',0,1.3);
+  });
+  mat.gantry = mat.lamps = painted;
+  gantries = batch('gantry',32);
+  gateLights = batch('lamps',32);
+  gateLights.setColorAt(0,tierCol);
+  gateLights.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+  // Elevated parallel tracks and lit commuter trains on the outside of the gates.
+  const tracks = assembly(plate => {
+    for (const s of [-1,1]) {
+      plate(s*8.25,1.1,-50,1.9,.28,132,iron);
+      plate(s*7.29,1.14,-50,.04,.068,132,signals.runner,0,.62);
+      plate(s*8.25,1.26,-50,1.62,.12,132,steel);
+    }
+  });
+  scene.add(new THREE.Mesh(tracks,painted));
+  const carriage = assembly(plate => {
+    plate(0,0,0,1.62,1.35,7.36,steel,.24);
+    plate(0,.07,0,1.66,.66,7.38,rubber,.15);
+    plate(0,.545,0,1.43,.3,7.26,alloy,.12);
+    for (const s of [-1,1]) {
+      plate(.84*s,-.22,0,.032,.076,7.19,signals.runner,0,1.6);
+      plate(.51*s,-.33,3.7,.35,.081,.04,enamel,0,2.5);
+      for (let j=0;j<8;j++) {
+        const lamp = j%3 === 1 ? '#93c6ef' : '#ffe2bc';
+        plate(.832*s,.131,j*.85-2.975,.024,.345,.67,lamp,0,.88);
+      }
+    }
+  });
+  trains = new THREE.InstancedMesh(carriage,painted,8);
+  trains.frustumCulled = false;
+  trains.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(trains);
+}
+
+function gate(z,colour) {
+  const i = gantries.count++;
+  gantries.setMatrixAt(i,_m.makeTranslation(0,0,z));
+  gateLights.setMatrixAt(i,_m);
+  gateLights.setColorAt(i,colour);
+  gateLights.count++;
+}
+
+function drawTransit(vd,now) {
+  const presses = gantries.count;
+  for (let i=0;i<8;i++) {
+    const z = 17-i*24+vd%48;
+    if (z>Math.max(16,camera.position.z+1) || z < -102) continue;
+    let clear = true;
+    for (let j=0;j<presses;j++) {
+      if (Math.abs(z-gantries.instanceMatrix.array[j*16+14]) < 5) clear = false;
+    }
+    if (clear) gate(z,i%2 ? tierCol : alternateGateColor);
+  }
+  gateLights.instanceColor.needsUpdate = true;
+  trains.visible = !reducedMotion.matches;
+  if (!trains.visible) return;
+  trains.count = 0;
+  for (let i=0;i<4;i++) {
+    const approaching = (vd+now*19+104)%288-132-i*7.65;
+    const departing = 52-(now*22+27)%254-i*7.65;
+    if (approaching > -106 && approaching < Math.max(24,camera.position.z+5))
+      trains.setMatrixAt(trains.count++,_m.makeTranslation(8.25,2.02,approaching));
+    if (departing > -106 && departing < Math.max(24,camera.position.z+5))
+      trains.setMatrixAt(trains.count++,_m.makeRotationY(Math.PI).setPosition(-8.25,2.02,departing));
+  }
+  trains.instanceMatrix.needsUpdate = true;
 }
 
 function build() {
@@ -956,33 +1296,8 @@ function build() {
   towers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(towers);
 
-  // Gates the player runs through.
-  gateA = glowMat('cyan', 0.9); gateB = glowMat('magenta', 0.9);
-  // The alternating gate pattern repeats after 48 metres. Only move its parent.
-  arches = new THREE.Group();
-  const box = new THREE.BoxGeometry();
-  const feet = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({color:PALETTE.muted}), 16);
-  const bands = [gateB,gateA].map(material => new THREE.InstancedMesh(box,material,20));
-  arches.add(feet,...bands);
-  const part = new THREE.Object3D();
-  function piece(batch,index,x,y,z,w,h,d,angle=0) {
-    part.position.set(x,y,z);
-    part.rotation.z = angle;
-    part.scale.set(w,h,d);
-    part.updateMatrix();
-    batch.setMatrixAt(index,part.matrix);
-  }
-  for (let i = 0; i < 8; i++) {
-    const band = bands[i%2], z = 17 - i*24;
-    let index = Math.floor(i/2)*5;
-    for (const side of [-1,1]) {
-      piece(band,index++,side*5.4,2,z,.14,4,.24);
-      piece(band,index++,side*4.65,4.75,z,.15,2.13,.25,side*Math.PI/4);
-      piece(feet,i*2+(side+1)/2,side*5.4,.675,z,.58,1.35,.75);
-    }
-    piece(band,index,0,5.5,z,7.8,.13,.25);
-  }
-  scene.add(arches);
+  alternateGateColor = col('magenta');
+  buildTransit();
 
   // Stars.
   const starPos = new Float32Array(500 * 3);
@@ -991,29 +1306,10 @@ function build() {
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: mix('foreground', 'background', 0.3), size: 0.35, fog: false })));
 
-  geo.block = new THREE.BoxGeometry(1.9, 2.4, 1.0);
-  geo.low = new THREE.BoxGeometry(2.1, 0.7, 0.5);
-  geo.high = new THREE.BoxGeometry(2.1, 0.55, 0.45);
-  geo.cable = new THREE.CylinderGeometry(0.04, 0.04, 3.6);
+  buildMachines();
+  buildSpill();
   geo.shard = new THREE.OctahedronGeometry(0.38);
-  mat.block = glowMat('red', 0.6);
-  mat.low = glowMat('orange', 0.8);
-  mat.high = glowMat('magenta', 0.8);
-  for (const type of ['block','low','high']) {
-    const face = new THREE.MeshBasicMaterial({map:paintPanel(type)});
-    const side = mat[type];
-    // Combine the four side faces into one draw call.
-    geo[type].clearGroups();
-    geo[type].addGroup(0,24,0);
-    geo[type].addGroup(24,12,1);
-    mat[type] = [side,face];
-  }
-  mat.cable = new THREE.MeshBasicMaterial({ color: PALETTE.muted });
   mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
-  // At most three obstacles per row, with at least 7 m between rows
-  // across the 105 m simulation window. Each overhead bar has two cables.
-  for (const type of ['block','low','high']) obstacles[type] = batch(type,64);
-  obstacles.cable = batch('cable',128);
   shardBatch = batch('shard',128);
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
@@ -1032,26 +1328,23 @@ function build() {
   wave.position.y = 0.06;
   scene.add(wave);
 
-  player = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({map:paintPanel('runner'), emissive:0xffffff, roughness:.35}));
-  player.material.emissiveMap = player.material.map;
-  player.castShadow = true;
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(player.geometry), new THREE.LineBasicMaterial({ color: DARK ? mix('accent', 'foreground', 0.6) : mix('accent', 'background', 0.7) }));
-  for (const mood of ['ready','blink','air','happy','focus','hurt']) faces[mood] = expression(mood);
-  visor = new THREE.Mesh(new THREE.PlaneGeometry(.81,.68),
-    new THREE.MeshBasicMaterial({map:faces.ready}));
-  visor.position.z = .504;
-  player.add(edges,visor);
-  scene.add(player);
+  buildRunner();
 
   // Twin light trails taper behind the runner, independent of its flip.
   const exhaust = texture(64,256,(g,w,h) => {
+    const flame = g.createLinearGradient(0,0,w,0);
+    flame.addColorStop(0,'#ffffff00'); flame.addColorStop(.43,'#ffffffba');
+    flame.addColorStop(.5,'white'); flame.addColorStop(.57,'#ffffffba'); flame.addColorStop(1,'#ffffff00');
+    g.fillStyle = flame;
+    g.fillRect(0,0,w,h);
     const fade = g.createLinearGradient(0,0,0,h);
     fade.addColorStop(0,'white'); fade.addColorStop(1,'#ffffff00');
+    g.globalCompositeOperation = 'destination-in';
     g.fillStyle = fade;
-    g.beginPath(); g.moveTo(0,0); g.lineTo(w,0); g.lineTo(w/2,h); g.fill();
+    g.fillRect(0,0,w,h);
   });
   jets = new THREE.Group();
-  const jetGeo = new THREE.PlaneGeometry(.15,2.8);
+  const jetGeo = new THREE.PlaneGeometry(.35,2.8);
   const jetMat = new THREE.MeshBasicMaterial({map:exhaust,color:tierCol,transparent:true,
     depthWrite:false,blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
   for (const side of [-1,1]) {
@@ -1078,10 +1371,17 @@ function build() {
     satellites.push(sat);
   }
 
+  const spark = texture(32,32,g => {
+    const halo = g.createRadialGradient(16,16,0,16,16,16);
+    halo.addColorStop(0,'white'); halo.addColorStop(.32,'#ffffffef');
+    halo.addColorStop(.6,'#ffffff4a'); halo.addColorStop(1,'#ffffff00');
+    g.fillStyle = halo;
+    g.fillRect(0,0,32,32);
+  });
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
   pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
-  particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.26, vertexColors: true, transparent: true, depthWrite: false, blending: DARK ? THREE.AdditiveBlending : THREE.NormalBlending }));
+  particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ map:spark, size: 0.29, vertexColors: true, transparent: true, depthWrite: false, blending: DARK ? THREE.AdditiveBlending : THREE.NormalBlending }));
   particles.frustumCulled = false;
   // Keep trails above road shadows and behind transparent gear regardless
   // of where the first burst puts the particle geometry's bounding sphere.
@@ -1147,7 +1447,7 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
     for (const data of [pPos,pVel,pCol]) data.copyWithin(0,drop*3);
     pCount -= drop;
   }
-  const c = _c.set(PALETTE[color]);
+  const c = _c.set(signals[color] ?? PALETTE[color]);
   for (let n = 0; n < count; n++) {
     const i = pCount++, j = i*3;
     const a = effectRandom() * Math.PI * 2, e = effectRandom() * 2 - 1, s = spd * (0.4 + effectRandom() * 0.6), r = Math.sqrt(1 - e * e);
@@ -1309,7 +1609,7 @@ function reset() {
   waveT = 1;
   scorePulse?.cancel();
   $('banner').classList.remove('flash');
-  gateB.color.set(PALETTE.magenta);
+  alternateGateColor.set(PALETTE.magenta);
   mixer?.clear();
   for (const o of live) recycle(o);
   live = [];
@@ -1369,7 +1669,7 @@ function crash(obstacle) {
     hitOutline.scale.set(2*hx+.05,high-low+.05,2*hz+.05);
     hitOutline.position.set(obstacle.x,(low+high)/2,dist-obstacle.d);
     hitTime = 1.65;
-    $('impact').textContent = {block:'Wall · switch lanes',low:'Barrier · jump',high:'Bar · slide'}[obstacle.type];
+    $('impact').textContent = {block:'Sentinel · switch lanes',low:'Roller · jump',high:'Press · slide'}[obstacle.type];
   }
   const h = slideTimer > 0 ? SLIDE_H : STAND_H;
   emit(px, py + h / 2, 0, 'accent', 90, 9, 3, 1.4);
@@ -1485,7 +1785,7 @@ function update(dt) {
       if (!power.shield) return crash(o);
       // The shield takes the hit: the obstacle shatters and the runner gets a moment to recover.
       power.shield = false; invuln = 1.0; o.gone = true;
-      emit(o.x, 1, z, o.type === 'block' ? 'red' : o.type === 'low' ? 'orange' : 'magenta', 60, 9, 2, 0.9);
+      emit(o.x, o.y, z, o.type, 60, 9, 2, 0.9);
       emit(px, py + h / 2, 0, 'cyan', 40, 7, 1, 0.6);
       impulse(.32,.55); effect('smash');
       flashWave('cyan');
@@ -1527,7 +1827,9 @@ function draw(dt) {
   // Sliding already widens the cube. Avoid stacking both expansions on a fast drop.
   const sx = 1 + Math.max(squash * .7, slideTimer > 0 ? .25 : 0);
   player.scale.set(sx, sy, sx);
-  player.rotation.z = THREE.MathUtils.damp(player.rotation.z, (lane * LANE - px) * -0.18, 14, dt);
+  const idleHover = state === 'title' && !reducedMotion.matches;
+  const bank = idleHover ? .046*Math.sin(visualTime*2.3) : (lane*LANE-px)*-.18;
+  player.rotation.z = THREE.MathUtils.damp(player.rotation.z,bank,14,dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
   player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
   // The vertical projection of the three half-axes gives exact clearance
@@ -1539,28 +1841,30 @@ function draw(dt) {
   player.updateMatrix();
   const basis = player.matrix.elements;
   const halfHeight = (Math.abs(basis[1])+Math.abs(basis[5])+Math.abs(basis[9]))/2;
-  const base = py + .035;
+  const base = py + .035 + (idleHover ? .06 + .055*Math.sin(visualTime*3.3) : 0);
   player.position.set(px, base + halfHeight, 0);
   visualTime += dt;
   const now = visualTime;
   if (running) {
     const focus = slideTimer > 0 || Math.abs(lane*LANE-px) > .2;
     const mood = invuln > .9 ? 'hurt' : focus ? 'focus' : !grounded ? 'air'
-      : cheer > 0 ? 'happy' : elapsed%3.7 > 3.58 ? 'blink' : 'ready';
+      : cheer > 0 ? 'happy' : (idleHover ? now : elapsed)%3.7 > 3.58 ? 'blink' : 'ready';
     visor.material.map = faces[mood];
   }
   heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
   tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
-  player.material.emissiveIntensity = GLOW * (1.2 + heat * 0.06) * (1 + (0.2 + heat * 0.04) * Math.sin(now * (8 + heat * 2)));
+  const pulse = reducedMotion.matches ? 0 : Math.sin(now*11);
+  visor.material.color.setScalar(1 + .07*heat + .06*pulse);
   const wipedOut = state === 'over' || (state === 'help' && _helpFrom === 'over') || (state === 'settings' && settingsFrom === 'over');
   player.visible = !wipedOut && (invuln === 0 || Math.floor(now * 14) % 2 === 0);
   const cy = player.position.y, show = !wipedOut && (player.visible || invuln > 0);
 
   jets.visible = show;
-  jets.position.set(px,py + .12,0);
-  jets.scale.set(sx,1,1 + .045*heat);
+  jets.position.set(px,base+.085,0);
+  jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
   jets.rotation.y = (px - lane*LANE)*.12;
-  jets.children[0].material.color.copy(tierCol).multiplyScalar(DARK ? 2 : 1);
+  jets.rotation.z = player.rotation.z;
+  jets.children[0].material.color.copy(signals.runner).lerp(tierCol,.13*heat).multiplyScalar(DARK ? 1.65 : 1);
 
   // Power-up gear on the cube.
   shieldMesh.visible = show && power.shield;
@@ -1607,10 +1911,7 @@ function draw(dt) {
   groundMat.color.copy(skyline.material.color);
   railMat.color.copy(tierCol).multiplyScalar(DARK ? 0.95 : 1);
   dashMat.color.copy(dashBase).lerp(tierCol, Math.min(1, heat * 0.2));
-  gateA.color.copy(tierCol); gateA.emissive.copy(tierCol);
-  _c.copy(tierColors[(tier + 2) % TIERS.length]);
-  gateB.color.lerp(_c, 1 - Math.exp(-2.5 * dt)); gateB.emissive.copy(gateB.color);
-  gateA.emissiveIntensity = gateB.emissiveIntensity = GLOW * (0.8 + heat * 0.05) * (1 + 0.25 * Math.max(0, Math.sin(now * (3 + heat))));
+  alternateGateColor.lerp(tierColors[(tier + 2) % TIERS.length], 1 - Math.exp(-2.5 * dt));
   if (bloom) bloom.strength = (OLED ? .32 : .45) + heat * .025;
   if (power.double > 0) $('score').style.color = Math.floor(now * 6) % 2 ? PALETTE.yellow : '';
   else $('score').style.color = '';
@@ -1642,16 +1943,17 @@ function draw(dt) {
 
   // Build transforms once per frame, even when several physics steps ran.
   for (const mesh of batches) mesh.count = 0;
+  let lastPress = null;
+  if (show) spill(px,-.35,signals.runner,1.55,1.5);
   for (const o of live) {
     if (o.gone || o.taken) continue;
-    const z = dist - o.d, obstacle = obstacles[o.type];
-    if (obstacle) {
-      obstacle.setMatrixAt(obstacle.count++, _m.makeTranslation(o.x,o.y,z));
-      if (o.type === 'high') {
-        const cables = obstacles.cable;
-        cables.setMatrixAt(cables.count++, _m.makeTranslation(o.x-.85,3.325,z));
-        cables.setMatrixAt(cables.count++, _m.makeTranslation(o.x+.85,3.325,z));
+    const z = dist - o.d;
+    if (obstacles[o.type]) {
+      if (o.type === 'high' && lastPress !== o.d) {
+        gate(z,signals.high);
+        lastPress = o.d;
       }
+      drawMachine(o,z,now);
       continue;
     }
     o.mesh.position.set(o.x,o.y,z);
@@ -1672,6 +1974,8 @@ function draw(dt) {
     }
   }
 
+  drawTransit(vd,now);
+  pools.instanceColor.needsUpdate = true;
   for (const mesh of batches) {
     mesh.visible = mesh.count > 0;
     if (!mesh.visible) continue;
@@ -1683,7 +1987,6 @@ function draw(dt) {
 
   // Streaming scenery. Only the Z translation changes on each tower.
   dashes.position.z = vd % 4;
-  arches.position.z = vd % 48;
   for (let i = 0; i < towerData.length; i++)
     towers.instanceMatrix.array[i*16+14] = ((towerData[i].off + vd) % 180) - 160;
   towers.instanceMatrix.needsUpdate = true;
@@ -1694,7 +1997,7 @@ function draw(dt) {
       trailTimer -= dt;
       if (trailTimer <= 0) {
         trailTimer = 0.02 / (1 + heat * 0.4);
-        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'accent';
+        const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'runner';
         emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
       }
     }
