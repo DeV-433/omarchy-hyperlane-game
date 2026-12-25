@@ -148,9 +148,39 @@ function harness() {
     crash(place('low',0,dist));
     tick();
     check(hitOutline.visible && $('impact').textContent.includes('jump'),'collision tip');
+    check(player.visible === !reducedMotion.matches && wreck.face.visible === reducedMotion.matches,
+      'impact hold or reduced-motion still');
     key('KeyR','r');
     key('KeyR','r');
-    check(state === 'playing' && !hitOutline.visible,'game over restart');
+    check(state === 'playing' && !hitOutline.visible && !wreck.group.visible,'game over restart');
+  }
+
+  function checkWipeout() {
+    const frozen = [score,dist,elapsed,visualTime,random.snapshot(),stats.runs];
+    const still = reducedMotion.matches;
+    tick(.02);
+    check($('over').classList.contains('reveal') === !still,'wipeout motion preference');
+    check($('over-score').textContent === formatScore(score) && $('over-record').textContent === formatScore(best) &&
+      $('over-distance').textContent === formatScore(dist)+' m' && $('over-level').textContent === String(tier+1) &&
+      $('over-shards').textContent === String(shards),'wipeout stats');
+    check(wreck.time === (still ? FREEZE : .02),'impact timing');
+    tick(.1);
+    check(!player.visible && wreck.face.visible && !jets.visible && !particles.visible,'cube breakup');
+    check(wreck.parts.every(({mesh}) => mesh.visible && mesh.instanceMatrix.array.every(Number.isFinite)),
+      'invalid debris transform');
+    const t = wreck.time;
+    key('KeyC','c');
+    tick(.1);
+    check(state === 'settings' && wreck.time === t,'impact advanced behind settings');
+    key('Escape');
+    check(state === 'over' && !$('over').classList.contains('reveal'),'replayed wipeout from settings');
+    for (let i=0;i<16;i++) draw(.1);
+    check(wreck.time === FREEZE && !wave.visible && camera.fov === (still ? 58 : 48),'final camera');
+    const frame = renderer.info.render.frame;
+    tick(.1);
+    check(renderer.info.render.frame === frame,'still scene rendered again');
+    check([score,dist,elapsed,visualTime,random.snapshot(),stats.runs].every((v,i) => v === frozen[i]),
+      'wipeout changed the course or recorded a second run');
   }
   function checkScenery() {
     for (const map of [mat.spill.map,jets.children[0].material.map]) {
@@ -660,6 +690,9 @@ function harness() {
     inside($('paused').firstElementChild);
     show('over');
     inside($('over').firstElementChild);
+    for (const el of $('over').querySelectorAll('h1,dt,dd,button')) inside(el);
+    check(rect($('over').querySelector('header')).bottom < rect($('over').querySelector('footer')).top,
+      'wipeout overlap at '+innerWidth);
     show('title');
     // Read the settled layout even when Chromium has started the menu transition.
     for (const animation of $('title').getAnimations({subtree:true})) {
@@ -787,6 +820,7 @@ function harness() {
     place('block', 0, 3);
     steps(15);
     check(state === 'over', 'max-speed collision');
+    checkWipeout();
     startRound();
     score = 1234;
     crash();
