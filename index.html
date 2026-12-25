@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.6">
+<meta name="version" content="1.5.5">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -53,13 +53,6 @@
   #title h1 span { color:#8bffff; }
   #title footer { position:absolute; inset:auto 0 2vh; }
   #title strong { background:#90ffff; color:#131333; text-shadow:none; transform:skewX(-12deg); box-shadow:5px 4px #ef418c; }
-  #dailyStart { border:1px solid #8bffff; color:#8bffff; background:#060626b8; padding:.7vmin 2vmin; font-weight:bold; letter-spacing:.14em; transform:skewX(-12deg); }
-  #dailyStart:hover, #dailyStart:focus-visible { background:#8bffff; color:#131333; }
-  #dailyBest { color:#bbc4e6; letter-spacing:.08em; }
-  #finish-title { display:none; }
-  #over.finished #wipeout-title { display:none; }
-  #over.finished #finish-title { display:block; }
-  #finish-title svg { display:block; width:100%; overflow:visible; }
   #telemetry { position:absolute; left:50%; transform:translateX(-50%); font-weight:bold; }
   #hud #shards { color:var(--yellow); }
   #hud.underground { --background:#050814; --foreground:var(--bright); --yellow:#ffe49b; color:var(--bright); }
@@ -225,7 +218,6 @@
   <h1>HYPER<span>LANE</span></h1>
   <footer>
     <strong id="startHint">SPACE TO START</strong>
-    <p><button id="dailyStart" data-key="Digit1">1 · DAILY SPRINT — 2,500 M</button> <span id="dailyBest"></span></p>
     <p><b>← →</b> Lanes &nbsp; <b>↑</b> Jump &nbsp; <b>↓</b> Slide</p>
     <small id="controlsHint">C &nbsp; Settings &nbsp; · &nbsp; ? &nbsp; Controls</small>
   </footer>
@@ -242,8 +234,7 @@
 
 <div id="over" class="screen"><div>
   <header>
-    <h1 id="finish-title" aria-label="FINISH">FINISH</h1>
-    <h1 id="wipeout-title" aria-label="WIPEOUT">
+    <h1 aria-label="WIPEOUT">
       <svg viewBox="0 0 570 80" aria-hidden="true">
         <title>WIPEOUT</title>
         <defs>
@@ -270,13 +261,12 @@
   <footer>
     <dl id="over-detail">
       <div><dt>Score</dt><dd id="over-score"></dd></div>
-      <div><dt><span id="over-best"></span><span id="over-record-label">Best</span></dt><dd id="over-record"></dd></div>
+      <div><dt><span id="over-best"></span><span>Best</span></dt><dd id="over-record"></dd></div>
       <div><dt>Distance</dt><dd id="over-distance"></dd></div>
       <div><dt>Shards</dt><dd id="over-shards"></dd></div>
       <div><dt>Level</dt><dd id="over-level"></dd></div>
     </dl>
-    <button id="againBtn" data-key="Space">PLAY AGAIN</button>
-    <button id="modeBtn" data-key="Digit1">DAILY SPRINT</button>
+    <button data-key="Space">PLAY AGAIN</button>
     <button data-key="c">SETTINGS + STATS</button>
   </footer>
 </div></div>
@@ -299,9 +289,7 @@
     <tr><td class="key">← → / A D</td><td>Switch lane</td></tr>
     <tr><td class="key">↑ / W / Space</td><td>Jump over rollers</td></tr>
     <tr><td class="key">↓ / S</td><td>Slide under presses (fast drop in the air)</td></tr>
-    <tr><td class="key">Space</td><td>Start endless, play again</td></tr>
-    <tr><td class="key">1</td><td>Daily Sprint — same 2,500 m course for everyone today</td></tr>
-    <tr><td class="key">2</td><td>Endless run (from the Daily Sprint end screen)</td></tr>
+    <tr><td class="key">Space</td><td>Start, play again</td></tr>
     <tr><td style="color: var(--cyan)">Shield</td><td>Takes one hit for you</td></tr>
     <tr><td style="color: var(--green)">Magnet</td><td>Pulls in shards from every lane</td></tr>
     <tr><td style="color: var(--yellow)">x2 Score</td><td>Doubles everything you earn</td></tr>
@@ -414,7 +402,6 @@ const ACTIONS = {
   left: ['ArrowLeft', 'a'], right: ['ArrowRight', 'd'], up: ['ArrowUp', 'w'], down: ['ArrowDown', 's'],
   restart:['r'], settings:['c'], fps:['F3'],
   action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'],
-  daily: ['Digit1'], endless: ['Digit2'],
 };
 const boundKeys = new Map(Object.entries(ACTIONS).flatMap(([action,keys]) => keys.map(key => [key,action])));
 const _held = new Map(), _pressed = new Set();
@@ -753,38 +740,6 @@ const $ = id => document.getElementById(id);
 let state = 'title', score = 0, best = saved.get('best', null);
 let _helpFrom = 'title';
 
-// Daily Sprint: one fixed 2,500 m course per calendar day, timed separately
-// from the endless best score. The seed hashes the local date so the whole
-// course (obstacles and tunnels) is the same for everyone that day.
-const DAILY_DISTANCE = 2500;
-function todayKey(date = new Date()) {
-  const pad = n => String(n).padStart(2,'0');
-  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
-}
-function dailySeedFor(dateKey) {
-  let hash = 2166136261 >>> 0;
-  for (const ch of dateKey) { hash ^= ch.charCodeAt(0); hash = Math.imul(hash,16777619); }
-  return hash >>> 0;
-}
-function formatTime(seconds) {
-  const tenths = Math.round(seconds*10), rest = tenths%600;
-  return `${Math.floor(tenths/600)}:${String(Math.floor(rest/10)).padStart(2,'0')}.${rest%10}`;
-}
-let sprint = false, dailyDate = todayKey(), dailyBestTime = null;
-function refreshDaily() {
-  dailyDate = todayKey();
-  const stored = saved.get('dailyBest',{});
-  dailyBestTime = stored?.date === dailyDate && Number.isFinite(stored.time) && stored.time > 0 ? stored.time : null;
-}
-refreshDaily();
-function refreshBestHud() {
-  $('best').textContent = sprint ? (dailyBestTime ? formatTime(dailyBestTime) : '—')
-    : (best === null ? '—' : formatScore(best));
-}
-function updateDailyTitle() {
-  $('dailyBest').textContent = dailyBestTime ? `· best ${formatTime(dailyBestTime)}` : '';
-}
-
 // =============================================================================
 // Track, runner and effects
 const LANE = 2.4, SPAWN_AHEAD = 170, STAND_H = 1.25, SLIDE_H = 0.55, GRAVITY = 34, JUMP_V = 12, SLIDE_TIME = 0.65;
@@ -822,7 +777,7 @@ function glowMat(color, k = 1, extra = {}) {
   return new THREE.MeshStandardMaterial({ color: col(color), emissive: col(color), emissiveIntensity: GLOW * k, roughness: 0.45, ...extra });
 }
 
-let roadway, grid, skyline, jets, recordLine, finishLine, hitOutline;
+let roadway, grid, skyline, jets, recordLine, hitOutline;
 function texture(w, h, paint) {
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
@@ -2238,28 +2193,11 @@ function build() {
     new THREE.MeshBasicMaterial({map:checks,transparent:true,opacity:.85,depthWrite:false}));
   recordLine.rotation.x = -Math.PI/2;
   recordLine.visible = false;
-  const finishChecks = texture(512,64,(g,w,h) => {
-    g.fillStyle = PALETTE.foreground;
-    g.fillRect(0,0,w,h);
-    g.fillStyle = '#101828';
-    for (let y=0;y<h;y+=16) for (let x=0;x<w;x+=32)
-      if ((x/32+y/16)%2) g.fillRect(x,y,32,16);
-    g.fillStyle = PALETTE.background;
-    g.fillRect(168,0,176,h);
-    g.fillStyle = PALETTE.foreground;
-    g.font = 'bold 34px monospace';
-    g.textAlign = 'center';
-    g.fillText('FINISH',256,44);
-  });
-  finishLine = new THREE.Mesh(new THREE.PlaneGeometry(7.5,1.5),
-    new THREE.MeshBasicMaterial({map:finishChecks,transparent:true,opacity:.95,depthWrite:false}));
-  finishLine.rotation.x = -Math.PI/2;
-  finishLine.visible = false;
   hitOutline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry()),
     new THREE.LineBasicMaterial({color:PALETTE.yellow,depthTest:false,depthWrite:false,transparent:true}));
   hitOutline.renderOrder = 10;
   hitOutline.visible = false;
-  scene.add(recordLine,finishLine,hitOutline);
+  scene.add(recordLine,hitOutline);
   // All receivers are on one flat deck. Project soft footprints in a
   // single batch instead of rendering the machines into a shadow map.
   const footprint = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
@@ -2506,8 +2444,6 @@ function trail(laneIdx, from, n, step, yAt = () => 0.8) {
 const otherLane = not => { let l; do l = Math.floor(random() * 3) - 1; while (l === not); return l; };
 
 function spawnPattern(d) {
-  // Keep the last stretch of the Daily Sprint clear of fresh rows.
-  if (sprint && d >= DAILY_DISTANCE-25) { nextRow = d+25; return; }
   // Project to the original 95 m decision point, using the same fixed
   // ticks as update(). A longer view must not shorten gaps or delay tiers.
   let time = elapsed, distance = dist, pace = speed;
@@ -2565,18 +2501,14 @@ function spawnPattern(d) {
 function reset() {
   tunnel = null;
   nextTunnel = Infinity;
-  if (sprint) {
-    const seed = dailySeedFor(dailyDate);
-    random = randomStream(seed);
-    tunnelRandom = randomStream(seed ^ 0x6c8e9cf5);
-  } else if (FIXED_SEED) {
+  if (FIXED_SEED) {
     random = randomStream(courseSeed);
     tunnelRandom = randomStream(tunnelSeed);
   }
   camX = 0;
   camera.fov = 58;
   if (wreck) wreck.group.visible = false;
-  hitOutline.visible = recordLine.visible = finishLine.visible = false;
+  hitOutline.visible = recordLine.visible = false;
   waveT = 1;
   scorePulse?.cancel();
   $('banner').classList.remove('flash');
@@ -2778,7 +2710,6 @@ function update(dt) {
   dist += speed * dt;
   const mult = power.double > 0 ? 2 : 1;
   score += speed * dt * mult;
-  if (sprint && dist >= DAILY_DISTANCE) { finishSprint(); return; }
   invuln = Math.max(0, invuln - dt);
   for (const p of ['magnet', 'double']) if (power[p] > 0) {
     const seconds = Math.ceil(power[p]);
@@ -2934,12 +2865,9 @@ function draw(dt) {
   }
   hitOutline.visible = wipedOut && wreck.marked && (still || wreck.time < .9);
   if (hitOutline.visible) hitOutline.material.opacity = still ? .7 : 1-rise(wreck.time,.36,.9);
-  recordLine.visible = !sprint && bestDistance > 0 && dist < bestDistance+3 && bestDistance-dist < 85 &&
+  recordLine.visible = bestDistance > 0 && dist < bestDistance+3 && bestDistance-dist < 85 &&
     ['playing','paused','countdown'].includes(state);
   recordLine.position.set(0,.03,dist-bestDistance);
-  finishLine.visible = sprint && dist < DAILY_DISTANCE+3 && DAILY_DISTANCE-dist < 120 &&
-    ['playing','paused','countdown'].includes(state);
-  finishLine.position.set(0,.035,dist-DAILY_DISTANCE);
   roadway.offset.y = grid.offset.y = (vd % 4) / 4;
 
   // Player: squash, slide, flip.
@@ -3068,8 +2996,7 @@ function draw(dt) {
     wave.material.opacity = (1 - waveT) * 0.8;
   }
 
-  const readout = sprint ? `DAILY ${formatScore(Math.max(0,DAILY_DISTANCE-Math.floor(dist)))} M TO GO`
-    : `LV ${tier+1}   /   ${Math.floor(dist)} M`;
+  const readout = `LV ${tier+1}   /   ${Math.floor(dist)} M`;
   if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
 
   // HUD chips for active power-ups.
@@ -3404,11 +3331,8 @@ function show(next) {
   for (const id of ['title', 'paused', 'over', 'help','settings']) $(id).classList.toggle('show', id === next);
 }
 
-function startRound(daily = sprint) {
-  sprint = daily;
-  if (sprint) refreshDaily();
+function startRound() {
   reset();
-  refreshBestHud();
   activeRun = true;
   _accumulator = 0;
   show('playing');
@@ -3416,56 +3340,27 @@ function startRound(daily = sprint) {
   effect('start');
 }
 
-function endRound(finished = false) {
+function endRound() {
   if (state !== 'playing') return;
   // A first round that scored nothing sets no best worth cheering.
   recordRun();
   score = Math.floor(score);
-  let isBest = false;
-  if (finished) {
-    isBest = dailyBestTime === null || elapsed < dailyBestTime;
-    if (isBest) {
-      dailyBestTime = elapsed;
-      saved.set('dailyBest',{date:dailyDate,time:elapsed});
-      updateDailyTitle();
-    }
-    $('over-record').textContent = formatTime(dailyBestTime);
-    $('over-record-label').textContent = 'Best time';
-    $('over-best').textContent = isBest ? 'New best time' : '';
-    $('over-distance').textContent = formatScore(DAILY_DISTANCE)+' m';
-    $('impact').innerHTML = `Finished 2,500 m in <b>${formatTime(elapsed)}</b>`;
-  } else {
-    isBest = score > (best ?? 0);
-    if (isBest) {
-      bestDistance = dist;
-      saved.set('bestDistance',dist);
-      best = score;
-      saved.set('best',best);
-      $('best').textContent = formatScore(best);
-    }
-    $('over-record').textContent = formatScore(best ?? 0);
-    $('over-record-label').textContent = 'Best';
-    $('over-best').textContent = isBest ? 'New best' : '';
-    $('over-distance').textContent = formatScore(dist)+' m';
+  const isBest = score > (best ?? 0);
+  if (isBest) {
+    bestDistance = dist;
+    saved.set('bestDistance',dist);
+    best = score;
+    saved.set('best',best);
+    $('best').textContent = formatScore(best);
   }
-  $('over').classList.toggle('finished',finished);
-  $('againBtn').textContent = sprint ? 'SPRINT AGAIN' : 'PLAY AGAIN';
-  $('modeBtn').textContent = sprint ? 'ENDLESS RUN' : 'DAILY SPRINT';
-  $('modeBtn').dataset.key = sprint ? 'Digit2' : 'Digit1';
   $('over-score').textContent = formatScore(score);
+  $('over-record').textContent = formatScore(best ?? 0);
+  $('over-best').textContent = isBest ? 'New best' : '';
+  $('over-distance').textContent = formatScore(dist)+' m';
   $('over-level').textContent = tier+1;
   $('over-shards').textContent = formatScore(shards);
   show('over');
   if (!reducedMotion.matches) $('over').classList.add('reveal');
-}
-
-function finishSprint() {
-  if (state !== 'playing') return;
-  flashWave(tierColors[tier]);
-  emit(px, py + 0.6, 0, tierColors[tier], 60, 8, 2, 0.9);
-  effect('bonus');
-  effect('level');
-  endRound(true);
 }
 
 for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
@@ -3523,9 +3418,7 @@ function frame() {
   } else if ((state === 'title' || state === 'over') && wasPressed('pause') && history.length > 1) {
     history.back();                                      // back to Game Vibes, which opened the game
   } else if (state === 'title' || state === 'over') {
-    if (wasPressed('daily')) startRound(true);
-    else if (wasPressed('endless')) startRound(false);
-    else if (wasPressed('action') || startClick) startRound();
+    if (wasPressed('action') || startClick) startRound();
   } else if (state === 'paused') {
     if (wasPressed('pause') || wasPressed('action')) beginCountdown();
     else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
@@ -3562,7 +3455,6 @@ function updateHints() {
   $('controlsHint').textContent = touchMode ? 'Swipe to move, jump or slide' : 'C Settings · ? Controls';
 }
 updateHints();
-updateDailyTitle();
 build();
 const courseSeed = random.snapshot();
 resized();

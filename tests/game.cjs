@@ -615,60 +615,6 @@ function harness() {
     });
     mixer = liveMixer;
   };
-  function checkDaily() {
-    check(todayKey(new Date(2026,11,25)) === '2026-12-25', 'daily date key');
-    check(dailySeedFor('2026-12-25') === dailySeedFor('2026-12-25') &&
-      dailySeedFor('2026-12-25') !== dailySeedFor('2026-12-26'), 'daily seed');
-    check(formatTime(83.44) === '1:23.4' && formatTime(5.3) === '0:05.3', 'daily time format');
-    const endlessBest = best;
-    // Every attempt today gets the same course.
-    const snap = () => {
-      startRound(true);
-      while (nextRow - dist < SPAWN_AHEAD) spawnPattern(nextRow);
-      return JSON.stringify(live.map(o => [o.type,o.d,o.x,o.y]));
-    };
-    const first = snap();
-    check(sprint && state === 'playing', 'daily start');
-    check(first === snap(), 'daily course changed between attempts');
-    // The finish line replaces the endless record line near 2,500 m.
-    startRound(true);
-    nextRow = Infinity;
-    bestDistance = 2000;
-    dist = DAILY_DISTANCE - 50;
-    elapsed = 60;
-    draw(0);
-    check(finishLine.visible && !recordLine.visible, 'finish line visibility');
-    check($('telemetry').textContent.includes('DAILY'), 'daily telemetry');
-    check($('best').textContent === (dailyBestTime ? formatTime(dailyBestTime) : '—'), 'daily HUD best');
-    dist = DAILY_DISTANCE - 1;
-    for (let i=0; i<10 && state === 'playing'; i++) update(STEP);
-    check(state === 'over' && $('over').classList.contains('finished'), 'sprint finish');
-    check($('wipeout-title').offsetParent === null && $('finish-title').offsetParent !== null, 'finish heading');
-    check($('over-distance').textContent === '2,500 m', 'finish distance');
-    check($('over-record-label').textContent === 'Best time', 'finish record label');
-    check($('againBtn').textContent === 'SPRINT AGAIN', 'sprint again label');
-    check($('modeBtn').textContent === 'ENDLESS RUN' && $('modeBtn').dataset.key === 'Digit2', 'finish mode toggle');
-    check(dailyBestTime > 0 && dailyBestTime < 200, 'daily best recorded');
-    check(best === endlessBest, 'sprint changed endless best');
-    // Retrying the sprint, crashing in it, then switching back to endless.
-    key('Digit1', '1');
-    check(state === 'playing' && sprint, 'daily retry from finish');
-    crash(place('block', 0, dist));
-    check(state === 'over' && !$('over').classList.contains('finished'), 'sprint wipeout heading');
-    check($('againBtn').textContent === 'SPRINT AGAIN' && $('modeBtn').textContent === 'ENDLESS RUN',
-      'sprint wipeout buttons');
-    key('Digit2', '2');
-    check(state === 'playing' && !sprint, 'endless from sprint wipeout');
-    check($('best').textContent === (best === null ? '—' : formatScore(best)), 'endless HUD best restored');
-    crash();
-    check($('againBtn').textContent === 'PLAY AGAIN' && $('modeBtn').textContent === 'DAILY SPRINT' &&
-      $('modeBtn').dataset.key === 'Digit1' && $('over-record-label').textContent === 'Best',
-      'endless wipeout buttons');
-    key('Digit1', '1');
-    check(state === 'playing' && sprint, 'daily from endless wipeout');
-    startRound(false);
-    check(!sprint && state === 'playing', 'daily cleanup');
-  }
   window.checkSeed = () => {
     check(FIXED_SEED && best === null && !_muted, 'invalid save ignored');
     const savedBefore = JSON.stringify(localStorage);
@@ -775,7 +721,6 @@ function harness() {
     if (stage === 'reload') {
       check(best >= 1234, 'saved best');
       check(stats.runs > 0 && stats.distance > 0 && stats.longest > 0,'stats persistence');
-      check(dailyBestTime > 0 && dailyBestTime < 200, 'daily best persistence');
       return;
     }
     window.dispatchEvent(new KeyboardEvent('keydown', { code:'ArrowRight', key:'ArrowRight' }));
@@ -945,7 +890,6 @@ function harness() {
       'machine animation and reduced motion');
     check(fixed.every((v,i)=>v === obstacles.high.instanceMatrix.array[i]), 'animated bar shifted collision surface');
     check(trains.visible !== reducedMotion.matches,'train motion preference');
-    checkDaily();
     return { calls: renderer.info.render.calls, width: innerWidth, height: innerHeight, geometries: renderer.info.memory.geometries };
   };
 }
