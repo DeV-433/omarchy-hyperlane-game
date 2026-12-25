@@ -2239,8 +2239,13 @@ function build() {
   recordLine.rotation.x = -Math.PI/2;
   recordLine.visible = false;
   const finishChecks = texture(512,64,(g,w,h) => {
+    g.fillStyle = PALETTE.foreground;
+    g.fillRect(0,0,w,h);
+    g.fillStyle = '#101828';
     for (let y=0;y<h;y+=16) for (let x=0;x<w;x+=32)
-      if ((x/32+y/16)%2) { g.fillStyle = '#101828'; g.fillRect(x,y,32,16); }
+      if ((x/32+y/16)%2) g.fillRect(x,y,32,16);
+    g.fillStyle = PALETTE.background;
+    g.fillRect(168,0,176,h);
     g.fillStyle = PALETTE.foreground;
     g.font = 'bold 34px monospace';
     g.textAlign = 'center';
