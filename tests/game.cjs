@@ -183,7 +183,8 @@ function harness() {
     const gusts = wind.material.uniforms;
     let strength = 0, height = 0;
     launch = 1;
-    for (const seconds of [2,12,28,45,65,88,101,123,139,145,240]) {
+    for (const seconds of [2,12,28,45,65,88,101,123,139,145,165,185,200,240]) {
+      tier = LEVEL_START.findLastIndex(t => seconds >= t);
       elapsed = seconds;
       speed = speedAt(seconds);
       draw(STEP);
@@ -198,10 +199,12 @@ function harness() {
       check(gusts.force.value === strength,'frame-dependent wind strength');
     }
     if (!reducedMotion.matches) {
+      let lastCentre = 0;
       // Read the drawn vertices, so an unlit centre cannot pass just
       // because its target brightness was set correctly.
       const {attributes:{color},drawRange,index} = runway.geometry;
-      for (const [level,outer,centre] of [[3,0,0],[4,.6,0],[5,1,0],[6,1,0],[7,1,1]]) {
+      for (let level=3;level<=10;level++) {
+        const outer = level < 4 ? 0 : level === 4 ? .6 : 1, centre = level >= 7;
         tier = heat = level-1;
         draw(0);
         const count = centre ? index.count : outer ? centreLane.start : sideLanes.start;
@@ -209,7 +212,11 @@ function harness() {
         const right = sideLanes.end-1, left = right-(sideLanes.end-sideLanes.first)/2;
         if (outer) check([left,right].every(i => Math.abs(color.getW(i)-outer)<.001),
           'uneven outer lane light at level '+level);
-        if (centre) check(color.getW(centreLane.end-1) === 1,'missing final centre light');
+        if (centre) {
+          const strength = color.getW(centreLane.end-1);
+          check(strength > lastCentre && (strength === 1) === (level === 10),'centre lane progression');
+          lastCentre = strength;
+        }
       }
     }
     reset();
@@ -230,22 +237,28 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    while (elapsed < 250) {
+    const starts = [0,20,40,60,80,100,140,160,180,200];
+    check(tierColors.length === starts.length,'missing level colours');
+    for (const t of starts.slice(7))
+      check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
+    while (elapsed < 310) {
       const level = tier, before = tunnel;
       update(STEP);
-      if (level !== tier) check(!before, 'tunnel still present at level change');
+      if (level !== tier) {
+        check(!before, 'tunnel still present at level change');
+        check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
+      }
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
-      const start = tier === 6 ? 140 : tier*20;
-      const end = tier === 5 ? 140 : tier === 6 ? Infinity : start+20;
+      const start = starts[tier], end = starts[tier+1] ?? Infinity;
       check(elapsed-start >= 6.98 && end-elapsed >= 3.99,'tunnel overlaps level transition');
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
-      if (tier === 6) repeats++;
+      if (tier === 9) repeats++;
     }
-    check(visited === 0b1111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === 0b1111111100 && repeats >= 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -258,7 +271,17 @@ function harness() {
     check(portal.visible && !headlights.visible,'tunnel approach');
     // Sample both crossings at 60 Hz. The shadow follows the road while
     // exposure and headlights ease in time across different speeds.
-    for (speed of [speedAt(48),speedAt(200)]) {
+    for (speed of [speedAt(48),speedAt(240)]) {
+      let depth = 0;
+      for (let i=-12;i<=60;i++) {
+        dist = tunnel.entry + speed*i/60;
+        const entering = tunnelDepth();
+        dist = tunnel.exit - speed*i/60;
+        check(Math.abs(entering-tunnelDepth()) < 1e-6,'asymmetric tunnel acoustics');
+        check(entering >= depth && entering-depth < .03,'abrupt audio transition');
+        depth = entering;
+      }
+      check(depth === 1,'incomplete tunnel acoustics');
       for (const entering of [true,false]) {
         let lamp = entering ? 0 : 1, fog = entering ? 176 : 108;
         for (let i=-30;i<=15;i++) {
@@ -303,7 +326,7 @@ function harness() {
   function checkClearance() {
     reset();
     nextRow = Infinity;
-    tier = heat = 6;
+    tier = heat = 9;
     power.magnet = 9;
     const pickup = place('shield', 1, 40, .95);
     const shard = place('shard', -1, 42, .4);
@@ -396,10 +419,50 @@ function harness() {
       startRound();
       check(!mixer.music && mixer.musicOffset === 0,'music did not reset');
     },{drive:true});
+    // Probe the music path with a single high frequency. The same source
+    // should lose treble on the way in and recover it on the way out.
+    tunnel = {entry:100,exit:340};
+    speed = 40;
+    async function treble(from,to) {
+      return render(()=>{
+        const tone = mixer.ctx.createBuffer(1,48000,48000);
+        const data = tone.getChannelData(0);
+        for (let i=0;i<data.length;i++) data[i] = .2*Math.sin(2*Math.PI*7000*i/48000);
+        mixer.buffers = new Map(clips).set('music',tone);
+        dist = from;
+      },()=>{
+        const source = mixer.music.source;
+        dist = to;
+        mixer.drive();
+        check(source === mixer.music.source,'music restarted at portal');
+      },{drive:true});
+    }
+    const entering = await treble(80,170), leaving = await treble(270,360);
+    check(entering(.02,.04) > .01 && entering(.32,.52) < .003,'tunnel treble not filtered');
+    check(leaving(.02,.04) < .003 && leaving(.32,.52) > .04,'treble missing after exit');
     prefs.music = false;
     const silent = await render(()=>{pickup();effect('crash');cue(0);});
     check(silent(0,.6) === 0,'effects disabled');
     prefs.effects = true;
+    // An isolated impulse distinguishes genuine reflections from the tail
+    // of an action clip. Its first two reflections favour opposite walls.
+    const impulse = () => {
+      const pulse = mixer.ctx.createBuffer(1,480,48000);
+      pulse.getChannelData(0)[0] = .5;
+      mixer.buffers = new Map(clips).set('jump',pulse);
+      mixer.updateSpace();
+      effect('jump');
+    };
+    dist = 180;
+    const echo = await render(impulse);
+    check(echo(0,.02) > .05 && echo(.05,.08) > .005 && echo(.05,.08) > echo(.05,.08,1) &&
+      echo(.09,.12,1) > echo(.09,.12) && echo(.4,.6) < .0001,'tunnel echo timing or stereo');
+    const cut = await render(impulse,()=>show('paused'));
+    check(cut(.055,.6) === 0,'echo after pause');
+    show('playing');
+    tunnel = null;
+    const dry = await render(impulse);
+    check(dry(0,.02) > .05 && dry(.05,.6) === 0,'echo outside tunnel');
     speed = 14;
     const wind = await render(()=>{},()=>{
       check(mixer.voices.size === 1 && mixer.wind,'wind without music');
@@ -505,7 +568,7 @@ function harness() {
       startRound();
       nextRow = Infinity;
       const entries = [];
-      while (elapsed < 170) {
+      while (elapsed < 280) {
         update(STEP);
         if (tunnel && tunnel.entry !== entries.at(-1)) entries.push(tunnel.entry);
       }
@@ -661,7 +724,7 @@ function harness() {
       if (type === 'block') key('ArrowRight');
       else key(type === 'low' ? 'ArrowUp' : 'ArrowDown');
       steps(30);
-      check(state === 'playing' && speed === 46 && tier === 6, 'avoid ' + type);
+      check(state === 'playing' && speed === 46 && tier === 9, 'avoid ' + type);
     }
     for (let i = 0; i < 250; i++) {
       reset();

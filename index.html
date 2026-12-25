@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.3">
+<meta name="version" content="1.5.4">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -461,7 +461,60 @@ class SoundEngine {
     this.master.attack.value = .002;
     this.master.release.value = .12;
     this.master.connect(ctx.destination);
+    // Separate the music tone from the short gain dips for important cues.
+    this.musicFilter = ctx.createBiquadFilter();
+    this.musicFilter.type = 'lowpass';
+    this.musicFilter.frequency.value = ctx.sampleRate/2;
+    this.musicFilter.Q.value = -3;
+    this.musicLevel = ctx.createGain();
+    this.musicFilter.connect(this.musicLevel).connect(this.master);
+    this.echoSend = ctx.createGain();
+    this.echoSend.gain.value = 0;
+    this.ambientSend = ctx.createGain();
+    this.ambientSend.gain.value = .23;
+    this.ambientSend.connect(this.echoSend);
+    this.depth = null;
     ctx.onstatechange = () => this.flush();
+  }
+
+  // Share the wall reflections between all voices. Stagger the two sides
+  // and darken the returns, leaving the direct attack and stereo pan intact.
+  buildEcho() {
+    const ctx = this.ctx;
+    const low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter();
+    low.type = 'highpass';
+    low.frequency.value = 170;
+    high.type = 'lowpass';
+    high.frequency.value = 3900;
+    this.echoSend.connect(low).connect(high);
+    this.echoReturn = ctx.createGain();
+    this.echoReturn.connect(this.master);
+    for (const [time,pan,level] of [[.057,-.58,.28],[.093,.64,.22],[.161,-.32,.14],[.247,.37,.08],[.351,-.12,.045]]) {
+      const delay = ctx.createDelay(.4), stereo = ctx.createStereoPanner(), gain = ctx.createGain();
+      delay.delayTime.value = time;
+      stereo.pan.value = pan;
+      gain.gain.value = level;
+      high.connect(delay).connect(stereo).connect(gain).connect(this.echoReturn);
+    }
+  }
+
+  updateSpace() {
+    const depth = tunnelDepth();
+    if (depth === this.depth) return;
+    if (depth && !this.echoReturn && prefs.effects) this.buildEcho();
+    const now = this.ctx.currentTime;
+    const set = (param,value) => {
+      if (this.depth === null) {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(value,now);
+      } else param.setTargetAtTime(value,now,.035);
+    };
+    // Sweep logarithmically from a fully open filter to a muffled beat.
+    const open = this.ctx.sampleRate/2;
+    set(this.musicFilter.frequency,open*Math.pow(1050/open,depth));
+    set(this.musicLevel.gain,1-.23*depth);
+    set(this.echoSend.gain,depth);
+    this.depth = depth;
   }
 
   async load(name) {
@@ -522,10 +575,16 @@ class SoundEngine {
     source.playbackRate.value = rate;
     source.connect(fader);
     const position = pan ? ctx.createStereoPanner() : null;
-    if (position) {
-      position.pan.value = pan;
-      fader.connect(position).connect(this.master);
-    } else fader.connect(this.master);
+    if (position) position.pan.value = pan;
+    const output = position ? fader.connect(position) : fader;
+    if (name === 'music') output.connect(this.musicFilter);
+    else {
+      output.connect(this.master);
+      // Game over clears the previous voices before playing the impact.
+      if (name === 'crash') this.updateSpace();
+      if (name === 'wind' || name === 'train') output.connect(this.ambientSend);
+      else if (state === 'playing' || name === 'crash') output.connect(this.echoSend);
+    }
     const gain = fader.gain;
     const voice = {name,source,gain,start,pan:position?.pan};
     this.voices.add(voice);
@@ -584,6 +643,7 @@ class SoundEngine {
   // Called once per rendered run frame. The audio clock owns the loops.
   drive() {
     if (_muted || this.ctx.state !== 'running') return;
+    this.updateSpace();
     if (prefs.music && !this.music && this.buffers.has('music'))
       this.music = this.play('music',MUSIC_GAIN,1,0,true);
     if (!prefs.effects || !this.buffers.has('wind')) return;
@@ -618,6 +678,13 @@ class SoundEngine {
   clear() {
     this.pending.length = 0;
     this.passes.clear();
+    // Discard buffered reflections on pause, mute, crash or restart.
+    if (this.echoReturn) {
+      this.echoSend.disconnect();
+      this.echoReturn.disconnect();
+      this.echoReturn = null;
+    }
+    this.depth = null;
     if (this.music) this.musicOffset = (this.musicOffset + this.ctx.currentTime - this.music.start) % MUSIC_SECONDS;
     this.music = this.wind = null;
     for (const voice of this.voices) this.stop(voice);
@@ -655,9 +722,13 @@ const geo = {}, mat = {}, free = { shield: [], magnet: [], double: [] };
 const obstacles = {}, batches = [];
 const POWERS = ['shield', 'magnet', 'double'], POWER_TIME = { magnet: 9, double: 10 };
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
-const TIERS = ['accent', 'cyan', 'green', 'magenta', 'orange', 'red', 'yellow'];
+const LEVEL_START = [0,20,40,60,80,100,140,160,180,200];
+const FINAL_TIER = LEVEL_START.length-1;
+const tierColors = [
+  ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
+  mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54)
+];
 let power = { shield: false, magnet: 0, double: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
-const tierColors = TIERS.map(col);
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
 const tierCol = new THREE.Color(), _c = new THREE.Color();
 let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites, wave, waveT = 1;
@@ -1456,8 +1527,9 @@ function drawSpeed(effects,surge) {
   runway.visible = wind.visible = effects && launch > 0;
   if (!wind.visible) return;
   // Build between level changes, including the longer run from six to seven.
-  const level = Math.min(elapsed,100)/20 + THREE.MathUtils.clamp((elapsed-100)/40,0,1);
-  const progress = .48*(speed-14)/32 + .52*level/6;
+  const level = tier === FINAL_TIER ? tier : tier +
+    (elapsed-LEVEL_START[tier])/(LEVEL_START[tier+1]-LEVEL_START[tier]);
+  const progress = .48*(speed-14)/32 + .52*level/FINAL_TIER;
   const steady = (.2+progress*.8)*launch;
   const drive = Math.min(1,steady+.24*surge*launch);
   const u = wind.material.uniforms;
@@ -1474,7 +1546,7 @@ function drawSpeed(effects,surge) {
   // Heat eases toward the zero-based level. Brief boosts never unlock a lane.
   const rise = THREE.MathUtils.smoothstep;
   lightLanes(sideLanes,.6*rise(heat,2,2.95) + .4*rise(heat,3,3.95));
-  lightLanes(centreLane,rise(heat,5,5.95));
+  lightLanes(centreLane,rise(heat,5,FINAL_TIER-.05));
   const geometry = runway.geometry;
   geometry.setDrawRange(0,centreLane.strength ? geometry.index.count :
     sideLanes.strength ? centreLane.start : sideLanes.start);
@@ -1642,11 +1714,20 @@ const BAY = 12, MAX_TUNNEL_SECONDS = 8.5;
 const tunnelSeed = _seed ^ 0x6c8e9cf5;
 let tunnelRandom = randomStream(tunnelSeed);
 let tunnel = null, nextTunnel = Infinity;
+// The acoustics settle over a longer interval than the visual exposure.
+// Position anchors both fades across pauses, slow frames and changes of pace.
+function tunnelDepth() {
+  if (!tunnel) return 0;
+  const rise = THREE.MathUtils.smoothstep;
+  return rise((dist-tunnel.entry)/speed,-.12,.93) *
+    (1-rise((dist-tunnel.exit)/speed,-.93,.12));
+}
+
 function planTunnel() {
-  const endless = tier === TIERS.length-1;
+  const endless = tier === FINAL_TIER;
   if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
   const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
-  const end = tier === 5 ? 140 : (tier+1)*20;
+  const end = LEVEL_START[tier+1];
   const latest = endless ? 16 : end-elapsed-4-duration;
   if (latest < 7) return null;
   const delay = THREE.MathUtils.lerp(7,latest,tunnelRandom());
@@ -2192,7 +2273,7 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
     for (const data of [pPos,pVel,pCol]) data.copyWithin(0,drop*3);
     pCount -= drop;
   }
-  const c = _c.set(signals[color] ?? PALETTE[color]);
+  const c = color.isColor ? color : _c.set(signals[color] ?? PALETTE[color]);
   for (let n = 0; n < count; n++) {
     const i = pCount++, j = i*3;
     const a = effectRandom() * Math.PI * 2, e = effectRandom() * 2 - 1, s = spd * (0.4 + effectRandom() * 0.6), r = Math.sqrt(1 - e * e);
@@ -2265,7 +2346,10 @@ function place(type, laneIdx, d, y = 0) {
 const HIT = { block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
 
 function speedAt(seconds) {
-  return Math.min(46, 14 + Math.min(seconds, 60) * 0.34 + Math.max(0, seconds - 60) * 0.08);
+  // Keep the original curve through level 7, then gain 1.2 m/s per
+  // 20-second level. Level 10 continues gently to the existing speed cap.
+  if (seconds >= LEVEL_START[6]) return Math.min(46,40.8 + (seconds-LEVEL_START[6])*.06);
+  return 14 + Math.min(seconds,60)*.34 + Math.max(0,seconds-60)*.08;
 }
 
 function jumpTrail(laneIdx, barrier, time, distance, pace) {
@@ -2385,7 +2469,7 @@ function reset() {
 }
 
 function flashWave(color) {
-  wave.material.color.set(col(color));
+  wave.material.color.set(color.isColor ? color : PALETTE[color]);
   waveT = 0;
 }
 
@@ -2407,10 +2491,10 @@ function grabPower(type, x, y) {
 
 function levelUp(next) {
   tier = next;
-  flashWave(TIERS[tier]);
+  flashWave(tierColors[tier]);
   impulse(.23,1); chargeFlash = .6;
   effect('level');
-  emit(px, py + 0.6, 0, TIERS[tier], 50, 8, 2, 0.8);
+  emit(px, py + 0.6, 0, tierColors[tier], 50, 8, 2, 0.8);
 }
 
 function crash(obstacle) {
@@ -2448,14 +2532,14 @@ function update(dt) {
       effect('tick',seconds === 3 ? 1 : .82);
     if (power[p] === 0) effect('expire');
   }
-  // A new level every 20 s up to level 6 (at 100 s); the last one, level 7, takes 40 s more (at 140 s).
-  const newTier = elapsed >= 140 ? 6 : Math.min(5, Math.floor(elapsed / 20));
+  let newTier = tier;
+  while (newTier < FINAL_TIER && elapsed >= LEVEL_START[newTier+1]) newTier++;
   if (newTier > tier) {
     levelUp(newTier);
     tunnel = planTunnel();
   } else if (tunnel && dist > tunnel.exit+48) {
     tunnel = null;
-    if (tier === TIERS.length-1) nextTunnel = elapsed + 6 + tunnelRandom()*12;
+    if (tier === FINAL_TIER) nextTunnel = elapsed + 6 + tunnelRandom()*12;
   } else if (elapsed >= nextTunnel) {
     tunnel = planTunnel();
     nextTunnel = Infinity;
@@ -2636,7 +2720,7 @@ function draw(dt) {
   jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
   jets.rotation.y = (px - lane*LANE)*.12;
   jets.rotation.z = player.rotation.z*.6;
-  jets.children[0].material.color.copy(signals.runner).lerp(tierCol,.13*heat).multiplyScalar(DARK ? 1.65 : 1);
+  jets.children[0].material.color.copy(signals.runner).lerp(tierCol,Math.min(1,.13*heat)).multiplyScalar(DARK ? 1.65 : 1);
 
   // Build transforms once per frame, even when several physics steps ran.
   for (const mesh of batches) mesh.count = 0;
@@ -2698,7 +2782,7 @@ function draw(dt) {
   groundMat.color.copy(skyline.material.color);
   railMat.color.copy(tierCol).multiplyScalar(DARK ? 0.95 : 1);
   dashMat.color.copy(dashBase).lerp(tierCol, Math.min(1, heat * 0.2));
-  alternateGateColor.lerp(tierColors[(tier + 2) % TIERS.length], 1 - Math.exp(-2.5 * dt));
+  alternateGateColor.lerp(tierColors[(tier + 2) % tierColors.length], 1 - Math.exp(-2.5 * dt));
   if (bloom) bloom.strength = (OLED ? .32 : .45) + heat * .025;
   if (!DARK && (shade>.5) !== $('hud').classList.contains('underground'))
     $('hud').classList.toggle('underground',shade>.5);
@@ -2796,7 +2880,7 @@ function draw(dt) {
     trailTimer -= dt;
     if (trailTimer <= 0) {
       trailTimer = 0.02 / (1 + heat * 0.4);
-      const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? TIERS[tier] : 'runner';
+      const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? tierColors[tier] : 'runner';
       emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
     }
   }

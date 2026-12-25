@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.5.3
+# Hyperlane v1.5.4
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game draws the skyline in four batches and skips buildings outside the camera view.
 
-From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 7.
+From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 10.
 
 Hyperlane batches obstacles, cables, shards and orbiting cubes by type and draws only live particles. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -72,6 +72,8 @@ Lane changes pan toward the direction you move. Wind builds as you accelerate an
 Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences the trains.
 
 Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
+
+As you enter a tunnel, the music gradually gets quieter and loses its high frequencies. It brightens again as daylight returns. Short echoes bounce between the walls after jumps, pickups and impacts. Wind and trains get a subtler echo so you can still hear individual cues.
 
 The game embeds 19 effects and two stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
 
@@ -140,23 +142,21 @@ Active power-ups appear at the bottom of the screen, with a bar that shows how l
 
 ### Levels
 
-The run gets more intense as you survive:
-
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s |
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s |
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
 Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
 
-Both outer lanes start glowing at level 4 and reach full brightness at level 5. They stay lit through level 6. At level 7 the centre lane lights up too, turning the whole road gold.
+Both outer lanes start glowing at level 4 and reach full brightness at level 5. The centre lane starts glowing gold at level 7 and brightens through turquoise and violet before reaching full brightness in warm white at level 10.
 
 The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
 The title rolls straight into the run. The camera widens as you accelerate. The visor’s light band shifts as you steer, flashes amber when you collect shards and narrows as you slide. Reduced motion turns off the wind streaks, light ribbons, dynamic field of view and camera shake.
 
-The track speeds up steadily for about the first minute, then slowly after that. The patterns get harder as you go.
+The track speeds up quickly for the first minute, then more slowly. From level 7 to level 10, each 20-second stretch adds 1.2 m/s. You reach level 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
 
 ### Tips
 
