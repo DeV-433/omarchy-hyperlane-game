@@ -181,16 +181,20 @@ function harness() {
     }
     // Sample within each level, including the extra 20 seconds in level six.
     const gusts = wind.material.uniforms;
-    let strength = 0, height = 0;
+    let strength = 0, height = 0, radius = 0;
     launch = 1;
-    for (const seconds of [2,12,28,45,65,88,101,123,139,145,165,185,200,240]) {
+    for (const seconds of [2,12,28,45,65,88,100,123,139,145,165,185,200,240]) {
       tier = LEVEL_START.findLastIndex(t => seconds >= t);
       elapsed = seconds;
       speed = speedAt(seconds);
       draw(STEP);
       check(wind.visible === !reducedMotion.matches && runway.visible === wind.visible,
         'speed effects ignored motion preference');
+      if (reducedMotion.matches) check(edgeMotion.z === 0,'edge blur ignored reduced motion');
       if (!wind.visible) continue;
+      check(seconds <= 100 ? edgeMotion.z > radius : edgeMotion.z === radius,'blur progression');
+      radius = edgeMotion.z;
+      check(radius <= 1.6,'excessive edge blur');
       check(gusts.force.value > strength && runway.scale.y > height,'speed effects stalled');
       check(wind.geometry.instanceCount <= wind.geometry.attributes.path.count,'wind buffer overflow');
       strength = gusts.force.value;
@@ -221,9 +225,45 @@ function harness() {
     }
     reset();
     draw(STEP);
+    check(edgeMotion.z === 0,'blur carried over on restart');
     check(!wind.visible || gusts.force.value < .25,'speed carried over on restart');
     check(!runway.visible || runway.geometry.drawRange.count === sideLanes.start,'lit lanes on restart');
   }
+  window.checkEdgeBlur = () => {
+    startRound();
+    prefs.motion = true;
+    elapsed = 100;
+    tier = heat = 5;
+    speed = speedAt(elapsed);
+    const gl = renderer.getContext();
+    const {width:w,height:h} = renderer.domElement;
+    function pixels() {
+      renderScene();
+      const data = new Uint8Array(w*h*4);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+      return data;
+    }
+    for (const bloomEnabled of DARK ? [true,false] : [false]) {
+      prefs.bloom = bloomEnabled;
+      draw(0);
+      const blurred = pixels();
+      edgeMotion.z = 0;
+      const sharp = pixels();
+      let left = false, right = false, bottom = false;
+      for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+        const i = (y*w+x)*4;
+        if (sharp[i] === blurred[i] && sharp[i+1] === blurred[i+1] && sharp[i+2] === blurred[i+2]) continue;
+        if (x < w*.15) left = true;
+        else if (x+1 > w*.85) right = true;
+        else if (y < h*.15) bottom = true;
+        else throw Error('edge blur reached the central view');
+      }
+      check(left && right && bottom,'missing motion blur at one or more edges');
+    }
+    prefs.motion = false;
+    draw(0);
+    check(edgeMotion.z === 0,'blur ignored camera motion setting');
+  };
   function checkTunnels() {
     reset();
     nextRow = Infinity;
@@ -855,6 +895,12 @@ function harness() {
       await page.goto(url + '&oled=0');
       await page.reload();
       await run('reload');
+      await page.emulateMedia({ reducedMotion:'no-preference' });
+      await page.setViewportSize(light ? {width:375,height:801} : {width:960,height:540});
+      await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        window.checkEdgeBlur();
+      });
 
       if (light) {
         await page.evaluate(() => {
