@@ -8,40 +8,36 @@
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
-  canvas { display: block; }
+  body > canvas { display: block; width:100%; height:100%; touch-action:none; }
   #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; pointer-events: none; }
-  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background:color-mix(in srgb,var(--background) 62%,transparent); }
   .screen.show { display: grid; }
   .screen button { pointer-events: auto; }
-  .screen h1 { margin: 0 0 16px; letter-spacing: 4px; color: var(--accent); }
+  .screen h1 { margin: 0 0 16px; letter-spacing: 4px; color: var(--accent); font:900 clamp(26px,7vmin,76px)/1 sans-serif; }
   .screen p { margin: 8px 0; }
   .key { color: var(--accent); }
-  #score { display: inline-block; color: var(--accent); }
+  #score { display: inline-block; color: var(--accent); transform-origin:left center; }
   #banner { position: fixed; top: 22%; width: 100%; text-align: center; letter-spacing: 6px; color: var(--yellow); opacity: 0; pointer-events: none; }
   #banner.flash { animation: flash 1.1s ease-out; }
   @keyframes flash { 0% { opacity: 0; transform: scale(.7); } 15% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1); } }
   #powers { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: center; gap: 12px; pointer-events: none; }
   #powers > div { padding: 6px 14px; border-radius: 8px; font-size: 15px; letter-spacing: 2px; background: color-mix(in srgb, var(--background) 80%, transparent); border: 1px solid currentColor; min-width: 90px; text-align: center; }
   #powers b { display: block; height: 3px; margin-top: 4px; background: color-mix(in srgb, currentColor 25%, transparent); }
-  #powers i { display: block; height: 100%; background: currentColor; }
-  #help table { margin: 12px auto; text-align: left; }
+  #powers i { display: block; height: 100%; background: currentColor; transform-origin:left; }
+  #help table { margin: 12px auto; text-align: left; border-spacing:2vmin .65vmin; }
 
   :root { --bright: #f2f5ff; }
-  #hud { align-items:center; font-size:clamp(12px,1.9vmin,18px); letter-spacing:.08em; text-transform:uppercase; }
+  #hud { align-items:center; font-size:clamp(12px,1.9vmin,18px); letter-spacing:.08em; text-transform:uppercase; text-shadow:0 1px 5px var(--background); }
   #hud .dim { color:var(--foreground); }
   #score, #best { font-weight:bold; font-size:clamp(18px,3vmin,32px); }
   #hud::before { content:""; position:absolute; inset:-16px -20px -30px; background:linear-gradient(var(--background),transparent); z-index:-1 }
   body:has(#title.show, #help.show, #settings.show) #hud,
   body:has(.screen.show) :is(#powers,#banner) { visibility:hidden }
-  .screen { background:color-mix(in srgb,var(--background) 62%,transparent); }
-  .screen > div { border:none; border-radius:0; background:none; padding:3vmin; max-height:94vh; }
+  .screen > div { padding:3vmin; max-height:94vh; box-sizing:border-box; max-width:100vw; }
   .screen:not(#title) > div { background:color-mix(in srgb,var(--background) 92%,transparent); border-block:1px solid var(--accent); padding:4vmin 6vmin; }
-  .screen h1 { font:900 clamp(26px,7vmin,76px)/1 sans-serif; }
   .screen p, #help table { font-size:clamp(11px,2vmin,19px); }
-  #help table { border-spacing:2vmin .65vmin; }
   .screen .dim { color:color-mix(in srgb,var(--foreground) 80%,var(--background)); }
-  #title { color:var(--bright); }
-  #title h1 { color:white; }
+  #title { color:var(--bright); background:linear-gradient(#060626b8,transparent 40%,transparent 65%,#04051aef); text-shadow:0 2px 6px #070425; }
   #title p { margin:1.8vmin 0; }
   #title strong { display:inline-block; padding:1.45vmin 3vmin; font:bold clamp(12px,1.85vmin,19px) monospace; letter-spacing:.16em; }
   #title small { display:block; font-size:clamp(10px,1.5vmin,16px); margin-top:1.5vh; }
@@ -53,12 +49,10 @@
     #powers > div { min-width:0; font-size:11px; padding:5px; }
   }
 
-  #title { background:linear-gradient(#060626b8,transparent 40%,transparent 65%,#04051aef); text-shadow:0 2px 6px #070425; }
-  #title h1 { position:absolute; inset:6vh 0 auto; font:bold italic min(13vw,14vh)/1 sans-serif; letter-spacing:-.07em; transform:scaleX(1.12); text-shadow:0 .04em #6453c1,0 .07em #231754,0 .09em #ec508e; }
+  #title h1 { position:absolute; inset:6vh 0 auto; font:bold italic min(13vw,14vh)/1 sans-serif; letter-spacing:-.07em; transform:scaleX(1.12); text-shadow:0 .04em #6453c1,0 .07em #231754,0 .09em #ec508e; color:white; }
   #title h1 span { color:#8bffff; }
   #title footer { position:absolute; inset:auto 0 2vh; }
   #title strong { background:#90ffff; color:#131333; text-shadow:none; transform:skewX(-12deg); box-shadow:5px 4px #ef418c; }
-  #hud { text-shadow:0 1px 5px var(--background); }
   #telemetry { position:absolute; left:50%; transform:translateX(-50%); font-weight:bold; }
   #hud #shards { color:var(--yellow); }
   #hud.underground { --background:#050814; --foreground:var(--bright); --yellow:#ffe49b; color:var(--bright); }
@@ -72,16 +66,11 @@
   #title h1, #title footer { transition:transform .38s ease-in; }
   #title:not(.show) h1 { transform:translateY(-12vh) scaleX(1.18); }
   #title:not(.show) footer { transform:translateY(10vh); }
-  @media(prefers-reduced-motion:reduce) {
-    #title, #title *, #hud { animation:none !important; transition:none !important; }
-  }
-  body > canvas { width:100%; height:100%; }
   #hud { max-width:clamp(660px,160vh,1500px); margin-inline:auto; gap:8px; }
   #hud > span:not(#telemetry) { display:flex; align-items:baseline; gap:10px; }
   #p-shield::after { content:""; height:7px; }
-  #powers > div { box-sizing:border-box; min-height:40px; display:grid; align-content:center; }
+  #powers > div { box-sizing:border-box; min-height:40px; display:grid; align-content:center; white-space:nowrap; }
   #powers > div[hidden] { display:none; }
-  #score { transform-origin:left center; }
   @media(max-width:960px), (max-height:550px) {
     #hud > span:not(#telemetry) { flex-direction:column; gap:2px; align-items:flex-start; }
     #hud > span:last-child { flex-direction:column-reverse; align-items:flex-end; }
@@ -92,8 +81,6 @@
     .screen p { margin:4px 0; }
     #hud { inset:5px 10px auto; }
   }
-  #powers i { transform-origin:left; }
-  .screen > div { box-sizing:border-box; max-width:100vw; }
   #help > div { overflow:auto; pointer-events:auto; max-width:calc(100vw - 12px); }
   @media(max-height:420px) {
     #help > div { padding:4px 2vw; }
@@ -124,17 +111,15 @@
   }
   @keyframes idleDim { to { opacity:.55; } }
   @media(prefers-reduced-motion:reduce) {
+    #title, #title *, #hud { animation:none !important; transition:none !important; }
     .oled .screen > div { animation:none !important; }
     #banner.flash { animation-name:fadeBanner; }
     @keyframes fadeBanner { 15% { opacity:1; } }
-
   }
-  body > canvas { touch-action:none; }
   button { font:inherit; color:inherit; cursor:pointer; background:transparent; border:0; }
   .menuLink { font-weight:bold; letter-spacing:.08em; color:var(--accent); font-size:clamp(12px,1.6vmin,16px); padding:8px; }
-  #title .menuLink { color:#8bffff; text-shadow:0 2px 4px black; }
+  #title .menuLink { color:#8bffff; text-shadow:0 2px 4px black; position:absolute; right:2vw; bottom:2vh; }
   #settings > div { width:min(440px,96vw); max-height:94dvh; padding:clamp(8px,3vmin,24px); overflow:auto; pointer-events:auto; }
-  #title .menuLink { position:absolute; right:2vw; bottom:2vh; }
   @media(max-width:640px) {
     #title .menuLink { top:1vh; bottom:auto; font-size:11px; padding:6px; }
     #title h1 { top:max(36px,7vh); }
@@ -158,7 +143,6 @@
   #notice { bottom:12%; background:#0a0a26ed; border:1px solid #8bffff; padding:9px 14px; font-size:clamp(11px,2vmin,17px); width:max-content; max-width:85vw; }
   #fps { left:10px; bottom:8px; font-size:12px; pointer-events:none; background:#080820c0; padding:4px; }
   #touchPause { right:6px; top:16%; background:#08082099; border-radius:50%; width:44px; height:44px; }
-  #powers > div { white-space:nowrap; }
   #powers .ending { border-style:dashed; box-shadow:0 0 8px currentColor; }
   #over.show { align-items:start; padding-top:9vh; background:linear-gradient(var(--background),transparent 70%); }
   #over > div { padding:2vmin 4vmin; }
@@ -350,35 +334,32 @@ const ACTIONS = {
   restart:['r'], settings:['c'], fps:['F3'],
   action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'],
 };
-const boundKeys = new Set(Object.values(ACTIONS).flat());
+const boundKeys = new Map(Object.entries(ACTIONS).flatMap(([action,keys]) => keys.map(key => [key,action])));
+const _held = new Map(), _pressed = new Set();
+const wasPressed = action => _pressed.has(action);
 const keyBinding = event => {
   const key = event.key.toLowerCase();
   return /^[a-z/?]$/.test(key) ? key : event.code;
 };
-let laneBuffer = 0, jumpBuffer = 0, touch = null;
+let laneBuffer = 0, jumpBuffer = 0, verticalMove = null, touch = null;
 function press(key) {
-  _pressed.add(key);
-  if (state === 'countdown' && countdown <= .12 && ['up','down','left','right','action'].some(a => ACTIONS[a].includes(key))) {
+  const action = boundKeys.get(key);
+  _pressed.add(action); // Even an unbound key dismisses the controls screen.
+  if (state === 'countdown' && countdown <= .12 && ['up','down','left','right','action'].includes(action)) {
     if (launchKeys.length < 4) launchKeys.push(key);
     return;
   }
   if (state !== 'playing') return;
-  _stepPressed.add(key);
-  const direction = Number(ACTIONS.right.includes(key)) - Number(ACTIONS.left.includes(key));
-  laneBuffer = THREE.MathUtils.clamp(laneBuffer + direction,-2,2);
+  // A dive takes priority when both directions arrive in one tick.
+  if (action === 'down') verticalMove = 'down';
+  else if (action === 'up' || action === 'action') verticalMove ??= 'up';
+  else if (action === 'left' || action === 'right')
+    laneBuffer = THREE.MathUtils.clamp(laneBuffer + (action === 'left' ? -1 : 1),-2,2);
 }
 function flushMoves() {
-  _stepPressed.clear();
+  verticalMove = null;
   laneBuffer = jumpBuffer = 0;
   touch = null;
-}
-const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
-let _inStep = false;
-function wasPressed(action) {
-  const keys = _inStep ? _stepPressed : _pressed;
-  if (!keys.size) return false;
-  for (const key of ACTIONS[action]) if (keys.has(key)) return true;
-  return false;
 }
 addEventListener('keydown', event => {
   if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
@@ -454,24 +435,14 @@ class SoundEngine {
     this.passes = new Map();
     this.pending = [];
     this.musicOffset = 0;
-    this.master = ctx.createDynamicsCompressor();
-    this.master.threshold.value = -10;
-    this.master.knee.value = 6;
-    this.master.ratio.value = 8;
-    this.master.attack.value = .002;
-    this.master.release.value = .12;
+    this.master = new DynamicsCompressorNode(ctx,{threshold:-10,knee:6,ratio:8,attack:.002,release:.12});
     this.master.connect(ctx.destination);
     // Separate the music tone from the short gain dips for important cues.
-    this.musicFilter = ctx.createBiquadFilter();
-    this.musicFilter.type = 'lowpass';
-    this.musicFilter.frequency.value = ctx.sampleRate/2;
-    this.musicFilter.Q.value = -3;
+    this.musicFilter = new BiquadFilterNode(ctx,{type:'lowpass',frequency:ctx.sampleRate/2,Q:-3});
     this.musicLevel = ctx.createGain();
     this.musicFilter.connect(this.musicLevel).connect(this.master);
-    this.echoSend = ctx.createGain();
-    this.echoSend.gain.value = 0;
-    this.ambientSend = ctx.createGain();
-    this.ambientSend.gain.value = .23;
+    this.echoSend = new GainNode(ctx,{gain:0});
+    this.ambientSend = new GainNode(ctx,{gain:.23});
     this.ambientSend.connect(this.echoSend);
     this.depth = null;
     ctx.onstatechange = () => this.flush();
@@ -481,20 +452,15 @@ class SoundEngine {
   // and darken the returns, leaving the direct attack and stereo pan intact.
   buildEcho() {
     const ctx = this.ctx;
-    const low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter();
-    low.type = 'highpass';
-    low.frequency.value = 170;
-    high.type = 'lowpass';
-    high.frequency.value = 3900;
-    this.echoSend.connect(low).connect(high);
+    const highPass = new BiquadFilterNode(ctx,{type:'highpass',frequency:170});
+    const lowPass = new BiquadFilterNode(ctx,{type:'lowpass',frequency:3900});
+    this.echoSend.connect(highPass).connect(lowPass);
     this.echoReturn = ctx.createGain();
     this.echoReturn.connect(this.master);
     for (const [time,pan,level] of [[.057,-.58,.28],[.093,.64,.22],[.161,-.32,.14],[.247,.37,.08],[.351,-.12,.045]]) {
-      const delay = ctx.createDelay(.4), stereo = ctx.createStereoPanner(), gain = ctx.createGain();
-      delay.delayTime.value = time;
-      stereo.pan.value = pan;
-      gain.gain.value = level;
-      high.connect(delay).connect(stereo).connect(gain).connect(this.echoReturn);
+      const delay = new DelayNode(ctx,{maxDelayTime:.4,delayTime:time});
+      lowPass.connect(delay).connect(new StereoPannerNode(ctx,{pan}))
+        .connect(new GainNode(ctx,{gain:level})).connect(this.echoReturn);
     }
   }
 
@@ -570,12 +536,9 @@ class SoundEngine {
 
   play(name, volume, rate, pan, loop = false, offset = 0) {
     const ctx = this.ctx, start = ctx.currentTime;
-    const source = ctx.createBufferSource(), fader = ctx.createGain();
-    source.buffer = this.buffers.get(name);
-    source.playbackRate.value = rate;
-    source.connect(fader);
-    const position = pan ? ctx.createStereoPanner() : null;
-    if (position) position.pan.value = pan;
+    const source = new AudioBufferSourceNode(ctx,{buffer:this.buffers.get(name),playbackRate:rate});
+    const fader = source.connect(ctx.createGain());
+    const position = pan ? new StereoPannerNode(ctx,{pan}) : null;
     const output = position ? fader.connect(position) : fader;
     if (name === 'music') output.connect(this.musicFilter);
     else {
@@ -714,6 +677,7 @@ const LANE = 2.4, SPAWN_AHEAD = 170, STAND_H = 1.25, SLIDE_H = 0.55, GRAVITY = 3
 const GLOW = DARK ? 0.7 : 0.12;
 const col = c => new THREE.Color(PALETTE[c] ?? c);
 const mix = (a, b, t) => col(a).lerp(col(b), t);
+const rise = THREE.MathUtils.smoothstep;
 
 let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
@@ -754,24 +718,32 @@ function texture(w, h, paint) {
   return map;
 }
 
+function gradient(fill,stops) {
+  for (const [offset,color] of stops) fill.addColorStop(offset,color);
+  return fill;
+}
+
+function radialTexture(size,stops) {
+  return texture(size,size,g => {
+    const r = size/2;
+    g.fillStyle = gradient(g.createRadialGradient(r,r,0,r,r,r),stops);
+    g.fillRect(0,0,size,size);
+  });
+}
+
 function sunset(g,w,h) {
-  const sky = g.createLinearGradient(0,0,0,h);
-  sky.addColorStop(0,PALETTE.background);
-  sky.addColorStop(.42,OLED ? '#030310' : DARK ? '#110f39' : '#a6c8ff');
-  sky.addColorStop(.64,DARK ? '#592679' : '#d5b5fd');
-  sky.addColorStop(.76,DARK ? '#dd4989' : '#ffab9c');
-  sky.addColorStop(.84,PALETTE.orange);
-  sky.addColorStop(1,PALETTE.background);
-  g.fillStyle = sky; g.fillRect(0,0,w,h);
+  g.fillStyle = gradient(g.createLinearGradient(0,0,0,h),[
+    [0,PALETTE.background], [.42,OLED ? '#030310' : DARK ? '#110f39' : '#a6c8ff'],
+    [.64,DARK ? '#592679' : '#d5b5fd'], [.76,DARK ? '#dd4989' : '#ffab9c'],
+    [.84,PALETTE.orange], [1,PALETTE.background]
+  ]);
+  g.fillRect(0,0,w,h);
   g.translate(w/2,h*.69);
-  const glow = g.createRadialGradient(0,0,64,0,0,260);
-  glow.addColorStop(0,'#ff8654cc'); glow.addColorStop(1,'#ff446600');
-  g.fillStyle = glow; g.fillRect(-260,-260,520,520);
+  g.fillStyle = gradient(g.createRadialGradient(0,0,64,0,0,260),[[0,'#ff8654cc'],[1,'#ff446600']]);
+  g.fillRect(-260,-260,520,520);
   g.save();
   g.beginPath(); g.arc(0,0,83,0,Math.PI*2); g.clip();
-  const sun = g.createLinearGradient(0,-83,0,83);
-  sun.addColorStop(0,'#fff9ad'); sun.addColorStop(.54,'#ff9556'); sun.addColorStop(1,'#ff2877');
-  g.fillStyle = sun;
+  g.fillStyle = gradient(g.createLinearGradient(0,-83,0,83),[[0,'#fff9ad'],[.54,'#ff9556'],[1,'#ff2877']]);
   g.fillRect(-84,-84,168,70);
   for (let i = 0; i < 9; i++) g.fillRect(-84,-11+i*11,168,9-i*.9);
   g.restore();
@@ -793,13 +765,10 @@ function sunset(g,w,h) {
 function facade(style,neon) {
   return texture(256,1024,(g,w,h) => {
     const rng = randomStream(5234 + style);
-    const wall = g.createLinearGradient(0,0,w,0);
     const base = DARK ? '#101329' : '#56567d';
-    wall.addColorStop(0,base);
-    wall.addColorStop(.37,mix(base,neon,.12).getStyle());
-    wall.addColorStop(.44,mix(base,'accent',.1).getStyle());
-    wall.addColorStop(1,base);
-    g.fillStyle = wall;
+    g.fillStyle = gradient(g.createLinearGradient(0,0,w,0),[
+      [0,base], [.37,mix(base,neon,.12).getStyle()], [.44,mix(base,'accent',.1).getStyle()], [1,base]
+    ]);
     g.fillRect(0,0,w,h);
     const cols = [8,12,6,10][style], dx = w/cols;
     const pane = [neon.getStyle(),'#ffc793','#b4d8ff','#ffecbe'];
@@ -874,7 +843,7 @@ function towerDesign(style,count) {
       plate(0,12.5,0,3.8,.13,3.8,tint,0,1.25);
     }
   },true);
-  return new THREE.InstancedMesh(structure,
+  return dynamicInstances(structure,
     new THREE.MeshBasicMaterial({map:facade(style,tint),vertexColors:true}),count);
 }
 
@@ -898,8 +867,6 @@ function buildCity() {
   for (const [style,blocks] of districts.entries()) {
     const mesh = towerDesign(style,blocks.length);
     mesh.material.map.anisotropy = Math.min(4,grid.anisotropy);
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.geometry.computeBoundingBox();
     // The towers only translate along y and z. Scale each box once.
     for (const b of blocks) {
@@ -922,7 +889,7 @@ function drawCity(vd) {
     for (const {x,width,height,offset,bounds} of blocks) {
       const z = (vd+offset)%CITY_LOOP - 210;
       // Sink the far silhouette into the haze before it wraps behind us.
-      const y = -18*height*THREE.MathUtils.smoothstep(-z,130,204);
+      const y = -18*height*rise(-z,130,204);
       buildingBounds.min.set(bounds.min.x,y+bounds.min.y,z+bounds.min.z);
       buildingBounds.max.set(bounds.max.x,y+bounds.max.y,z+bounds.max.z);
       if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
@@ -934,11 +901,7 @@ function drawCity(vd) {
       matrices[k+13] = y;
       matrices[k+14] = z;
     }
-    mesh.visible = mesh.count > 0;
-    if (!mesh.visible) continue;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
-    mesh.instanceMatrix.needsUpdate = true;
+    uploadInstances(mesh);
   }
 }
 
@@ -949,13 +912,10 @@ function asphalt(g,w,h) {
   g.fillStyle = DARK ? '#070a18' : '#818aa8'; g.fillRect(0,0,w,h);
   for (let i=-1;i<=1;i++) {
     const x = w/2 + i*w*LANE/7.8;
-    const sheen = g.createLinearGradient(x-76,0,x+76,0);
-    sheen.addColorStop(0,mix('accent',base,.75).getStyle());
-    sheen.addColorStop(.18,base);
-    sheen.addColorStop(.55,mix('magenta',base,.95).getStyle());
-    sheen.addColorStop(.86,base);
-    sheen.addColorStop(1,mix('cyan',base,.76).getStyle());
-    g.fillStyle = sheen;
+    g.fillStyle = gradient(g.createLinearGradient(x-76,0,x+76,0),[
+      [0,mix('accent',base,.75).getStyle()], [.18,base], [.55,mix('magenta',base,.95).getStyle()],
+      [.86,base], [1,mix('cyan',base,.76).getStyle()]
+    ]);
     g.beginPath();g.roundRect(x-75,1,150,h-2,8);g.fill();
     for (const side of [-1,1]) {
       g.fillStyle = DARK ? '#080b1c' : '#9aa3be';
@@ -987,8 +947,8 @@ function lightMap(jet) {
       const t = y/(h-1);
       const width = jet ? .56-.34*t : .98;
       const envelope = jet
-        ? THREE.MathUtils.smoothstep(t,0,.063)*(1-t)**1.55
-        : Math.exp(-(((t-.39)/.31)**2))*THREE.MathUtils.smoothstep(t,0,.27)*(1-t**4);
+        ? rise(t,0,.063)*(1-t)**1.55
+        : Math.exp(-(((t-.39)/.31)**2))*rise(t,0,.27)*(1-t**4);
       for (let x=0;x<w;x++) {
         const u = (2*x/(w-1)-1)/width;
         const glow = Math.max(0,1-u*u)**3;
@@ -1002,15 +962,11 @@ function lightMap(jet) {
   });
 }
 
-function buildSpill() {
-  const map = lightMap(false);
-  geo.spill = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
-  mat.spill = new THREE.MeshBasicMaterial({map,transparent:true,opacity:DARK ? .77 : .45,depthWrite:false,
+function buildSpill(footprint) {
+  mat.spill = new THREE.MeshBasicMaterial({map:lightMap(false),transparent:true,opacity:DARK ? .77 : .45,depthWrite:false,
     blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
-  pools = batch('spill',80);
+  pools = batch(footprint,80,mat.spill,signals.runner);
   pools.renderOrder = -1;
-  pools.setColorAt(0,signals.runner);
-  pools.instanceColor.setUsage(THREE.DynamicDrawUsage);
 }
 
 function shadow(x,z,width,length) {
@@ -1032,6 +988,16 @@ const signals = {
   block:mix('red','#ff153c',.79), low:mix('orange','#ff9200',.84),
   high:mix('magenta','#ec29ff',.82), runner:mix('cyan','#23faff',.85)
 };
+function indexedGeometry(positions,indices,{uv,color,normal}) {
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  if (uv) shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  if (color) shape.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  if (normal) shape.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
+  shape.setIndex(indices);
+  return shape;
+}
+
 function assembly(buildParts, textured=false) {
   const uvs = [];
   const vertices = [], shades = [], indices = [];
@@ -1062,12 +1028,7 @@ function assembly(buildParts, textured=false) {
     add(new THREE.ExtrudeGeometry(path,{depth:d,bevelEnabled:false}).translate(x,y,z-d/2),tint,power);
   }
   buildParts(plate,add);
-  const shape = new THREE.BufferGeometry();
-  if (textured) shape.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
-  shape.setIndex(indices);
-  return shape;
+  return indexedGeometry(vertices,indices,{color:shades,uv:textured ? uvs : null});
 }
 
 // A ribbed drum with helical grips. Build stripes into the surface so they
@@ -1092,12 +1053,7 @@ function drum() {
       if (j) indices.push(i-2,i-1,i,i,i-1,i+1);
     }
   }
-  const shape = new THREE.BufferGeometry();
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
-  shape.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
-  shape.setIndex(indices);
-  return shape;
+  return indexedGeometry(vertices,indices,{color:shades,normal:normals});
 }
 
 let scanner, rollers, pistons, pools;
@@ -1107,7 +1063,7 @@ function buildMachines() {
   // A 180 m window at the minimum 7 m spacing holds at most 26 rows
   // of three machines, each with up to two cables and seven pistons.
   // Sentinel. Recessed optical carriage, cooling fins and split red armour.
-  geo.block = assembly(plate => {
+  const block = assembly(plate => {
     plate(0,0,-.09,1.77,2.32,.82,iron,.2);
     plate(0,.26,.32,1.65,.84,.14,rubber,.18);
     plate(0,.26,.399,1.42,.075,.015,red,0,1.4);
@@ -1127,14 +1083,14 @@ function buildMachines() {
       plate(side*.42,-1.037,.46,.27,.062,.02,red,0,3);
     }
   });
-  geo.eye = assembly((plate,add) => {
+  const eye = assembly((plate,add) => {
     for (const [r,z,c,gain] of [[.343,.418,steel,1],[.29,.435,rubber,1],[.244,.45,red,2.5],
         [.163,.465,'#ff193a',2],[.115,.48,'#fff5dc',3]]) {
       add(new THREE.CircleGeometry(r,24).translate(0,.26,z),c,gain);
     }
   });
   // Roller. Low side bearings hold a rotating amber cylinder above a skid.
-  geo.low = assembly(plate => {
+  const low = assembly(plate => {
     plate(0,-.29,0,2.1,.12,.49,iron,.05);
     plate(0,-.28,.246,1.62,.055,.008,gold,0,1.7);
     for (const side of [-1,1]) {
@@ -1145,9 +1101,9 @@ function buildMachines() {
       plate(x,.299,0,.156,.08,.47,gold,0,1.8);
     }
   });
-  geo.rotor = drum();
+  const rotor = drum();
   // Press. A row of luminous plungers cycles inside the lower jaw.
-  geo.high = assembly(plate => {
+  const high = assembly(plate => {
     plate(0,.09,-.045,2.1,.37,.35,iron,.095);
     plate(0,.155,.119,1.76,.17,.16,violet,.06,1.7);
     plate(0,.163,.202,1.46,.036,.012,'#ffcfff',0,2);
@@ -1159,49 +1115,45 @@ function buildMachines() {
       plate(x,-.143,.213,.24,.091,.014,violet,0,2.1);
     }
   });
-  geo.piston = assembly(plate => {
+  const piston = assembly(plate => {
     plate(0,0,.043,.19,.22,.24,alloy,.032);
     plate(0,-.038,.161,.19,.136,.052,violet,.03,1.7);
     plate(0,-.087,.19,.146,.045,.02,'#ffceff',0,2.5);
   });
-  geo.cable = assembly(plate => {
+  const cable = assembly(plate => {
     plate(0,0,0,.067,3.6,.072,steel);
     plate(0,-1.57,0,.166,.46,.19,iron,.04);
     plate(0,-1.59,.097,.14,.082,.018,violet,0,2);
     plate(0,-1.275,0,.112,.184,.114,alloy);
   });
-  for (const type of ['block','low','high','cable','eye','piston']) mat[type] = painted;
-  mat.rotor = new THREE.MeshLambertMaterial({vertexColors:true});
-  for (const type of ['block','low','high']) obstacles[type] = batch(type,80);
-  obstacles.cable = batch('cable',160);
-  scanner = batch('eye',80);
-  rollers = batch('rotor',80);
-  pistons = batch('piston',80*7);
+  obstacles.block = batch(block,80);
+  obstacles.low = batch(low,80);
+  obstacles.high = batch(high,80);
+  obstacles.cable = batch(cable,160);
+  scanner = batch(eye,80);
+  rollers = batch(rotor,80,new THREE.MeshLambertMaterial({vertexColors:true}));
+  pistons = batch(piston,80*7);
 
   // Beyond 95 m the moving parts project to just a few pixels. Keep the
   // silhouette and signal lights without drawing the individual mechanisms.
-  geo.farBlock = assembly(plate => {
+  distant.block = batch(assembly(plate => {
     plate(0,0,0,1.9,2.4,.93,iron);
     plate(0,.92,.44,1.54,.51,.06,red);
     for (const x of [-.79,.79]) plate(x,0,.46,.27,2.04,.07,red,0,1.35);
     plate(0,.26,.46,.48,.48,.04,red,0,2.5);
     plate(0,.26,.49,.22,.22,.02,enamel,0,3);
-  });
-  geo.farLow = assembly(plate => {
+  }),80);
+  distant.low = batch(assembly(plate => {
     plate(0,0,0,2.1,.7,.44,steel);
     plate(0,0,.19,1.62,.55,.1,gold);
     plate(0,.14,.25,1.6,.07,.04,enamel,0,1.6);
-  });
-  geo.farHigh = assembly(plate => {
+  }),80);
+  distant.high = batch(assembly(plate => {
     for (const x of [-.85,.85]) plate(x,2.075,0,.07,3.6,.07,steel);
     plate(0,0,0,2.1,.55,.36,iron);
     plate(0,.15,.18,1.76,.17,.06,violet,0,1.7);
     plate(0,-.14,.18,1.5,.13,.04,violet,0,1.7);
-  });
-  for (const [type,key] of Object.entries({block:'farBlock',low:'farLow',high:'farHigh'})) {
-    mat[key] = painted;
-    distant[type] = batch(key,80);
-  }
+  }),80);
 }
 
 function drawMachine(o,z,t,still) {
@@ -1212,7 +1164,7 @@ function drawMachine(o,z,t,still) {
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
     // Sweep the road, then lock onto the approaching runner.
-    const lock = THREE.MathUtils.smoothstep(z,-24,-6);
+    const lock = rise(z,-24,-6);
     const aim = THREE.MathUtils.lerp(Math.sin(phase),THREE.MathUtils.clamp((px-x)*.6,-1,1),lock);
     scanner.setMatrixAt(scanner.count++,_m.makeTranslation(x+(still ? 0 : aim*.32),y,z));
   } else if (type === 'low') {
@@ -1302,10 +1254,9 @@ function visorMap(mode) {
       g.closePath();
       g.fill();
     }
-    const shell = g.createLinearGradient(0,0,0,128);
-    shell.addColorStop(0,'#465779'); shell.addColorStop(.24,'#222e4c');
-    shell.addColorStop(.6,'#080f20'); shell.addColorStop(1,'#27304a');
-    g.fillStyle = shell;
+    g.fillStyle = gradient(g.createLinearGradient(0,0,0,128),[
+      [0,'#465779'], [.24,'#222e4c'], [.6,'#080f20'], [1,'#27304a']
+    ]);
     g.fillRect(0,0,192,128);
     panel('#080e21',0,9, 47,9, 63,25, 129,25, 145,9, 192,9, 192,82, 134,112, 58,112, 0,82);
     panel('#020612',0,22, 64,36, 128,36, 192,22, 192,77, 133,96, 59,96, 0,77);
@@ -1495,7 +1446,7 @@ function buildWind() {
 // The raised portrait camera sees well behind the cube. Carry all deck
 // layers past the bottom of that view, including the moving portal shadow.
 const DECK_BACK = 26, DECK_LENGTH = 210 + DECK_BACK;
-const laneFade = z => THREE.MathUtils.smoothstep(z,-36,16);
+const laneFade = z => rise(z,-36,16);
 
 // Illuminate the shoulders first. Banks of swept lamps feed into the
 // inner lane seams and leave a tapering reflection on the deck.
@@ -1509,12 +1460,9 @@ function buildRunway() {
     g.fillStyle = laneGlow;
     g.fillRect(.04,0,.8,16);
     function light(x,halfWidth,y,length,alpha) {
-      const beam = g.createLinearGradient(0,y-length,0,y);
-      beam.addColorStop(0,'#ffffff00');
-      beam.addColorStop(.78,'#ffffff72');
-      beam.addColorStop(.96,'white');
-      beam.addColorStop(1,'#ffffff00');
-      g.fillStyle = beam;
+      g.fillStyle = gradient(g.createLinearGradient(0,y-length,0,y),[
+        [0,'#ffffff00'], [.78,'#ffffff72'], [.96,'white'], [1,'#ffffff00']
+      ]);
       g.globalAlpha = alpha;
       g.fillRect(x-halfWidth,y-length,halfWidth*2,length);
     }
@@ -1553,7 +1501,6 @@ function buildRunway() {
   map.repeat.y = 5;
   // Draw the seams and banks first, then extend the same draw call to
   // cover the outer lanes at level four and the centre lane at seven.
-  const shape = new THREE.BufferGeometry();
   const points = [], uvs = [], shades = [], indices = [];
   function band(x1,x2,height,u1,u2) {
     for (let i=0;4*i-72<=DECK_BACK;i++) {
@@ -1577,10 +1524,8 @@ function buildRunway() {
   }
   sideLanes = lanes(-LANE,LANE);
   centreLane = lanes(0);
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  shape.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  const shape = indexedGeometry(points,indices,{uv:uvs});
   shape.setAttribute('color',new THREE.Float32BufferAttribute(shades,4).setUsage(THREE.DynamicDrawUsage));
-  shape.setIndex(indices);
   runway = new THREE.Mesh(shape,new THREE.MeshBasicMaterial({
     map,transparent:true,vertexColors:true,depthWrite:false,fog:false,
     side:THREE.DoubleSide,forceSinglePass:true,
@@ -1621,7 +1566,6 @@ function drawSpeed(effects,surge) {
   runway.material.opacity = (.24+.76*drive)*launch;
   runway.material.color.copy(tierCol).multiplyScalar(DARK ? .72+drive*1.42 : .6);
   // Heat eases toward the zero-based level. Brief boosts never unlock a lane.
-  const rise = THREE.MathUtils.smoothstep;
   lightLanes(sideLanes,.6*rise(heat,2,2.95) + .4*rise(heat,3,3.95));
   lightLanes(centreLane,rise(heat,5,FINAL_TIER-.05));
   const geometry = runway.geometry;
@@ -1659,10 +1603,32 @@ function paintGrid(g) {
 
 // Keep moving instances out of the scene graph. Their bounds change each
 // frame and the spawn horizon already limits the visible stretch of track.
-function batch(type, capacity) {
-  const mesh = new THREE.InstancedMesh(geo[type], mat[type], capacity);
+function dynamicInstances(geometry,material,capacity) {
+  const mesh = new THREE.InstancedMesh(geometry,material,capacity);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
+  return mesh;
+}
+
+function uploadPrefix(attribute,count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0,count*attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
+function uploadInstances(mesh) {
+  mesh.visible = mesh.count > 0;
+  if (!mesh.visible) return;
+  uploadPrefix(mesh.instanceMatrix,mesh.count);
+  if (mesh.instanceColor) uploadPrefix(mesh.instanceColor,mesh.count);
+}
+
+function batch(geometry,capacity,material=painted,initialColor) {
+  const mesh = dynamicInstances(geometry,material,capacity);
+  if (initialColor) {
+    mesh.setColorAt(0,initialColor);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  }
   mesh.count = 0;
   batches.push(mesh);
   scene.add(mesh);
@@ -1673,7 +1639,7 @@ function batch(type, capacity) {
 // frame and leave space for a press wherever one crosses the road.
 let gantries, gateLights, trains;
 function buildTransit() {
-  geo.gantry = assembly((plate,add) => {
+  const gantry = assembly((plate,add) => {
     plate(0,5.25,0,8.52,.37,.51,iron,.13);
     plate(0,5.39,.26,7.95,.046,.028,steel);
     for (const s of [-1,1]) {
@@ -1686,7 +1652,7 @@ function buildTransit() {
       plate(s*3.75,5.25,.32,.41,.18,.04,rubber,.04);
     }
   });
-  geo.lamps = assembly((plate,add) => {
+  const lamps = assembly((plate,add) => {
     for (const s of [-1,1]) {
       plate(s*5.18,2.67,.27,.117,2.43,.04,'white',0,1.6);
       add(new THREE.BoxGeometry(.117,1.76,.04).rotateZ(s*Math.PI/4).translate(4.555*s,4.625,.27),'white',1.6);
@@ -1695,11 +1661,8 @@ function buildTransit() {
     plate(0,5.237,.27,3.28,.084,.04,'white',0,1.3);
   });
   mat.gantry = painted.clone();
-  mat.lamps = painted;
-  gantries = batch('gantry',40);
-  gateLights = batch('lamps',40);
-  gateLights.setColorAt(0,tierCol);
-  gateLights.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  gantries = batch(gantry,40,mat.gantry);
+  gateLights = batch(lamps,40,painted,tierCol);
 
   // Elevated parallel tracks and lit commuter trains on the outside of the gates.
   const tracks = assembly(plate => {
@@ -1723,9 +1686,7 @@ function buildTransit() {
       }
     }
   });
-  trains = new THREE.InstancedMesh(carriage,painted,8);
-  trains.frustumCulled = false;
-  trains.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  trains = dynamicInstances(carriage,painted,8);
   scene.add(trains);
 }
 
@@ -1751,10 +1712,8 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     }
     if (clear) gate(z,i%2 ? tierCol : alternateGateColor);
   }
-  gateLights.instanceColor.needsUpdate = true;
   // Muffle a pass as the walls close in. On exit trainPass seeks into
   // the same moving train while its sound rises through the opening.
-  const rise = THREE.MathUtils.smoothstep;
   const openness = tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
   trains.visible = !still && openness > 0;
   if (!trains.visible) {
@@ -1795,7 +1754,6 @@ let tunnel = null, nextTunnel = Infinity;
 // Position anchors both fades across pauses, slow frames and changes of pace.
 function tunnelDepth() {
   if (!tunnel) return 0;
-  const rise = THREE.MathUtils.smoothstep;
   return rise((dist-tunnel.entry)/speed,-.12,.93) *
     (1-rise((dist-tunnel.exit)/speed,-.93,.12));
 }
@@ -1884,11 +1842,7 @@ function tunnelBay() {
       }
     }
   }
-  const shape = new THREE.BufferGeometry();
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  shape.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  shape.setIndex(index);
-  return shape;
+  return indexedGeometry(positions,index,{uv});
 }
 
 let liningMesh, portal, haze, headlights, track, openRoad, nightRoad;
@@ -1980,9 +1934,7 @@ function buildTunnel() {
       }`
   });
   // Only instance bays within the visible stretch, even at maximum speed.
-  liningMesh = new THREE.InstancedMesh(tunnelBay(),material,Math.ceil(speedAt(Infinity)*MAX_TUNNEL_SECONDS/BAY));
-  liningMesh.frustumCulled = false;
-  liningMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  liningMesh = dynamicInstances(tunnelBay(),material,Math.ceil(speedAt(Infinity)*MAX_TUNNEL_SECONDS/BAY));
   // The threshold has a second steel collar, cyan edge lights and amber
   // clearance markers. The supports stay outside the gameplay lanes.
   const frame = assembly((plate,add) => {
@@ -2099,8 +2051,8 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
   skyline.visible = !inside;
   track.material = shadedRoad ? nightRoad : openRoad;
   // Give the headlights time to pick up the first obstacle before entry.
-  const lamp = !visible || wipedOut ? 0 : THREE.MathUtils.smoothstep(near,-.48*speed,0)*
-    (1-THREE.MathUtils.smoothstep(far,-.22*speed,.06*speed));
+  const lamp = !visible || wipedOut ? 0 : rise(near,-.48*speed,0)*
+    (1-rise(far,-.22*speed,.06*speed));
   headlights.visible = lamp > 0;
   beam.set(px,cy,lamp);
   if (!visible) return;
@@ -2108,7 +2060,6 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
   portal.position.z = near;
   portal.scale.y = liningMesh.scale.y = haze.scale.y = height;
   haze.position.set(0,4.5*height,Math.max(-125,far));
-  const rise = THREE.MathUtils.smoothstep;
   haze.material.opacity = rise(-far,35,108)*rise(near,-125,-90);
   liningMesh.count = 0;
   for (let z=near;z>far+.01;z-=BAY) {
@@ -2180,19 +2131,12 @@ function build() {
   scene.add(recordLine,hitOutline);
   // All receivers are on one flat deck. Project soft footprints in a
   // single batch instead of rendering the machines into a shadow map.
-  geo.shadow = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+  const footprint = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   mat.shadow = new THREE.MeshBasicMaterial({
-    map:texture(64,64,(g,w,h) => {
-      const penumbra = g.createRadialGradient(32,32,0,32,32,32);
-      penumbra.addColorStop(0,'#020416');
-      penumbra.addColorStop(.54,'#020416b0');
-      penumbra.addColorStop(1,'#02041600');
-      g.fillStyle = penumbra;
-      g.fillRect(0,0,w,h);
-    }),
+    map:radialTexture(64,[[0,'#020416'],[.54,'#020416b0'],[1,'#02041600']]),
     transparent:true,opacity:DARK ? .58 : .31,depthWrite:false
   });
-  shadows = batch('shadow',256);
+  shadows = batch(footprint,256,mat.shadow);
   shadows.renderOrder = -2;
 
   railMat = new THREE.MeshBasicMaterial({ color: col('accent').multiplyScalar(DARK ? 1.15 : 1) });
@@ -2226,10 +2170,9 @@ function build() {
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: mix('foreground', 'background', 0.3), size: 0.7, fog: false })));
 
   buildMachines();
-  buildSpill();
-  geo.shard = new THREE.OctahedronGeometry(0.38);
+  buildSpill(footprint);
   mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
-  shardBatch = batch('shard',160);
+  shardBatch = batch(new THREE.OctahedronGeometry(0.38),160,mat.shard);
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
@@ -2270,17 +2213,10 @@ function build() {
   scene.add(magnetRing);
   shell = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.55, 1.55, 1.55)), new THREE.LineBasicMaterial({ color: col('accent'), transparent: true, opacity: 0 }));
   scene.add(shell);
-  geo.satellite = new THREE.BoxGeometry(.24,.24,.24);
   mat.satellite = glowMat('accent',2);
-  satellites = batch('satellite',3);
+  satellites = batch(new THREE.BoxGeometry(.24,.24,.24),3,mat.satellite);
 
-  const spark = texture(32,32,g => {
-    const halo = g.createRadialGradient(16,16,0,16,16,16);
-    halo.addColorStop(0,'white'); halo.addColorStop(.32,'#ffffffef');
-    halo.addColorStop(.6,'#ffffff4a'); halo.addColorStop(1,'#ffffff00');
-    g.fillStyle = halo;
-    g.fillRect(0,0,32,32);
-  });
+  const spark = radialTexture(32,[[0,'white'],[.32,'#ffffffef'],[.6,'#ffffff4a'],[1,'#ffffff00']]);
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
   pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
@@ -2376,11 +2312,8 @@ function updateParticles(dt) {
   geometry.setDrawRange(0,kept);
   particles.visible = kept > 0;
   if (!kept) return;
-  for (const attr of [geometry.attributes.position,geometry.attributes.color]) {
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0,kept*3);
-    attr.needsUpdate = true;
-  }
+  uploadPrefix(geometry.attributes.position,kept);
+  uploadPrefix(geometry.attributes.color,kept);
 }
 
 // ---- the track: obstacles and shards ------------------------------------------------
@@ -2400,9 +2333,8 @@ function recycle(o) {
 
 function place(type, laneIdx, d, y = 0) {
   const x = laneIdx * LANE;
-  if (type === 'block') y = 1.2;
-  if (type === 'low') y = 0.35;
-  if (type === 'high') y = 1.25;
+  const box = HIT[type];
+  if (box) y = (box[2]+box[3])/2;
   // Only power-ups have individual meshes. Shards and hazards render in batches.
   const mesh = free[type] ? free[type].pop() ?? makePickup(type) : null;
   if (mesh) mesh.visible = true;
@@ -2462,19 +2394,16 @@ function spawnPattern(d) {
   const L = Math.floor(random() * 3) - 1;
   let advance = gap;
 
-  const givePower = d >= nextPowerD;
-  if (givePower && (kind === 'one' || kind === 'two')) {
-    nextPowerD = d + 550 + random() * 250;
-    const choices = POWERS.filter(p => !(p === 'shield' && power.shield));
+  if (kind === 'one' || kind === 'two') {
+    const givePower = d >= nextPowerD;
+    if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
-    if (kind === 'one') place('block', L, d); else for (const l of [-1, 0, 1]) if (l !== L) place('block', l, d);
-    place(choices[Math.floor(random() * choices.length)], open, d - 9, 0.95);
-  } else if (kind === 'one') {
-    place('block', L, d);
-    trail(otherLane(L), d - 10, 5, 2.5);
-  } else if (kind === 'two') {
-    for (const l of [-1, 0, 1]) if (l !== L) place('block', l, d);
-    trail(L, d - 10, 5, 2.5);
+    if (kind === 'one') place('block', L, d);
+    else for (const l of [-1, 0, 1]) if (l !== L) place('block', l, d);
+    if (givePower) {
+      const choices = POWERS.filter(p => p !== 'shield' || !power.shield);
+      place(choices[Math.floor(random() * choices.length)], open, d - 9, 0.95);
+    } else trail(open, d - 10, 5, 2.5);
   } else if (kind === 'low') {
     for (const l of [-1, 0, 1]) place('low', l, d);
     jumpTrail(L, d, time, distance, pace);
@@ -2621,9 +2550,9 @@ function update(dt) {
     impulse(.06,.24);
     effect('lane',1 + .08*move,.55*move);
   }
-  const down = wasPressed('down');
-  if (down) jumpBuffer = 0;
-  else if (wasPressed('up') || wasPressed('action')) jumpBuffer = .12;
+  const down = verticalMove === 'down';
+  if (verticalMove) jumpBuffer = down ? 0 : .12;
+  verticalMove = null;
   if (jumpBuffer > 0 && grounded) {
     jumpBuffer = 0;
     impulse(.08,.46);
@@ -2838,7 +2767,6 @@ function draw(dt) {
     }
   }
 
-  const rise = THREE.MathUtils.smoothstep;
   // Exposure follows the runner, independently of the moving road shadow.
   // Time the change in seconds so it stays crisp even at maximum speed.
   const shade = tunnel ? rise((dist-tunnel.entry)/speed,-.12,.22)*
@@ -2932,15 +2860,7 @@ function draw(dt) {
   }
 
   drawTransit(vd,now,still);
-  pools.instanceColor.needsUpdate = true;
-  for (const mesh of batches) {
-    mesh.visible = mesh.count > 0;
-    if (!mesh.visible) continue;
-    const matrix = mesh.instanceMatrix;
-    matrix.clearUpdateRanges();
-    matrix.addUpdateRange(0, mesh.count*16);
-    matrix.needsUpdate = true;
-  }
+  for (const mesh of batches) uploadInstances(mesh);
 
   dashes.position.z = vd % 4;
 
@@ -2973,7 +2893,7 @@ function draw(dt) {
   // portrait layouts still show depth between approaching obstacles.
   const halfTan = Math.tan(THREE.MathUtils.degToRad(29));
   const back = Math.max(9.8 - 2.3*launch, 5.2 / (halfTan * camera.aspect));
-  const narrow = THREE.MathUtils.smoothstep(back,9.8,22);
+  const narrow = rise(back,9.8,22);
   camX = THREE.MathUtils.damp(camX, px * .55, 6, dt);
   // Ease in over the opening seconds, then add .15 px per level up to six.
   edgeMotion.z = effects ? rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
@@ -3250,13 +3170,9 @@ function simulate(dt) {
   _accumulator += dt;
   // At high refresh rates, borrow at most one tick for a fresh input.
   // Repay the time on the next frame to keep the simulation at 120 Hz.
-  const immediate = _accumulator >= 0 && (laneBuffer || _stepPressed.size && ['up','down','action'].some(
-    action => ACTIONS[action].some(key => _stepPressed.has(key))));
+  const immediate = _accumulator >= 0 && (laneBuffer || verticalMove);
   for (let n=0; n<12 && state==='playing' && (_accumulator >= STEP || (!n && immediate)); n++) {
-    _inStep = true;
     update(STEP);
-    _inStep = false;
-    _stepPressed.clear();
     _accumulator -= STEP;
   }
 }
@@ -3309,7 +3225,7 @@ function frame() {
     simulate(dt);
   }
   if (state === 'playing') mixer?.drive();
-  else { _accumulator = 0; _stepPressed.clear(); }
+  else { _accumulator = 0; verticalMove = null; }
   _pressed.clear();
   startClick = false;
 
