@@ -1351,6 +1351,83 @@ function visorMode(now,idleHover) {
 // obstacles, with a longer wake and a wider arc as the runner accelerates.
 let wind, runway, sideLanes, centreLane;
 const WIND_GROUPS = 30; // Three gusts and one fine filament per group.
+// Viewport in CSS pixels, blur radius and horizontal vanishing point.
+const edgeMotion = new THREE.Vector4(1,1,0,.5);
+const EDGE_WIDTH = .15;
+let edgePass, edgeStrips;
+
+function makeOutputPass(glow) {
+  const pass = new THREE.OutputPass();
+  pass.uniforms.edgeMotion = {value:edgeMotion};
+  pass.uniforms.region = {value:new THREE.Vector4(0,0,1,1)};
+  if (glow) pass.uniforms.glow = {value:glow};
+  pass.material.depthTest = pass.material.depthWrite = false;
+  pass.material.fragmentShader = `
+    precision highp float;
+    #include <colorspace_pars_fragment>
+    uniform sampler2D tDiffuse, glow;
+    uniform vec4 edgeMotion, region;
+    varying vec2 vUv;
+    void main() {
+      // Feather the outer 15% on three sides. Use the strongest edge at
+      // corners so the radius never doubles. No history or camera ghosting.
+      vec2 uv = region.xy + vUv*region.zw;
+      float side = min(uv.x,1.-uv.x);
+      float edge = min(uv.y,side);
+      float radius = edgeMotion.z*(1.-smoothstep(0.,${EDGE_WIDTH},edge));
+      ${glow ? '' : `if (radius <= 0. || (region.z == 1. && side < ${EDGE_WIDTH})) discard;`}
+      vec3 rgb = texture2D(tDiffuse,vUv).rgb;
+      if (radius > 0.) {
+        vec2 ray = (uv-vec2(edgeMotion.w,.61))*edgeMotion.xy;
+        vec2 d = normalize(ray)*radius/(edgeMotion.xy*region.zw);
+        rgb = rgb*.4
+          + .2*(texture2D(tDiffuse,vUv-d*.5).rgb+texture2D(tDiffuse,vUv+d*.5).rgb)
+          + .1*(texture2D(tDiffuse,vUv-d).rgb+texture2D(tDiffuse,vUv+d).rgb);
+      }
+      ${glow ? `
+        vec4 light = texture2D(glow,vUv);
+        gl_FragColor = sRGBTransferOETF(vec4(rgb+light.rgb*light.a,1.));
+      ` : 'gl_FragColor = vec4(rgb,1.);'}
+    }`;
+  return pass;
+}
+
+function makeEdgeStrips(w,h) {
+  function strip(x,y,width,height) {
+    const texture = new THREE.FramebufferTexture(width,height);
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    return {texture,offset:new THREE.Vector2(x,y),region:new THREE.Vector4(x/w,y/h,width/w,height/h)};
+  }
+  // Allow for the outermost texture sample at the maximum 2x pixel ratio.
+  const sw = Math.min(w,Math.ceil(w*EDGE_WIDTH)+4);
+  const sh = Math.min(h,Math.ceil(h*EDGE_WIDTH)+4);
+  return [strip(0,0,sw,h),strip(w-sw,0,sw,h),strip(0,0,w,sh)];
+}
+
+function renderScene() {
+  if (composer && prefs.bloom) return composer.render();
+  renderer.render(scene,camera);
+  if (!edgeMotion.z) return;
+  // Without bloom the scene is already on screen. Copy just the three
+  // edges before drawing any of them, so corners never blur twice.
+  if (!edgePass) {
+    edgePass = makeOutputPass(null);
+    edgePass.renderToScreen = true;
+  }
+  const {width,height} = renderer.domElement;
+  edgeStrips ??= makeEdgeStrips(width,height);
+  for (const strip of edgeStrips) renderer.copyFramebufferToTexture(strip.texture,strip.offset);
+  renderer.autoClear = false;
+  for (const strip of edgeStrips) {
+    const {offset,texture,region} = strip;
+    edgePass.uniforms.region.value = region;
+    renderer.setViewport(offset.x,offset.y,texture.image.width,texture.image.height);
+    edgePass.render(renderer,null,strip);
+  }
+  renderer.setViewport(0,0,width,height);
+  renderer.autoClear = true;
+}
+
 function buildWind() {
   const strip = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1,6,1));
   const paths = [], seeds = [];
@@ -2232,19 +2309,7 @@ function build() {
     // into this texture, then blends it over the full-size HDR scene. Do the
     // addition during the existing sRGB output pass to avoid a full-frame write.
     bloom.blendMaterial.visible = false;
-    const output = new THREE.OutputPass();
-    output.uniforms.glow = {value:bloom.renderTargetsHorizontal[0].texture};
-    output.material.fragmentShader = `
-      precision highp float;
-      #include <colorspace_pars_fragment>
-      uniform sampler2D tDiffuse, glow;
-      varying vec2 vUv;
-      void main() {
-        vec4 light = texture2D(glow,vUv);
-        vec3 rgb = texture2D(tDiffuse,vUv).rgb + light.rgb * light.a;
-        gl_FragColor = sRGBTransferOETF(vec4(rgb,1.0));
-      }`;
-    composer.addPass(output);
+    composer.addPass(makeOutputPass(bloom.renderTargetsHorizontal[0].texture));
   }
 }
 
@@ -2261,6 +2326,10 @@ function resized() {
   const limit = renderer.capabilities.maxTextureSize;
   const scale = qualityScale[prefs.quality] * Math.min(devicePixelRatio, 2, Math.sqrt(3_686_400/(w*h)), limit/w, limit/h);
   const rw = Math.max(1,Math.floor(w*scale)), rh = Math.max(1,Math.floor(h*scale));
+  edgeMotion.x = w;
+  edgeMotion.y = h;
+  if (edgeStrips) for (const strip of edgeStrips) strip.texture.dispose();
+  edgeStrips = null;
   renderer.setSize(rw,rh,false);
   composer?.setSize(rw,rh);
 }
@@ -2906,6 +2975,9 @@ function draw(dt) {
   const back = Math.max(9.8 - 2.3*launch, 5.2 / (halfTan * camera.aspect));
   const narrow = THREE.MathUtils.smoothstep(back,9.8,22);
   camX = THREE.MathUtils.damp(camX, px * .55, 6, dt);
+  // Ease in over the opening seconds, then add .15 px per level up to six.
+  edgeMotion.z = effects ? rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
+  edgeMotion.w = .5-camX*.013;
   const eyeHeight = 3 + back*(.12 + .26*narrow);
   camera.position.set(camX,eyeHeight + py*.25,back);
   camera.lookAt(camX*.6, 1, -12 - narrow*back*.5);
@@ -3255,7 +3327,7 @@ function frame() {
     $('score').textContent = formatScore(score);
     lastScore = Math.floor(score);
   }
-  if (composer && prefs.bloom) composer.render(); else renderer.render(scene, camera);
+  renderScene();
 }
 
 function updateHints() {

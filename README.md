@@ -150,6 +150,8 @@ Each level has its own colour. The rails, lane markings and gates shift to it, a
 
 Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
 
+A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at level 6. The centre and HUD stay sharp. Turning off camera motion or enabling reduced motion disables the blur.
+
 Both outer lanes start glowing at level 4 and reach full brightness at level 5. The centre lane starts glowing gold at level 7 and brightens through turquoise and violet before reaching full brightness in warm white at level 10.
 
 The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
