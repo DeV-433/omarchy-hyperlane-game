@@ -256,12 +256,31 @@ function harness() {
     tunnel = {entry:100,exit:340};
     draw(0);
     check(portal.visible && !headlights.visible,'tunnel approach');
+    // Sample both crossings at 60 Hz. The shadow follows the road while
+    // exposure and headlights ease in time across different speeds.
+    for (speed of [speedAt(48),speedAt(200)]) {
+      for (const entering of [true,false]) {
+        let lamp = entering ? 0 : 1, fog = entering ? 176 : 108;
+        for (let i=-30;i<=15;i++) {
+          dist = (entering ? tunnel.entry : tunnel.exit) + speed*i/60;
+          draw(0);
+          const direction = entering ? 1 : -1;
+          const change = direction*(beam.z-lamp), darken = direction*(fog-scene.fog.far);
+          check(change >= 0 && change < .1 && darken >= 0 && darken < 6,'abrupt tunnel transition');
+          check(portals.x === tunnel.entry-dist && portals.y === tunnel.exit-dist,'sliding road shadow');
+          if (i === 0) check(beam.z > 0 && scene.fog.far > 108 && scene.fog.far < 176,'unlit threshold');
+          lamp = beam.z;
+          fog = scene.fog.far;
+        }
+        check(lamp === (entering ? 1 : 0) && fog === (entering ? 108 : 176),'incomplete tunnel fade');
+      }
+    }
     dist = 155;
     lane = 1;
     place('block',-1,dist+9);
     tick();
     check(liningMesh.visible && !skyline.visible && !trains.visible && headlights.visible &&
-      track.material === nightRoad && beam.x === px && beam.w === 1, 'tunnel lighting');
+      track.material === nightRoad && beam.x === px && beam.z === 1, 'tunnel lighting');
     check(lampColour[0].equals(signals.block) && liningMesh.count <= liningMesh.instanceMatrix.count,
       'tunnel bounce light and bay capacity');
     const frozen = dist;
@@ -270,6 +289,9 @@ function harness() {
     check(state === 'paused' && dist === frozen && headlights.visible,'tunnel pause');
     resume();
     dist = 360;
+    draw(0);
+    check(track.material === nightRoad && portals.y === -20,'early cutoff of exit reflection');
+    dist = 340+DECK_BACK+20;
     draw(0);
     check(!headlights.visible && skyline.visible && track.material === openRoad &&
       scene.fog.far === 176 && !haze.visible, 'daylight after exit');
@@ -417,6 +439,11 @@ function harness() {
     },{unlocked:true});
     check((crossing(.015,.04) > .01) === !reducedMotion.matches,'mid-pass audio seek');
     check(crossing(.07,.6) === 0,'train leaked after pause');
+    const muffled = await render(()=>mixer.trainPass(-1,0,22),()=>{
+      mixer.trainPass(-1,1,22,0);
+      check(mixer.voices.size === 1,'train restarted at tunnel entrance');
+    },{unlocked:true});
+    check(muffled(.05,.075) > .01 && muffled(.28,.5) < .001,'train did not fade behind tunnel walls');
     const chime = await render(pickup);
     check(chime(0,.035) > .01 && chime(.15,.3) > .01,'missing pickup');
     const impact = await render(()=>{startRound(); crash();});

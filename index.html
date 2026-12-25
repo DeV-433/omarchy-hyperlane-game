@@ -549,7 +549,7 @@ class SoundEngine {
 
   // One continuous recording per train. Its loudest carriage crosses at
   // 2.5 s. Seek to the current position on resume or late audio unlock.
-  trainPass(side,travel,velocity) {
+  trainPass(side,travel,velocity,openness = 1) {
     const clip = this.buffers.get('train');
     if (!clip || _muted || !prefs.effects || this.ctx.state !== 'running') return;
     const rate = Math.sqrt(velocity/33);
@@ -563,9 +563,17 @@ class SoundEngine {
     }
     // Keep the entry until the train clears, even if the audio clock
     // finishes slightly ahead of the next rendered frame.
-    if (active) return;
+    const volume = .44*openness;
+    if (active) {
+      if (active.volume !== volume) {
+        active.volume = volume;
+        active.gain.setTargetAtTime(volume,this.ctx.currentTime,.025);
+      }
+      return;
+    }
     const pan = side*(.22 + .65*(1-Math.abs(offset-centre)/centre));
-    const pass = this.play('train',.44,rate,pan,false,offset);
+    const pass = this.play('train',volume,rate,pan,false,offset);
+    pass.volume = volume;
     this.passes.set(side,pass);
     pass.pan.setValueAtTime(pan,pass.start);
     if (offset < centre)
@@ -1295,10 +1303,10 @@ function buildWind() {
   strip.instanceCount = paths.length/4;
   const material = new THREE.ShaderMaterial({
     transparent:true, depthTest:false, depthWrite:false,
-    uniforms:{travel:{value:0}, force:{value:0}, origin:{value:new THREE.Vector2()},
+    uniforms:{travel:{value:0}, force:{value:0}, visibility:{value:1}, origin:{value:new THREE.Vector2()},
       aspect:{value:1}, tint:{value:tierCol}, ink:{value:col(DARK ? '#edfbff' : '#181739')}},
     vertexShader:`
-      uniform float travel, force, aspect;
+      uniform float travel, force, aspect, visibility;
       uniform vec2 origin;
       attribute vec4 path, seed;
       varying vec3 stroke;
@@ -1318,7 +1326,7 @@ function buildWind() {
         vec2 pos = origin+ray*r + normal*(drift+position.y*width*(.22+uv.x));
         gl_Position = vec4(pos,0.,1.);
         float fade = smoothstep(0.,.35,t)*(1.-smoothstep(.78,1.,t));
-        stroke = vec3(uv,weight*fade*smoothstep(.48,.74,r)*(1.-.28*path.w));
+        stroke = vec3(uv,visibility*weight*fade*smoothstep(.48,.74,r)*(1.-.28*path.w));
       }`,
     fragmentShader:`
       uniform vec3 tint, ink;
@@ -1336,6 +1344,9 @@ function buildWind() {
   scene.add(wind);
 }
 
+// The raised portrait camera sees well behind the cube. Carry all deck
+// layers past the bottom of that view, including the moving portal shadow.
+const DECK_BACK = 26, DECK_LENGTH = 210 + DECK_BACK;
 const laneFade = z => THREE.MathUtils.smoothstep(z,-36,16);
 
 // Illuminate the shoulders first. Banks of swept lamps feed into the
@@ -1397,7 +1408,7 @@ function buildRunway() {
   const shape = new THREE.BufferGeometry();
   const points = [], uvs = [], shades = [], indices = [];
   function band(x1,x2,height,u1,u2) {
-    for (let i=0;i<=20;i++) {
+    for (let i=0;4*i-72<=DECK_BACK;i++) {
       const fade = laneFade(4*i-40);
       const k = points.length/3;
       points.push(x1,0,4*i-40,x2,height,4*i-40);
@@ -1427,6 +1438,7 @@ function buildRunway() {
     side:THREE.DoubleSide,forceSinglePass:true,
     blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending
   }));
+  runway.material.onBeforeCompile = shadeRunway;
   runway.position.set(0,.008,-32);
   runway.renderOrder = -3;
   scene.add(runway);
@@ -1591,7 +1603,11 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     if (clear) gate(z,i%2 ? tierCol : alternateGateColor);
   }
   gateLights.instanceColor.needsUpdate = true;
-  trains.visible = !still && !(tunnel && dist > tunnel.entry+9 && dist < tunnel.exit-14);
+  // Muffle a pass as the walls close in. On exit trainPass seeks into
+  // the same moving train while its sound rises through the opening.
+  const rise = THREE.MathUtils.smoothstep;
+  const openness = tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
+  trains.visible = !still && openness > 0;
   if (!trains.visible) {
     if (mixer?.passes.size) {
       mixer.cancel('train');
@@ -1603,8 +1619,8 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   const right = (vd+now*19+94)%344-198;
   const left = (now*22)%340-142;
   if (state === 'playing' && mixer) {
-    mixer.trainPass(1,right,speed+19);
-    mixer.trainPass(-1,left,22);
+    mixer.trainPass(1,right,speed+19,openness);
+    mixer.trainPass(-1,left,22,openness);
   }
   trains.count = 0;
   for (let i=0;i<4;i++) {
@@ -1719,8 +1735,35 @@ function tunnelBay() {
 
 let liningMesh, portal, haze, headlights, track, openRoad, nightRoad;
 const tunnelShell = new THREE.Group();
-// Lateral position, emitter height, lamp intensity and ambient darkness.
-const beam = new THREE.Vector4();
+// Lateral position, emitter height and lamp intensity.
+const beam = new THREE.Vector3();
+// Signed distances ahead of the cube. The same moving shadow crosses the
+// deck, rails and speed strips, even when both ends are visible at once.
+const portals = new THREE.Vector2(-300,-300);
+const tunnelShadow = `
+  uniform vec2 portals;
+  float cover(float ahead) {
+    return smoothstep(-1.5,4.5,ahead-portals.x)*(1.-smoothstep(-9.,2.,ahead-portals.y));
+  }
+`;
+
+// Runway vertices are spaced every four metres. Interpolate their alpha
+// across the threshold. The long continuous rails need per-pixel shading.
+function shadeRunway(shader) {
+  shader.uniforms.portals = {value:portals};
+  shader.vertexShader = tunnelShadow + shader.vertexShader.replace('#include <color_vertex>',`
+    #include <color_vertex>
+    vColor.a *= 1.-.975*cover(-modelMatrix[3].z-position.z);`);
+}
+function shadeMarkings(shader) {
+  shader.uniforms.portals = {value:portals};
+  shader.vertexShader = 'varying float ahead;\n' + shader.vertexShader.replace('#include <project_vertex>',`
+    #include <project_vertex>
+    ahead = -(modelMatrix*instanceMatrix*vec4(transformed,1.)).z;`);
+  shader.fragmentShader = tunnelShadow+'varying float ahead;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    diffuseColor.rgb *= 1.-.95*cover(ahead);`);
+}
 const lampPos = Array.from({length:8},()=>new THREE.Vector3());
 const lampColour = Array.from({length:8},()=>new THREE.Color());
 const tunnelFog = col('#050814');
@@ -1730,10 +1773,11 @@ function buildTunnel() {
   const material = new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
     uniforms:{panels:{value:panels},lamps:{value:lampPos},glow:{value:lampColour},
-      beam:{value:beam},haze:{value:tunnelFog}},
+      beam:{value:beam},haze:{value:tunnelFog},portals:{value:portals}},
     vertexShader:`
+      uniform vec2 portals;
       uniform vec3 lamps[8], glow[8];
-      uniform vec4 beam;
+      uniform vec3 beam;
       varying vec2 panel;
       varying vec3 light;
       varying float depth;
@@ -1751,6 +1795,12 @@ function buildTunnel() {
           float d = 1.+dot(delta,delta)*.105;
           light += glow[i]*(13./(d*d*d));
         }
+        // Cyan light from the collar, then sunset spilling back into
+        // the last two bays. The wall brightens before the camera does.
+        float inlet = 1.-smoothstep(0.,12.,depth-portals.x);
+        float sunset = 1.-smoothstep(0.,26.,portals.y-depth);
+        light += vec3(.09,.63,.82)*inlet*inlet;
+        light += vec3(2.4,.71,.31)*sunset*sunset*(1.+rib);
         vec3 q = (p-vec3(beam.x,beam.y,-9.))*vec3(.15,.23,.09);
         light += vec3(.15,.36,.52)*beam.z/pow(1.+dot(q,q),2.);
         gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
@@ -1803,7 +1853,7 @@ function buildTunnel() {
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     uniforms:{beam:{value:beam}},
     vertexShader:`
-      uniform vec4 beam;
+      uniform vec3 beam;
       varying vec2 v;
       void main() {
         v = uv;
@@ -1813,7 +1863,7 @@ function buildTunnel() {
         gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
-      uniform vec4 beam;
+      uniform vec3 beam;
       varying vec2 v;
       void main() {
         float d = abs(v.x-.5);
@@ -1836,9 +1886,10 @@ function buildTunnel() {
   nightRoad = openRoad.clone();
   nightRoad.onBeforeCompile = shader => {
     shader.uniforms.beam = {value:beam};
+    shader.uniforms.portals = {value:portals};
     shader.vertexShader = 'varying vec2 deck;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n deck = vec2(position.x,position.y+100.);');
-    shader.fragmentShader = 'uniform vec4 beam; varying vec2 deck;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      '#include <begin_vertex>\n deck = vec2(position.x,position.y-modelMatrix[3].z);');
+    shader.fragmentShader = tunnelShadow+'uniform vec3 beam; varying vec2 deck;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       float z = max(0.,deck.y);
       float dx = abs(deck.x-beam.x);
@@ -1849,7 +1900,11 @@ function buildTunnel() {
       vec3 road = diffuseColor.rgb;
       vec3 lit = road*${DARK ? '.16' : '.008'} + vec3(.0009,.0016,.003);
       lit += vec3(.53,.84,1.)*(.22+road*${DARK ? '6.' : '.22'})*(cone+.23*edge)*throwLight*beam.z;
-      diffuseColor.rgb = mix(road,lit,beam.w);`);
+      // Soft reflections stay anchored to each opening as it passes.
+      float inlet = 1.-smoothstep(0.,5.,abs(deck.y-portals.x));
+      float sunset = 1.-smoothstep(0.,19.,abs(deck.y-portals.y));
+      vec3 reflection = vec3(.008,.11,.15)*inlet*inlet + vec3(.30,.085,.032)*sunset*sunset;
+      diffuseColor.rgb = mix(road,lit,cover(deck.y)) + reflection*(.42+.58*abs(deck.x)/3.9);`);
   };
 }
 
@@ -1864,10 +1919,15 @@ function prepareTunnel() {
   renderer.setRenderTarget(null);
 }
 
-function drawTunnel(shade,cy,wipedOut,eyeHeight) {
+function drawTunnel(cy,wipedOut,eyeHeight) {
   const near = tunnel ? dist-tunnel.entry : -Infinity;
   const far = tunnel ? dist-tunnel.exit : -Infinity;
   const visible = near > -125 && far < camera.position.z+2;
+  // Keep the last 19 m of reflected sunset on the road after the tunnel
+  // mesh leaves the camera.
+  const shadedRoad = near > -175 && far < DECK_BACK+19;
+  if (shadedRoad) portals.set(-near,-far);
+  else portals.set(-300,-300);
   // On portrait screens the camera retreats and rises. Keep the roof
   // above its highest point without stretching the walls during jumps.
   const height = Math.max(1,(eyeHeight+2.2)/8);
@@ -1879,15 +1939,19 @@ function drawTunnel(shade,cy,wipedOut,eyeHeight) {
     for (const {mesh} of towers) mesh.visible = false;
   } else drawCity(dist+idle);
   skyline.visible = !inside;
-  track.material = visible && shade ? nightRoad : openRoad;
-  headlights.visible = visible && shade>0 && !wipedOut;
+  track.material = shadedRoad ? nightRoad : openRoad;
+  // Give the headlights time to pick up the first obstacle before entry.
+  const lamp = !visible || wipedOut ? 0 : THREE.MathUtils.smoothstep(near,-.48*speed,0)*
+    (1-THREE.MathUtils.smoothstep(far,-.22*speed,.06*speed));
+  headlights.visible = lamp > 0;
+  beam.set(px,cy,lamp);
   if (!visible) return;
 
-  beam.set(px,cy,wipedOut ? 0 : shade,shade);
   portal.position.z = near;
   portal.scale.y = liningMesh.scale.y = haze.scale.y = height;
   haze.position.set(0,4.5*height,Math.max(-125,far));
-  haze.material.opacity = THREE.MathUtils.smoothstep(-far,35,108)*THREE.MathUtils.smoothstep(near,-125,-90);
+  const rise = THREE.MathUtils.smoothstep;
+  haze.material.opacity = rise(-far,35,108)*rise(near,-125,-90);
   liningMesh.count = 0;
   for (let z=near;z>far+.01;z-=BAY) {
     if (z < -135) break;
@@ -1928,10 +1992,10 @@ function build() {
   roadway = texture(512,256,asphalt);
   roadway.anisotropy = grid.anisotropy;
   roadway.wrapT = THREE.RepeatWrapping;
-  roadway.repeat.y = 55;
-  track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, 220), new THREE.MeshBasicMaterial({ map:roadway }));
+  roadway.repeat.y = DECK_LENGTH/4;
+  track = new THREE.Mesh(new THREE.PlaneGeometry(LANE * 3 + 0.6, DECK_LENGTH), new THREE.MeshBasicMaterial({ map:roadway }));
   track.rotation.x = -Math.PI / 2;
-  track.position.z = -100;
+  track.position.z = DECK_BACK-DECK_LENGTH/2;
   scene.add(track);
   // Opaque foreground depth rejects covered road, grid and sky fragments.
   track.renderOrder = 1;
@@ -1974,14 +2038,17 @@ function build() {
   shadows.renderOrder = -2;
 
   railMat = new THREE.MeshBasicMaterial({ color: col('accent').multiplyScalar(DARK ? 1.15 : 1) });
-  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.16,220),railMat,2);
-  for (let i=0;i<2;i++) rails.setMatrixAt(i,_m.makeTranslation((2*i-1)*(LANE*1.5+.3),.08,-100));
+  railMat.onBeforeCompile = shadeMarkings;
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.16,DECK_LENGTH),railMat,2);
+  for (let i=0;i<2;i++) rails.setMatrixAt(i,_m.makeTranslation((2*i-1)*(LANE*1.5+.3),.08,track.position.z));
   scene.add(rails);
 
   // Lane dashes that stream past to show speed.
   dashMat = new THREE.MeshBasicMaterial({ color: mix('foreground', 'background', DARK ? 0.35 : 0.2) });
-  dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.02, 1.8), dashMat, 100);
-  for (let i = 0; i < 100; i++) {
+  dashMat.onBeforeCompile = shadeMarkings;
+  const dashCount = 2*(1+Math.floor((190+DECK_BACK)/4));
+  dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.02, 1.8), dashMat, dashCount);
+  for (let i = 0; i < dashCount; i++) {
     _m.makeTranslation((i%2-.5)*LANE,.01,Math.floor(i/2)*4-190);
     dashes.setMatrixAt(i,_m);
   }
@@ -2619,7 +2686,10 @@ function draw(dt) {
   }
 
   const rise = THREE.MathUtils.smoothstep;
-  const shade = tunnel ? rise(dist-tunnel.entry,-18,11)*(1-rise(dist-tunnel.exit,-31,9)) : 0;
+  // Exposure follows the runner, independently of the moving road shadow.
+  // Time the change in seconds so it stays crisp even at maximum speed.
+  const shade = tunnel ? rise((dist-tunnel.entry)/speed,-.12,.22)*
+    (1-rise((dist-tunnel.exit)/speed,-.09,.24)) : 0;
   // The world warms to the level's colour.
   const tint = heat * (DARK ? 0.006 : 0.008);
   scene.background.copy(backgroundColor).lerp(tierCol, tint);
@@ -2634,8 +2704,6 @@ function draw(dt) {
     $('hud').classList.toggle('underground',shade>.5);
   scene.fog.far = 176 - 68*shade;
   scene.fog.color.lerp(tunnelFog,shade);
-  railMat.color.multiplyScalar(1-.965*shade);
-  dashMat.color.multiplyScalar(1-.91*shade);
   groundMat.color.multiplyScalar(1-.99*shade);
   mat.gantry.color.setScalar(1-.89*shade);
   mat.spill.opacity = (DARK ? .77 : .45)+.38*shade;
@@ -2740,10 +2808,7 @@ function draw(dt) {
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
   const effects = playing && !still;
   drawSpeed(effects,surge);
-  if (shade && wind.visible) {
-    runway.material.opacity *= 1-.975*shade;
-    wind.material.uniforms.force.value *= 1-.94*shade;
-  }
+  wind.material.uniforms.visibility.value = 1-.96*shade;
   if (effects) {
     // Limit zoom-out when the narrow viewport already requires a long camera distance.
     const widen = THREE.MathUtils.clamp(camera.aspect / 1.25, .25, 1);
@@ -2765,7 +2830,7 @@ function draw(dt) {
     camera.position.y += kick*.56*Math.sin(elapsed*84);
     camera.rotateZ(kick*.065*Math.sin(elapsed*62));
   }
-  drawTunnel(shade,cy,wipedOut,eyeHeight);
+  drawTunnel(cy,wipedOut,eyeHeight);
 }
 
 // =============================================================================
