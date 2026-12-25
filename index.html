@@ -2251,7 +2251,7 @@ function build() {
     g.textAlign = 'center';
     g.fillText('FINISH',256,44);
   });
-  finishLine = new THREE.Mesh(new THREE.PlaneGeometry(7.5,.95),
+  finishLine = new THREE.Mesh(new THREE.PlaneGeometry(7.5,1.5),
     new THREE.MeshBasicMaterial({map:finishChecks,transparent:true,opacity:.95,depthWrite:false}));
   finishLine.rotation.x = -Math.PI/2;
   finishLine.visible = false;
