@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.5.4
+# Hyperlane v1.5.5
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -126,7 +126,8 @@ Watch for pairs of sentinels with one open lane, zig-zags, and rows with all thr
 - A chime plays and a banner shows every 1,000 points.
 - Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
 - Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
-- After a crash, the obstacle is briefly outlined and the results show which move would have cleared it.
+- A fatal hit freezes the course. The camera follows the cube’s armour and visor as they break away in slow motion. **WIPEOUT** shows the obstacle, the move that would have cleared it and your final stats.
+- Press <kbd>Space</kbd> or tap to retry immediately, even during the crash. Turn off **Camera motion** or use your system’s reduced-motion setting to skip straight to the still frame.
 
 ### Power-ups
 
