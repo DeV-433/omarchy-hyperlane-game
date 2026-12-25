@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.5.5
+# Hyperlane v1.5.6
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -88,7 +88,9 @@ Run as far as you can. You lose the moment you hit anything, unless you have a s
 | <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> | Switch lane |
 | <kbd>↑</kbd>, <kbd>W</kbd> or <kbd>Space</kbd> | Jump |
 | <kbd>↓</kbd> or <kbd>S</kbd> | Slide (or drop quickly while in the air) |
-| <kbd>Space</kbd> or click | Start, or play again |
+| <kbd>Space</kbd> or click | Start endless, or play again in the same mode |
+| <kbd>1</kbd> | Daily Sprint — the same seeded 2,500 m course for everyone today |
+| <kbd>2</kbd> | Endless run (from the end screen) |
 | <kbd>Esc</kbd> or <kbd>P</kbd> | Pause and resume. On the title or end screen, go back to Game Vibes |
 | <kbd>Q</kbd> (while paused) | Go back to Game Vibes |
 | <kbd>R</kbd> twice | Restart during play, pause, countdown or game over. Confirm within two seconds |
@@ -106,6 +108,12 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
 For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched.
+
+### Daily Sprint
+
+Press <kbd>1</kbd> on the title screen (or tap **Daily Sprint**) to race a fixed 2,500-metre course. Everyone gets the same obstacles, power-ups and tunnels each day — the course is seeded from the local date and resets at midnight. Cross the FINISH line to set a best time, saved separately from your endless score. The end screen shows FINISH instead of WIPEOUT when you make it. <kbd>Space</kbd> retries the sprint; <kbd>2</kbd> returns to endless.
+
+Your best daily time is shown next to the Daily Sprint button on the title screen and in the HUD while you run.
 
 ### Obstacles
 
