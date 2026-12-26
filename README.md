@@ -142,7 +142,7 @@ Timed power-ups show the remaining seconds and sound warning tones during the fi
 | **Magnet** | Green ring | For 9 seconds, pulls in shards from every lane ahead of you. |
 | **x2 Score** | Gold gem | For 10 seconds, distance and shards count double. |
 
-Active power-ups appear at the bottom of the screen, with a bar that shows how long each one has left.
+The bottom of the screen shows each active power-up. Magnet and ×2 Score have a countdown and a shrinking bar. The bar turns red for the last two seconds.
 
 ### Levels
 
@@ -160,7 +160,9 @@ Both outer lanes start glowing at level 4 and reach full brightness at level 5. 
 
 The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
-The title rolls straight into the run. The camera widens as you accelerate. The visor’s light band shifts as you steer, flashes amber when you collect shards and narrows as you slide. Reduced motion turns off the wind streaks, light ribbons, dynamic field of view and camera shake.
+The title rolls straight into the run. The camera widens as you accelerate. The runner looks into turns, squints as it slides and opens its eyes wide after a close call. Shards light up the visor in amber. Collect three in a row to see the runner smile.
+
+Reduced motion keeps the visor reactions instant and skips idle glances and blinks. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
 
 The track speeds up quickly for the first minute, then more slowly. From level 7 to level 10, each 20-second stretch adds 1.2 m/s. You reach level 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
 

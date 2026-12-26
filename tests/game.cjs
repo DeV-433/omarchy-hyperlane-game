@@ -220,6 +220,45 @@ function harness() {
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
   }
+  function checkVisor() {
+    reset();
+    nextRow = Infinity;
+    const u = visor.material.uniforms;
+    const start = random.snapshot(), armour = u.armour.value;
+    const still = reducedMotion.matches;
+    animateVisor(.1,4.1,!still,still,false);
+    check(still ? lens.z === 12 : lens.z < 3,'blink respects reduced motion');
+    animateVisor(.1,5.4,!still,still,false);
+    check(still ? !u.smile.value : u.smile.value > .8,'idle smile');
+    check(random.snapshot() === start,'idle expression changed the course');
+    for (const hz of [30,60,144]) {
+      reset();
+      lane = -1;
+      for (let i=0;i<hz/6;i++) animateVisor(1/hz,0,false,still,false);
+      check(Math.abs(lens.x + 24*(still ? 1 : 1-Math.exp(-19/6))) < .001,'gaze timing at '+hz);
+    }
+    reset();
+    place('block',0,.06).x = 1.6;
+    steps(1);
+    draw(.1);
+    check(state === 'playing' && lens.z > 17,'close call reaction');
+    invuln = 1;
+    draw(.1);
+    check(lens.z < 5 && u.glow.value.r > .9,'shield impact reaction');
+    reset();
+    for (let i=0;i<3;i++) place('shard',0,.1,.7);
+    steps(1);
+    draw(.1);
+    check(u.smile.value > .8 && u.glow.value.r > .8,'shard streak reaction');
+    const expression = lens.clone();
+    show('paused');
+    draw(.1);
+    check(lens.equals(expression),'pause moved the visor');
+    show('playing');
+    reset();
+    check(!u.smile.value && lens.z === 12 && !closeCall && u.armour.value === armour,'visor reset');
+  }
+
   function checkScenery() {
     for (const map of [mat.spill.map,jets.children[0].material.map]) {
       const {width:w,height:h} = map.image;
@@ -249,7 +288,7 @@ function harness() {
     check(live.some(o => o.d > 140) && nextRow-dist >= 170,'short course view');
     lane = 1;
     draw(STEP);
-    check(visor.material.map === faces.right,'visor follows lane change');
+    check(lens.x > 0 && (reducedMotion.matches || lens.x < 24),'visor eases into lane change');
     check(Object.values(distant).some(mesh => mesh.count > 0),'missing distant machines');
     for (const type of ['block','low','high']) {
       const visible = live.filter(o => o.type === type);
@@ -704,7 +743,7 @@ function harness() {
     dist = 1234567;
     $('best').textContent = formatScore(score);
     $('shards').textContent = '12345 shards';
-    power = { shield:true, magnet:5, double:5 };
+    power = { shield:true, magnet:1.8, double:10 };
     tick();
     const canvas = renderer.domElement;
     check(canvas.width * canvas.height <= 3686400, 'GPU pixel budget');
@@ -727,6 +766,8 @@ function harness() {
     for (let i = 1; i < fields.length; i++)
       check(fields[i-1].right <= fields[i].left, 'HUD overlap at ' + innerWidth);
     for (const el of [...$('readouts').children,...$('powers').children]) inside(el);
+    check($('p-double').querySelector('small').textContent === '10s' &&
+      $('p-magnet').querySelector('small').textContent === '2s','power countdowns');
     const chips = [...$('powers').children].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
     for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch,satellites])
@@ -747,11 +788,15 @@ function harness() {
     for (const animation of $('title').getAnimations({subtree:true})) {
       if (animation instanceof CSSTransition) animation.finish();
     }
-    const titleText = document.createRange();
-    titleText.selectNodeContents($('title').querySelector('h1'));
-    const heading = rect(titleText), footer = rect($('title').querySelector('footer'));
-    check(heading.left >= 0 && heading.right <= innerWidth && heading.bottom < footer.top &&
+    const heading = rect($('title').querySelector('h1 svg')), footer = rect($('title').querySelector('footer'));
+    check(heading.width > 0 && heading.left >= 0 && heading.right <= innerWidth && heading.bottom < footer.top &&
       footer.bottom <= innerHeight, 'title overlap at ' + innerWidth);
+    openSettings();
+    inside($('settings').firstElementChild);
+    if (innerHeight >= 280 && innerWidth >= 540) {
+      inside($('stats'));
+      inside($('settings').querySelector('.actions'));
+    }
     show('paused');
     key('Slash','?');
     inside($('help').firstElementChild);
@@ -807,6 +852,7 @@ function harness() {
     startRound();
     check(!camX && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
+    checkVisor();
     checkScenery();
     checkTunnels();
     checkClearance();

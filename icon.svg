@@ -21,8 +21,7 @@
   <rect x="45" y="107" width="166" height="101" rx="28" fill="#effaff" stroke="#15122d" stroke-width="9"/>
   <rect x="62" y="123" width="132" height="68" rx="14" fill="#101831"/>
   <path fill="#384468" d="M90 123h76l-12 10h-52Zm-27 44 28 9 13 15H76q-13 0-13-13Zm130 0-28 9-13 15h28q13 0 13-13Z"/>
-  <path fill="#00dfff" d="m67 140 42 10h38l42-10-8 14-36 12h-34l-36-12Z"/>
-  <path fill="#efffff" d="m70 141 39 11h38l39-11-7 7-36 11h-30l-36-11Z"/>
-  <path fill="#fff" d="M116 152h24l-4 14h-16Z"/>
+  <path fill="#00dfff" d="M67 140 103 150H123V168L76 154ZM189 140 153 150H133V168L180 154Z"/>
+  <path fill="#efffff" d="M74 143 104 151H119V162L82 152ZM182 143 152 151H137V162L174 152Z"/>
   <path stroke="#7588a7" stroke-width="3" d="m69 174 8 11m0-11 8 11m0-11 8 11m94-11-8 11m0-11-8 11m0-11-8 11"/>
 </svg>
