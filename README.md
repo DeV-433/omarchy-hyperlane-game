@@ -55,15 +55,17 @@ Everything runs offline; nothing is fetched from the internet. Outside Omarchy t
 
 The camera keeps all three lanes in view and rises on narrow portrait screens. On ultrawides, the score and best stay near the track. The 3D scene uses up to 3.69 million pixels (2560 × 1440 at 16:9), so very large displays may look softer. Text stays at the display’s native resolution.
 
-The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game draws the skyline in four batches and skips buildings outside the camera view.
+The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
 From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 10.
 
-Hyperlane batches obstacles, cables, shards and orbiting cubes by type and draws only live particles. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
+Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
+
+The game prepares shaders and textures on the title screen to reduce stutters when you start a run or crash for the first time.
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
-Press <kbd>C</kbd> or choose **Settings + Stats** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+Press <kbd>C</kbd> or choose **Settings** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
 
 ## Sound
 
@@ -126,7 +128,8 @@ Watch for pairs of sentinels with one open lane, zig-zags, and rows with all thr
 - A chime plays and a banner shows every 1,000 points.
 - Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
 - Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
-- A fatal hit freezes the course. The camera follows the cube’s armour and visor as they break away in slow motion. **WIPEOUT** shows the obstacle, the move that would have cleared it and your final stats.
+- A fatal hit freezes the course. The cube’s armour breaks away in slow motion as sparks bounce across the road. Each crash randomly picks a three-quarter view, a low trackside shot, a high angle or a visor close-up. You never get the same angle twice in a row.
+- **WIPEOUT** shows your score, best, distance, shards and level along the bottom.
 - Press <kbd>Space</kbd> or tap to retry immediately, even during the crash. Turn off **Camera motion** or use your system’s reduced-motion setting to skip straight to the still frame.
 
 ### Power-ups

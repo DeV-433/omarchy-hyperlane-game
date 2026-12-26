@@ -117,6 +117,8 @@ function harness() {
     tick();
     tick();
     check(lane === -1,'controller edge');
+    check($('retry-key').textContent === 'A' && $('stats-key').textContent === 'Y','controller retry hints');
+    check($('help').textContent.includes('D-pad') && !$('help').textContent.includes('A D'),'controller controls');
     pad.buttons[9].pressed = true;
     tick();
     check(state === 'paused','controller pause');
@@ -133,6 +135,8 @@ function harness() {
     const touchEvent = (type,x) => renderer.domElement.dispatchEvent(new PointerEvent(type,
       {isPrimary:true,pointerId:3,pointerType:'touch',clientX:x,clientY:80,bubbles:true}));
     touchEvent('pointerdown',100);
+    check(!$('retry-key').textContent && !$('stats-key').textContent,'keyboard hints on touch');
+    check($('help').textContent.includes('Swipe ↑') && !$('help').textContent.includes('D-pad'),'touch controls');
     touchEvent('pointermove',155);
     tick();
     check(lane === 0,'swipe before release');
@@ -147,17 +151,20 @@ function harness() {
     check(recordLine.visible && recordLine.position.z < 0,'record marker');
     crash(place('low',0,dist));
     tick();
-    check(hitOutline.visible && $('impact').textContent.includes('jump'),'collision tip');
+    check(wreck.group.visible && !$('over').querySelector('header').textContent.includes('Roller'),
+      'unexpected collision tip or missing wreck');
     check(player.visible === !reducedMotion.matches && wreck.face.visible === reducedMotion.matches,
       'impact hold or reduced-motion still');
     key('KeyR','r');
     key('KeyR','r');
-    check(state === 'playing' && !hitOutline.visible && !wreck.group.visible,'game over restart');
+    check(state === 'playing' && !wreck.group.visible,'game over restart');
   }
 
   function checkWipeout() {
     const frozen = [score,dist,elapsed,visualTime,random.snapshot(),stats.runs];
     const still = reducedMotion.matches;
+    const shot = wreck.shot;
+    check(crashShots.includes(shot),'missing crash camera');
     tick(.02);
     check($('over').classList.contains('reveal') === !still,'wipeout motion preference');
     check($('over-score').textContent === formatScore(score) && $('over-record').textContent === formatScore(best) &&
@@ -166,6 +173,7 @@ function harness() {
     check(wreck.time === (still ? FREEZE : .02),'impact timing');
     tick(.1);
     check(!player.visible && wreck.face.visible && !jets.visible && !particles.visible,'cube breakup');
+    check(wreck.ring.visible === !still && !wave.visible,'impact shockwave');
     check(wreck.parts.every(({mesh}) => mesh.visible && mesh.instanceMatrix.array.every(Number.isFinite)),
       'invalid debris transform');
     const t = wreck.time;
@@ -175,12 +183,42 @@ function harness() {
     key('Escape');
     check(state === 'over' && !$('over').classList.contains('reveal'),'replayed wipeout from settings');
     for (let i=0;i<16;i++) draw(.1);
-    check(wreck.time === FREEZE && !wave.visible && camera.fov === (still ? 58 : 48),'final camera');
+    check(wreck.shot === shot && wreck.time === FREEZE && !wreck.ring.visible &&
+      camera.fov === (still ? 58 : shot.fov),'final camera');
     const frame = renderer.info.render.frame;
     tick(.1);
     check(renderer.info.render.frame === frame,'still scene rendered again');
     check([score,dist,elapsed,visualTime,random.snapshot(),stats.runs].every((v,i) => v === frozen[i]),
       'wipeout changed the course or recorded a second run');
+  }
+  function checkCrashShots() {
+    const course = random.snapshot(), effects = effectRandom.snapshot();
+    let previous = wreck.shot;
+    for (let i=0;i<32;i++) {
+      const next = chooseCrashShot(previous);
+      check(next !== previous && crashShots.includes(next),'invalid or repeated crash shot');
+      previous = next;
+    }
+    check(random.snapshot() === course && effectRandom.snapshot() === effects,'shot changed another RNG');
+    const aspect = camera.aspect;
+    const centre = new THREE.Vector3();
+    for (const shot of crashShots) for (const side of [-1,1]) for (const ratio of [.4,1,16/9,32/9]) {
+      camera.aspect = ratio;
+      px = side*LANE;
+      camX = px*.55;
+      wreck.shot = shot;
+      wreck.side = side;
+      for (const time of [.16,.6,FREEZE]) {
+        wreck.time = time;
+        draw(0);
+        camera.updateMatrixWorld();
+        centre.copy(wreck.face.position).project(camera);
+        check(Math.abs(centre.x)<.9 && Math.abs(centre.y)<(time===FREEZE ? .35 : .95) &&
+          Math.abs(centre.z)<1,'visor out of shot');
+      }
+    }
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
   }
   function checkScenery() {
     for (const map of [mat.spill.map,jets.children[0].material.map]) {
@@ -199,6 +237,14 @@ function harness() {
       check(mesh.instanceMatrix.array.every((v,j) => Math.abs(start[i][j]-v)<.0001),'skyline loop');
     });
     check(towers.some(({mesh,blocks}) => mesh.count > 0 && mesh.count < blocks.length),'tower culling');
+    for (const scroll of [0,.25,.62,.99]) {
+      drawCity(scroll*CITY_LOOP);
+      for (const {mesh} of towers) {
+        const matrices = mesh.instanceMatrix.array;
+        for (let i=1;i<mesh.count;i++)
+          check(matrices[16*i+14] <= matrices[16*(i-1)+14],'tower order across skyline wrap');
+      }
+    }
     steps(1);
     check(live.some(o => o.d > 140) && nextRow-dist >= 170,'short course view');
     lane = 1;
@@ -674,10 +720,13 @@ function harness() {
       check(r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
         el.id + ' clipped at ' + innerWidth);
     };
-    const fields = [...$('hud').children].filter(el => el.offsetWidth).map(rect).sort((a,b) => a.left-b.left);
+    const shade = rect($('hud'));
+    check(shade.left === 0 && shade.right === innerWidth, 'HUD shade cut off at '+innerWidth);
+    check(rect($('readouts')).width <= 1500,'uncapped HUD text');
+    const fields = [...$('readouts').children].filter(el => el.offsetWidth).map(rect).sort((a,b) => a.left-b.left);
     for (let i = 1; i < fields.length; i++)
       check(fields[i-1].right <= fields[i].left, 'HUD overlap at ' + innerWidth);
-    for (const el of [...$('hud').children,...$('powers').children]) inside(el);
+    for (const el of [...$('readouts').children,...$('powers').children]) inside(el);
     const chips = [...$('powers').children].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
     for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch,satellites])
@@ -821,9 +870,12 @@ function harness() {
     steps(15);
     check(state === 'over', 'max-speed collision');
     checkWipeout();
+    checkCrashShots();
+    const previousShot = wreck.shot;
     startRound();
     score = 1234;
     crash();
+    check(wreck.shot !== previousShot,'restart repeated camera');
     check(state === 'over' && document.querySelector('#over.show'), 'game over');
     key('Space', ' ');
     check(state === 'playing' && score === 0, 'restart');
@@ -840,7 +892,7 @@ function harness() {
     power.shield = true;
     place('high',0,.1);
     tick();
-    check(invuln > 0 && !obstacles.high.count && !obstacles.cable.count && !pistons.count &&
+    check(invuln > 0 && !obstacles.high.count && !pistons.count &&
       pools.count === 1 && shadows.count === 1,'stale press after shield');
     reset();
     emit(0,1,0,'red',4,0,0,.01);
@@ -864,17 +916,32 @@ function harness() {
     check(!renderer.getContext().isContextLost(), 'WebGL context');
     check(shardBatch.count === 24, 'shards batched');
     check(shadows.count === 1+live.filter(o=>o.d-dist < 48).length,'nearby shadow batching');
-    check(obstacles.high.count === 6 && obstacles.cable.count === 12 &&
+    check(obstacles.high.count === 6 &&
       obstacles.low.count === 6 && obstacles.block.count === 4,'obstacle batch sizes');
     check(scanner.count === 4 && rollers.count === 6 && pistons.count === 42 &&
       pools.count === 17,'moving parts and road lighting');
     check(gantries.count === gateLights.count && gantries.count >= 2,'press supports');
+    check(gantries.instanceMatrix === gateLights.instanceMatrix,'duplicate gantry transforms');
     const bar = new THREE.Matrix4();
     obstacles.high.getMatrixAt(0,bar);
     check(Math.abs(bar.elements[12]+LANE) < .00001,'bar lane');
     check(bar.elements[13] === 1.25 && Math.abs(bar.elements[14]-(dist-11)) < .00001,'bar height and depth');
+    const press = obstacles.high.geometry;
+    const tips = new Set(), vertex = new THREE.Vector3();
+    for (let i=0;i<press.attributes.position.count;i++) {
+      vertex.fromBufferAttribute(press.attributes.position,i).applyMatrix4(bar);
+      if (Math.abs(vertex.y-5.125)<.00001) tips.add(Math.sign(vertex.x+LANE));
+    }
+    check(tips.has(-1) && tips.has(1),'both cables reach the gantry');
+    check(press.attributes.position.count < press.index.count*.65,'unshared press vertices');
     check(renderer.info.render.points === 500 + pCount && pCount < 10,'unused trail slots drawn');
-    check(renderer.info.render.calls < 50, 'dense track draw call budget');
+    check(renderer.info.render.calls <= (DARK ? 43 : 27), 'dense track draw call budget');
+    const colours = pools.instanceColor.version;
+    draw(0);
+    check(pools.instanceColor.version === colours, 'unchanged road lighting reuploaded');
+    const signal = new THREE.Color();
+    pools.getColorAt(1,signal);
+    check(signal.getHex() === signals.high.getHex(),'press light colour');
     const positions = () => [scanner.instanceMatrix.array[12], rollers.instanceMatrix.array[5],
       pistons.instanceMatrix.array[13]];
     const initial = positions();
