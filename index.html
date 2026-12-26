@@ -1474,17 +1474,17 @@ function visorMap() {
   });
 }
 
-// One pair of shutters inside the existing visor mesh. Sample the armour
-// once and shape the lights in visor pixels, including at small screen sizes.
-const lens = new THREE.Vector4(0,0,12,.33), targetLens = new THREE.Vector4();
+// Offset, height, half thickness and slope in the visor's 192 x 128 space.
+const restLens = new THREE.Vector4(0,3,11,.38);
+const lens = restLens.clone(), targetLens = new THREE.Vector4();
 const ice = col('#00dfff'), goldLight = col('#ffaf15'), alarm = col('#ff213e');
 const visorGlow = ice.clone();
-let closeCall = 0;
+let glareTime = 0;
 
 function visorMaterial() {
   return new THREE.ShaderMaterial({
     uniforms:{armour:{value:visorMap()}, pose:{value:lens}, glow:{value:visorGlow},
-      smile:{value:0}, brightness:{value:1}},
+      split:{value:0}, brightness:{value:1}},
     vertexShader:`
       varying vec2 vUv;
       void main(){
@@ -1496,21 +1496,22 @@ function visorMaterial() {
       uniform sampler2D armour;
       uniform vec4 pose;
       uniform vec3 glow;
-      uniform float smile, brightness;
+      uniform float split, brightness;
       void main(){
         vec4 base = texture2D(armour,vUv);
         if (base.a < .5) discard;
         vec2 p = (vUv-.5)*vec2(192.,-128.);
-        // Anchor the tips to the helmet while the two hot spots track a turn.
+        // The outer tips stay anchored. A bevel cuts through both the
+        // white core and its surround as the visor pulls apart.
         float x = abs(p.x - pose.x*(1.-abs(p.x)/96.));
-        float wing = max(0.,x-30.);
+        float wing = max(0.,x-26.+10.*split);
         float y = p.y - pose.y + wing*pose.w;
-        y = mix(y,p.y - pose.y + 9. - abs(x-39.)*.64,smile);
-        float h = pose.z * (1.-.011*wing);
-        float d = max(abs(y)-h,max(8.-x,x-86.+.6*y));
+        float h = pose.z * (1.-.010*wing);
+        float seam = 24.*split - 10. - x - .38*y;
+        float d = max(abs(y)-h,max(seam,x-86.+.6*y));
         float aa = max(.8,.55*fwidth(d));
         float band = 1.-smoothstep(-aa,aa,d);
-        float core = 1.-smoothstep(-aa,aa,max(abs(y)-h*.57,abs(x-34.)-16.-wing*.42));
+        float core = 1.-smoothstep(-aa,aa,max(abs(y+1.)-h*.51,max(seam+4.,x-71.)));
         float spill = exp2(-.14*abs(d));
         vec3 led = glow*(band + .32*spill) + vec3(.95,1.,1.)*core;
         gl_FragColor = vec4(base.rgb + led*brightness,1.);
@@ -1523,37 +1524,35 @@ function animateVisor(dt,now,idleHover,still,wipedOut) {
   const u = visor.material.uniforms;
   const hit = wipedOut || invuln > .76;
   const charge = chargeFlash > 0;
-  const happy = chargeFlash > .28 || (charge && combo >= 3);
   let gaze = THREE.MathUtils.clamp((lane*LANE-px)*2,-1,1);
-  let y = 0, open = 12, slant = .33, smile = 0;
-  if (hit) {
-    open = 3; slant = .48; gaze = 0;
+  let {y,z:open,w:slant} = restLens;
+  let split = false;
+  if (wipedOut) {
+    open = 6; slant = .45; gaze = 0;
+  } else if (hit) {
+    open = 4; slant = .47; gaze = 0; split = true;
   } else if (slideTimer > 0 || slideQueued) {
-    y = 5; open = 7; slant = .52;
+    y = 6; open = 8; slant = .47; split = true;
   } else if (!grounded) {
-    y = -vy*.72; open = 18; slant = .13;
+    y -= vy*.32; open = 9; slant = .41;
   } else if (squash > .06) {
-    y = 6; open = 4;
-  } else if (closeCall > 0 || invuln > .42) {
-    open = 20; slant = .06;
-  } else if (happy) {
-    open = 8; smile = 1;
+    y = 6; open = 5; slant = .45;
+  } else if (glareTime > 0 || invuln > .42 || chargeFlash > .28) {
+    y = 5; open = 9; slant = .46; split = true;
   } else if (idleHover) {
-    const t = now%9;
-    gaze = t>1.2 && t<2.1 ? -1 : t>2.25 && t<3.4 ? 1 : 0;
-    y = 3*Math.sin(now*2.1);
-    smile = t>5 && t<6 ? 1 : 0;
-    slant = .18;
+    // Slow sweep, then a brief hard stare straight down the track.
+    const t = now%8;
+    gaze = .65*(rise(t,.8,2)-2*rise(t,2.5,4)+rise(t,4.4,5.1));
+    if (t>5.1 && t<5.8) {
+      open = 8; slant = .46; split = true;
+    }
   }
-  // Keep blinks out of action poses. The title has an occasional double blink.
-  const blink = idleHover ? now%9 : elapsed%5.7;
-  if (!still && !hit && !charge && open === 12 &&
-      (Math.abs(blink-4.1)<.055 || (idleHover && Math.abs(blink-4.32)<.05))) open = 1;
   targetLens.set(gaze*24,y,open,slant);
-  const ease = still || wipedOut ? 1 : 1-Math.exp(-dt*(open < 5 ? 36 : 19));
+  const ease = still || wipedOut ? 1 : 1-Math.exp(-dt*(open < 6 ? 36 : 19));
   lens.lerp(targetLens,ease);
   visorGlow.lerp(hit ? alarm : charge ? goldLight : ice,ease);
-  u.smile.value += (smile-u.smile.value)*ease;
+  const spread = still || wipedOut ? 1 : 1-Math.exp(-dt*(split ? 14 : 9));
+  u.split.value += (Number(split)-u.split.value)*spread;
 }
 
 // The wind moves outward in screen space. The centre stays clear for
@@ -2725,11 +2724,11 @@ function reset() {
   // Only the scenery has been moving in the title shot. Keep its offset.
   if (state !== 'title') idle = visualTime = 0;
   launch = state === 'title' ? 0 : 1;
-  kick = rush = chargeFlash = closeCall = 0;
+  kick = rush = chargeFlash = glareTime = 0;
   if (state !== 'title') {
-    lens.set(0,0,12,.33);
+    lens.copy(restLens);
     visorGlow.copy(ice);
-    visor.material.uniforms.smile.value = 0;
+    visor.material.uniforms.split.value = 0;
   }
   pCount = trailTimer = 0;
   particles.visible = false;
@@ -2794,13 +2793,13 @@ function crackedVisor() {
     g.drawImage(visor.material.uniforms.armour.value.image,0,0);
     g.shadowColor = '#ff1736';
     g.shadowBlur = 22;
+    // The impact knocks a section of the red strip out of alignment.
     g.beginPath();
-    for (const x of [110,274]) {
-      g.moveTo(x-35,86); g.lineTo(x+35,158);
-      g.moveTo(x-35,158); g.lineTo(x+35,86);
-    }
-    g.strokeStyle = '#ff1237'; g.lineWidth = 27; g.stroke();
-    g.strokeStyle = '#fff2ed'; g.lineWidth = 11; g.stroke();
+    g.moveTo(18,79); g.lineTo(142,136); g.lineTo(240,136); g.lineTo(267,124);
+    g.moveTo(278,133); g.lineTo(302,122);
+    g.moveTo(312,105); g.lineTo(366,80);
+    g.strokeStyle = '#ff1237'; g.lineWidth = 25; g.stroke();
+    g.strokeStyle = '#fff2ed'; g.lineWidth = 9; g.stroke();
     g.shadowBlur = 0;
     g.globalCompositeOperation = 'source-atop';
     g.translate(283,105);
@@ -3023,7 +3022,7 @@ function update(dt) {
   kick = Math.max(0,kick - dt);
   rush = Math.max(0,rush - dt*1.6);
   chargeFlash = Math.max(0,chargeFlash - dt);
-  closeCall = Math.max(0,closeCall - dt);
+  glareTime = Math.max(0,glareTime - dt);
   speed = speedAt(elapsed);
   dist += speed * dt;
   const mult = power.double > 0 ? 2 : 1;
@@ -3119,6 +3118,7 @@ function update(dt) {
         o.gone = dirty = true;
         chargeFlash = Math.max(chargeFlash,.28);
         shards++; combo++; comboTimer = 0.7;
+        if (combo === 3) glareTime = .32;
         score += 25 * mult;
         effect('shard',1 + .065*Math.min(combo-1,9),.22*o.x/LANE);
         emit(o.x, o.y, 0, 'yellow', 14, 4, 1, 0.45);
@@ -3141,7 +3141,7 @@ function update(dt) {
     const [hx, hz, bottom, top] = HIT[o.type];
     // React once as the runner slips just past the side of a machine.
     const dx = Math.abs(o.x - px);
-    if (z >= 0 && z < speed*dt && dx >= hx + .4 && dx < hx + .88) closeCall = .26;
+    if (z >= 0 && z < speed*dt && dx >= hx + .4 && dx < hx + .88) glareTime = .32;
     if (invuln === 0 && dx < hx + 0.4 && Math.abs(z) < hz + 0.4 && py < top - 0.05 && py + h > bottom + 0.05) {
       if (!power.shield) {
         crash(o);

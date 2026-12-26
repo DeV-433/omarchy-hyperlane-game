@@ -226,37 +226,54 @@ function harness() {
     const u = visor.material.uniforms;
     const start = random.snapshot(), armour = u.armour.value;
     const still = reducedMotion.matches;
-    animateVisor(.1,4.1,!still,still,false);
-    check(still ? lens.z === 12 : lens.z < 3,'blink respects reduced motion');
+    check(lens.equals(restLens) && !u.split.value,'single visor at rest');
+    animateVisor(.1,2,!still,still,false);
+    check(!u.split.value && (still ? !lens.x : lens.x > 0),'idle sweep respects reduced motion');
     animateVisor(.1,5.4,!still,still,false);
-    check(still ? !u.smile.value : u.smile.value > .8,'idle smile');
+    check(still ? !u.split.value : u.split.value > .5 && lens.w > restLens.w,'brief idle glare');
     check(random.snapshot() === start,'idle expression changed the course');
     for (const hz of [30,60,144]) {
       reset();
       lane = -1;
       for (let i=0;i<hz/6;i++) animateVisor(1/hz,0,false,still,false);
-      check(Math.abs(lens.x + 24*(still ? 1 : 1-Math.exp(-19/6))) < .001,'gaze timing at '+hz);
+      check(!u.split.value && Math.abs(lens.x + 24*(still ? 1 : 1-Math.exp(-19/6))) < .001,
+        'steering with a single visor at '+hz);
+      slideTimer = .5;
+      animateVisor(1/hz,0,false,still,false);
+      check(still ? u.split.value === 1 : u.split.value > 0 && u.split.value < .5,'smooth split at '+hz);
+      for (let i=1;i<hz/6;i++) animateVisor(1/hz,0,false,still,false);
+      const split = u.split.value;
+      check(split > .85 && lens.z < restLens.z && lens.w > restLens.w,'slide glare at '+hz);
+      slideTimer = 0;
+      animateVisor(1/hz,0,false,still,false);
+      check(still ? !u.split.value : u.split.value > 0 && u.split.value < split,'smooth rejoin at '+hz);
+      for (let i=1;i<hz/2;i++) animateVisor(1/hz,0,false,still,false);
+      check(u.split.value < .02,'visor stayed split at '+hz);
     }
     reset();
     place('block',0,.06).x = 1.6;
     steps(1);
     draw(.1);
-    check(state === 'playing' && lens.z > 17,'close call reaction');
+    check(state === 'playing' && u.split.value > .5 && lens.z < restLens.z,'close call reaction');
     invuln = 1;
     draw(.1);
     check(lens.z < 5 && u.glow.value.r > .9,'shield impact reaction');
     reset();
-    for (let i=0;i<3;i++) place('shard',0,.1,.7);
+    place('shard',0,.1,.7);
     steps(1);
     draw(.1);
-    check(u.smile.value > .8 && u.glow.value.r > .8,'shard streak reaction');
-    const expression = lens.clone();
+    check(!u.split.value && u.glow.value.r > .8,'single shard keeps the visor intact');
+    for (let i=0;i<2;i++) place('shard',0,dist,.7);
+    steps(1);
+    draw(.1);
+    check(u.split.value > .5 && u.glow.value.r > .8,'shard streak reaction');
+    const expression = lens.clone(), split = u.split.value;
     show('paused');
     draw(.1);
-    check(lens.equals(expression),'pause moved the visor');
+    check(lens.equals(expression) && u.split.value === split,'pause moved the visor');
     show('playing');
     reset();
-    check(!u.smile.value && lens.z === 12 && !closeCall && u.armour.value === armour,'visor reset');
+    check(!u.split.value && lens.equals(restLens) && !glareTime && u.armour.value === armour,'visor reset');
   }
 
   function checkScenery() {

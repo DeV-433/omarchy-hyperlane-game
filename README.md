@@ -160,9 +160,9 @@ Both outer lanes start glowing at level 4 and reach full brightness at level 5. 
 
 The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
 
-The title rolls straight into the run. The camera widens as you accelerate. The runner looks into turns, squints as it slides and opens its eyes wide after a close call. Shards light up the visor in amber. Collect three in a row to see the runner smile.
+The title rolls straight into the run. The camera widens as you accelerate. A single cyan strip tracks your turns and flashes amber as you collect shards. It splits into a narrow glare during slides, close calls and power-ups. Collect three shards in a row to trigger the same reaction.
 
-Reduced motion keeps the visor reactions instant and skips idle glances and blinks. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
+Reduced motion keeps the visor reactions instant and skips the idle sweep. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
 
 The track speeds up quickly for the first minute, then more slowly. From level 7 to level 10, each 20-second stretch adds 1.2 m/s. You reach level 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
 
