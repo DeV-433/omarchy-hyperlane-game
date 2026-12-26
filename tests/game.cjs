@@ -478,6 +478,27 @@ function harness() {
       track.material === nightRoad && beam.x === px && beam.z === 1, 'tunnel lighting');
     check(lampColour[0].equals(signals.block) && liningMesh.count <= liningMesh.instanceMatrix.count,
       'tunnel bounce light and bay capacity');
+    const echo = liningMesh.material.uniforms.echo.value;
+    const hasEcho = () => echo.r + echo.g + echo.b > 0;
+    check(hasEcho() === !reducedMotion.matches && tunnelMotion.x === px,'tunnel steering or reduced motion');
+    check(tunnelMotion.y === 0 && tunnelMotion.z === 0,'tunnel lighting at rest');
+    const atlas = runway.material.map.image;
+    const ctx = atlas.getContext('2d');
+    const mask = (x,y) => ctx.getImageData(x*atlas.width/6.4,y*atlas.height/16,1,1).data;
+    for (const x of [1.06,1.34,3.5]) {
+      check(mask(x,4.6)[1] > 150 && mask(x,12.6)[1] > 150,'missing paired reflectors');
+      check(mask(x,7)[1] === 0,'tunnel reflector has no dark interval');
+    }
+    check(mask(.44,5)[0] > 0 && mask(.44,5)[1] === 0,'tunnel flooded by lane glow');
+    py = 2;
+    draw(0);
+    check(tunnelMotion.y === 1 && !tunnelMotion.z,'jump did not lift the tunnel light');
+    py = 0;
+    slideTimer = .5;
+    draw(1/60);
+    check(!tunnelMotion.y && tunnelMotion.z > 0 && tunnelMotion.z < 1,'abrupt slide lighting');
+    slideTimer = 0;
+    playerH = STAND_H;
     const frozen = dist;
     key('Escape');
     tick();

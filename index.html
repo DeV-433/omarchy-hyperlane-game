@@ -1710,15 +1710,20 @@ const laneFade = z => rise(z,-36,16);
 function buildRunway() {
   const map = texture(512,1024,(g,w,h) => {
     g.scale(w/6.4,h/16);
+    // Pack two intensity masks into one texture. Red holds the outdoor
+    // lights, green the tunnel studs. Both use the same UVs and mipmaps.
+    g.fillStyle = 'black';
+    g.fillRect(0,0,6.4,16);
     // A soft wash with brighter edges keeps the racing line legible.
     const laneGlow = g.createLinearGradient(.04,0,.84,0);
     for (const [x,alpha] of [[0,0],[.08,.22],[.18,.11],[.5,.045],[.82,.11],[.92,.22],[1,0]])
-      laneGlow.addColorStop(x,`rgba(255,255,255,${alpha*(DARK ? 1 : 2.5)})`);
+      laneGlow.addColorStop(x,`rgba(255,0,0,${alpha*(DARK ? 1 : 2.5)})`);
     g.fillStyle = laneGlow;
     g.fillRect(.04,0,.8,16);
+    let ink = '#ff0000';
     function light(x,halfWidth,y,length,alpha) {
       g.fillStyle = gradient(g.createLinearGradient(0,y-length,0,y),[
-        [0,'#ffffff00'], [.78,'#ffffff72'], [.96,'white'], [1,'#ffffff00']
+        [0,ink+'00'], [.78,ink+'72'], [.96,ink], [1,ink+'00']
       ]);
       g.globalAlpha = alpha;
       g.fillRect(x-halfWidth,y-length,halfWidth*2,length);
@@ -1745,14 +1750,39 @@ function buildRunway() {
       light(5.97,.02,y+9,8,.7);
       for (let i=0;i<3;i++) {
         const z = y+i*1.08;
-        g.fillStyle = 'white';
+        g.fillStyle = ink;
         g.globalAlpha = 1-i*.25;
         g.beginPath();
         g.moveTo(4.34,z); g.lineTo(5.59,z-1.28);
         g.lineTo(5.59,z-.98); g.lineTo(4.34,z+.48); g.fill();
       }
     }
+
+    g.globalCompositeOperation = 'lighter';
+    ink = '#00ff00';
+    for (let y=0;y<16;y+=8) {
+      // Pair each stud with a short, fading reflection.
+      // Leave the lane centres clear for the headlights and machine spills.
+      for (const x of [1.06,1.34,3.5]) {
+        light(x,.105,y+5,4,.13);
+        light(x,.036,y+5,3,.36);
+        g.fillStyle = ink;
+        g.globalAlpha = .85;
+        g.fillRect(x-.035,y+4.48,.07,.38);
+        g.fillRect(x-.035,y+5.14,.07,.22);
+      }
+      for (const x of [.1,.78]) light(x,.012,y+5,5,.45);
+      g.fillStyle = ink;
+      for (let i=0;i<2;i++) {
+        const z = y+1.5+i*.7;
+        g.globalAlpha = .65-i*.23;
+        g.beginPath();
+        g.moveTo(3.41,z); g.lineTo(3.77,z-.54);
+        g.lineTo(3.77,z-.29); g.lineTo(3.41,z+.25); g.fill();
+      }
+    }
   });
+  map.colorSpace = THREE.NoColorSpace;
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = Math.min(4,grid.anisotropy);
   map.repeat.y = 5;
@@ -2116,6 +2146,8 @@ let liningMesh, portal, haze, headlights, track, openRoad, nightRoad;
 const tunnelShell = new THREE.Group();
 // Lateral position, emitter height and lamp intensity.
 const beam = new THREE.Vector3();
+// Lateral position, jump and slide weights shared by the floor and ribs.
+const tunnelMotion = new THREE.Vector3();
 // Signed distances ahead of the cube. The same moving shadow crosses the
 // deck, rails and speed strips, even when both ends are visible at once.
 const portals = new THREE.Vector2(-300,-300);
@@ -2130,9 +2162,17 @@ const tunnelShadow = `
 // across the threshold. The long continuous rails need per-pixel shading.
 function shadeRunway(shader) {
   shader.uniforms.portals = {value:portals};
-  shader.vertexShader = tunnelShadow + shader.vertexShader.replace('#include <color_vertex>',`
-    #include <color_vertex>
-    vColor.a *= 1.-.975*cover(-modelMatrix[3].z-position.z);`);
+  shader.uniforms.motion = {value:tunnelMotion};
+  shader.vertexShader = tunnelShadow+'uniform vec3 motion;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+    float ahead = -modelMatrix[3].z-position.z;
+    float shadow = cover(ahead);
+    float nearby = 1.-smoothstep(6.,32.,abs(ahead));
+    float side = 1.-smoothstep(1.3,4.5,abs(position.x-motion.x));
+    float studs = nearby*(.38+.62*side)*(1.+.4*motion.z)*${DARK ? '.32' : '.73'};
+    vColor = vec4(color.a*vec2(1.-shadow,shadow*studs),0.,1.);`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',`
+    diffuseColor.a *= dot(texture2D(map,vMapUv).rg,vColor.rg);`)
+    .replace('#include <color_fragment>','');
 }
 function shadeMarkings(shader) {
   shader.uniforms.portals = {value:portals};
@@ -2152,19 +2192,30 @@ function buildTunnel() {
   const material = new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
     uniforms:{panels:{value:panels},lamps:{value:lampPos},glow:{value:lampColour},
-      beam:{value:beam},haze:{value:tunnelFog},portals:{value:portals}},
+      beam:{value:beam},haze:{value:tunnelFog},portals:{value:portals},
+      motion:{value:tunnelMotion},echo:{value:new THREE.Color()}},
     vertexShader:`
       uniform vec2 portals;
       uniform vec3 lamps[8], glow[8];
-      uniform vec3 beam;
+      uniform vec3 beam, motion;
       varying vec2 panel;
       varying vec3 light;
-      varying float depth;
+      varying float depth, wave;
       void main() {
         vec3 p = (modelMatrix * instanceMatrix * vec4(position,1.)).xyz;
         panel = uv;
         depth = -p.z;
-        float rib = 1.-smoothstep(.02,.056,min(uv.x,1.-uv.x));
+        float edge = min(uv.x,1.-uv.x);
+        float rib = 1.-smoothstep(.02,.056,edge);
+        // Each rib catches the headlights at the kerb. As it passes,
+        // the glint climbs its bevel, leaning into turns with the runner.
+        float crest = depth - 25. + 24.*uv.y - 5.*motion.y;
+        float sweep = 1.-smoothstep(0.,9.,abs(crest));
+        float side = .64+.36*clamp(motion.x*p.x*.07,-1.,1.);
+        // When sliding, keep the crest low. Jumps carry it over the crown.
+        float focus = 1. + .65*motion.y*uv.y - motion.z*smoothstep(.2,.72,uv.y);
+        float trim = 1.-step(.04,abs(edge*${BAY.toFixed(1)}-.16));
+        wave = sweep*side*focus*trim;
         light = vec3(.017,.024,.042) * (1.+rib*2.3);
         // Broad pools of coloured bounce light. Evaluate on the ribs and
         // panel corners, independent of resolution and screen coverage.
@@ -2189,13 +2240,15 @@ function buildTunnel() {
       uniform vec3 haze;
       varying vec2 panel;
       varying vec3 light;
-      varying float depth;
+      varying float depth, wave;
+      uniform vec3 echo;
       void main() {
         vec3 paint = texture2D(panels,panel).rgb;
         float edge = min(panel.x,1.-panel.x);
         float contact = smoothstep(.04,.13,edge);
         float lamp = smoothstep(.42,.9,max(paint.r,paint.b));
         vec3 rgb = paint*(light*(.20+.80*contact) + lamp*.36);
+        rgb += echo*wave;
         gl_FragColor = vec4(mix(rgb,haze,smoothstep(28.,108.,depth)),1.);
         #include <colorspace_fragment>
       }`
@@ -2325,6 +2378,10 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
   headlights.visible = lamp > 0;
   beam.set(px,cy,lamp);
   if (!visible) return;
+  // Follow the damped chassis height so a slide never cuts the light abruptly.
+  tunnelMotion.set(px,rise(py,0,2),1-rise(playerH,SLIDE_H,STAND_H));
+  liningMesh.material.uniforms.echo.value.copy(tierCol).lerp(signals.runner,.28)
+    .multiplyScalar(runway.visible ? .29*lamp : 0);
 
   portal.position.z = near;
   portal.scale.y = liningMesh.scale.y = haze.scale.y = height;
