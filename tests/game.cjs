@@ -1359,12 +1359,12 @@ function harness() {
         drone.joints.every(j=>!j.visible) && !drone.hammer.visible,'Hunter damage or score');
       reach(39.85);
       draw(1/60);
-      check(!director.shot && live.some(o=>HIT[o.type]),'Pursuit exit');
+      check(!director.shot && !live.some(o=>HIT[o.type]),'Pursuit exit');
       invuln = 1;
       reach(40.1);
       draw(1/60);
-      check(!drone.group.visible && $('counter').hidden && hunter.charge===5 && hunter.hits===2,
-        'endless fallback lost Hunter progress');
+      check(tier===19 && drone.group.visible && !$('counter').hidden && hunter.charge===5 && hunter.hits===2,
+        'Last Stand lost Hunter progress');
     }
     begin();
     power.double = 8;
@@ -1387,6 +1387,112 @@ function harness() {
         hunter.charge===(skip===1 ? 2 : 0),'recovery trail or minimum-charge path '+[skip,hunter.hits,hunter.charge,shards]);
     }
     check(before===JSON.stringify(localStorage),'Pursuit changed saves');
+  };
+  window.checkStand = () => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((PURSUIT_END+t-elapsed)/STEP));
+    const move = l => {
+      for (let j=0;j<Math.abs(lane-l);j++) press(l>lane?'ArrowRight':'ArrowLeft');
+    };
+    function begin() {
+      startRound();
+      draw(0);
+      check(elapsed===528 && !hunter.attack && !finale.won && !finale.fired && !dawn.visible &&
+        !rearDeck.visible && !lance.visible && player.geometry===geo.runner &&
+        !$('resolution').classList.contains('show') && !document.body.classList.contains('cinema'),'finale reset');
+      reach(2.15);
+      draw(1/60);
+      check(tier===19 && drone.group.visible && !live.length && !splitSize && !tunnel,'Last Stand entry');
+    }
+    function evade(i,perfect) {
+      const [at] = standSalvos[i];
+      reach(at-.96);
+      draw(1/60);
+      const a = hunter.attack;
+      const panel = phantoms[0].panel;
+      check(a?.locked && a.target===lane && (i!==1 || (panel && phantoms[0].tile.visible &&
+        panel.x!==a.escape*LANE)),'combined lock');
+      const safe = perfect ? a.escape : [-1,0,1].find(l=>l!==a.escape && l!==a.target);
+      move(safe);
+      if (panel && panel.x===safe*LANE) {
+        reach(at-.35);
+        press('Space');
+      }
+      reach(at+.75);
+      check(state==='playing' && !invuln && !hunter.attack,'final volley '+i);
+    }
+    begin();
+    reach(5.2);
+    check(state==='over','first strike missed');
+    for (const mode of cameraModes) for (const perfect of [true,false]) {
+      prefs.camera = mode;
+      begin();
+      if (perfect) { hunter.hits=2; hunter.charge=5; }
+      evade(0,perfect);
+      reach(8.65);
+      press('Space');
+      evade(1,perfect);
+      move(0);
+      reach(21);
+      draw(1/60);
+      check(gravityTunnel.visible && !drone.group.visible && !live.length &&
+        !phantoms[0].pose && !phantoms[0].panel && !hunter.attack,'vault not clear');
+      for (const [at,kind] of standRows) {
+        reach(at-.35);
+        draw(1/60);
+        check(runnerWorld.y>10 && !track.visible && cuts.length===1,'ceiling bypass');
+        if (kind==='low') press('Space');
+        if (kind==='high') press('ArrowDown');
+      }
+      reach(36.8);
+      draw(1/60);
+      check(state==='playing' && core.visible && track.visible && !cuts.length &&
+        !director.shot && !surface.position.y,'core reveal');
+      for (let i=2;i<5;i++) evade(i,perfect);
+      reach(48.6);
+      check(perfect ? hunter.hits===4 && hunter.charge===4 : !hunter.hits && !hunter.charge,
+        'earned charge '+[hunter.hits,hunter.charge]);
+      reach(51.85);
+      check(hunter.charge===CAPACITY && !finale.fired && !live.length,'guaranteed charge');
+      reach(52.7);
+      draw(1/60);
+      check(lance.visible && finale.fired && !finale.won && !hunter.charge,'final discharge');
+      const points = score-dist;
+      if (mode==='Directed' && perfect) {
+        renderScene();
+        const pose = camera.position.clone();
+        key('Escape'); tick(.7);
+        check(state==='paused' && !finale.won && camera.position.distanceTo(pose)<.001,'paused shot');
+        resume();
+      }
+      reach(54.5);
+      draw(1/60);
+      check(finale.won && !drone.group.visible && !$('resolution').hidden &&
+        player.geometry===geo.solar && Math.abs(score-dist-points-5000)<.001,'victory award');
+      for (let i=0;i<=50;i++) {
+        reach(54.8+i*.1);
+        draw(.1);
+        camera.updateMatrixWorld();
+        const p = runnerWorld.clone().project(camera);
+        check(Math.abs(p.x)<1 && Math.abs(p.y)<1 && Math.abs(p.z)<1 && !live.length,'orbit '+i);
+        if (i===22) {
+          const moving = mode==='Directed' && !director.fixed;
+          check((camera.position.z<0)===moving && rearDeck.visible===moving &&
+            dawn.visible && !eclipse.visible && $('resolution').classList.contains('infinite'),'sunrise');
+          if (perfect) renderScene();
+        }
+      }
+      reach(60.3);
+      draw(1/60);
+      check(!director.shot && !rearDeck.visible && camera.position.z>0 && !player.rotation.y &&
+        !live.length && Math.abs(score-dist-points-5000)<.001,'duplicate victory or bad return');
+      reach(64.4);
+      draw(1/60);
+      check(!loops.visible && $('resolution').hidden && !document.body.classList.contains('cinema') &&
+        live.some(o=>HIT[o.type]) && state==='playing' && player.geometry===geo.solar,'endless handoff');
+    }
+    begin();
+    check(before===JSON.stringify(localStorage),'Last Stand changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1448,11 +1554,11 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455,490];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455,490,530];
     check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < PURSUIT_END+72) {
+    while (elapsed < OPEN_AT+72) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) power.shield = true;
       const stage = tier, before = tunnel;
@@ -1461,7 +1567,7 @@ function harness() {
         check(!before, 'tunnel still present at stage change');
         check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<PURSUIT_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<OPEN_AT) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -2178,6 +2284,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=pursuit');
       await page.reload();
       await page.evaluate(() => window.checkPursuit());
+      await page.goto(url + '&seed=45&phase=stand');
+      await page.reload();
+      await page.evaluate(() => window.checkStand());
       await page.close();
     }
     assert.deepEqual(errors, []);

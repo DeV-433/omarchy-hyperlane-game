@@ -52,6 +52,19 @@
   #echo-lanes .locked.merged::before { background:linear-gradient(90deg,#ff3765 50%,#c698ff 50%); }
   #echo-lanes .here::after { content:""; position:absolute; top:115%; left:50%; translate:-50%;
     border:solid transparent; border-width:0 .41em .42em; border-bottom-color:#8bffff; }
+  body.cinema :is(#hud,#powers,#banner) { visibility:hidden; }
+  #resolution { position:fixed; top:max(46px,11vh); left:50%; translate:-50%; text-align:center;
+    width:min(92vw,95vh,950px); pointer-events:none; color:#fff8e5; font:bold clamp(10px,1.8vmin,18px)/1.25 monospace;
+    letter-spacing:.24em; text-shadow:0 2px 6px #331231,0 1px 16px #530d26; }
+  #resolution strong { display:block; margin:.09em 0 .16em; font:italic 1000 min(10vw,11vh,110px)/1 sans-serif;
+    letter-spacing:-.045em; paint-order:stroke fill; -webkit-text-stroke:.06em #55243d;
+    text-shadow:0 .05em #65283a,0 .085em #de692a,0 .12em .3em #71285288; }
+  #resolution span { display:inline-block; padding:.38em 1em; background:#260f2fde;
+    color:#ffdf92; clip-path:polygon(.75em 0,100% 0,calc(100% - .75em) 100%,0 100%); }
+  #resolution svg { width:min(20vw,19vh); fill:none; stroke:#fff7c2; stroke-width:6px;
+    filter:drop-shadow(0 2px 0 #b83e29) drop-shadow(0 3px 6px #711132); }
+  #resolution.infinite .result, #resolution:not(.infinite) .beyond { display:none; }
+  body:has(.screen.show) #resolution { visibility:hidden; }
   #phase { position:fixed; top:13%; left:50%; translate:-50%; text-align:center;
     width:min(85vw,72vh,780px); color:white; font:bold clamp(10px,1.8vmin,18px)/1.35 monospace;
     pointer-events:none; text-shadow:0 2px 4px #0b0118,0 0 12px #000; }
@@ -299,6 +312,13 @@
 <div id="echo" hidden>
   <b id="echo-title"></b><span id="echo-hint"></span>
   <div id="echo-lanes" aria-hidden="true"><i></i><i></i><i></i></div>
+</div>
+<div id="resolution" hidden>
+  <div class="result">ANOMALY<strong>RESOLVED</strong><span>+5,000 · SOLAR CHASSIS</span></div>
+  <div class="beyond">
+    <svg viewBox="0 0 160 62" aria-hidden="true"><path d="M80 31C112 -5 154 -2 150 30S104 65 80 31 14 -4 10 31 51 64 80 31Z"/></svg>
+    <strong>INFINITY</strong>
+  </div>
 </div>
 <div id="phase" hidden>
   <div id="warning"><span>UNAUTHORIZED DISTANCE</span> EXCEEDED</div>
@@ -955,14 +975,15 @@ const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
 const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
 const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35, REFLECTION_END = FREEFALL_END + 35;
 const PARADOX_END = REFLECTION_END + 35, PURSUIT_END = PARADOX_END + 40;
-const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END];
+const INFINITY_AT = PURSUIT_END+60, OPEN_AT = INFINITY_AT+5;
+const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END,PURSUIT_END];
 const FINAL_TIER = STAGE_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
   mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6),
   mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64), mix('orange','#ff9745',.8),
-  mix('magenta','#994bff',.78)
+  mix('magenta','#994bff',.78), mix('cyan','#50d4ff',.85)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1158,6 +1179,9 @@ const cityView = new THREE.Frustum(), buildingBounds = new THREE.Box3();
 function drawCity(vd) {
   camera.updateMatrixWorld();
   cityView.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  // The victory orbit looks back along the course. Wrap out-of-view
+  // city blocks behind the runner as the camera crosses the side rail.
+  const reverse = elapsed>PURSUIT_END+54 && elapsed<INFINITY_AT && camera.position.z<0;
   const scroll = vd % CITY_LOOP;
   for (const {mesh,blocks} of towers) {
     const matrices = mesh.instanceMatrix.array;
@@ -1167,9 +1191,10 @@ function drawCity(vd) {
     for (let i=0;i<blocks.length;i++) {
       const wrapped = first+i >= blocks.length;
       const {x,width,height,offset,bounds} = blocks[first+i-(wrapped ? blocks.length : 0)];
-      const z = scroll+offset - (wrapped ? CITY_LOOP : 0) - 210;
+      let z = scroll+offset - (wrapped ? CITY_LOOP : 0) - 210;
+      if (reverse && z < -42) z += CITY_LOOP;
       // Sink the far silhouette into the haze before it wraps behind us.
-      const y = -18*height*rise(-z,130,204)+sideTracks.position.y*.48;
+      const y = -18*height*rise(Math.abs(z),130,204)+sideTracks.position.y*.48;
       buildingBounds.min.set(bounds.min.x,y+bounds.min.y,z+bounds.min.z);
       buildingBounds.max.set(bounds.max.x,y+bounds.max.y,z+bounds.max.z);
       if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
@@ -1631,10 +1656,7 @@ function discharge(t,twins) {
   pulseCount++;
 }
 
-function updatePhantoms() {
-  if (elapsed < ANOMALY_AT || elapsed >= PHANTOM_END) return;
-  const twins = elapsed >= ECHO_AT;
-  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
+function recordEcho() {
   const pose = poses[recorded%poses.length];
   pose.x = px; pose.lane = lane; pose.y = py; pose.slide = slideTimer > 0;
   for (const ghost of phantoms) {
@@ -1642,6 +1664,13 @@ function updatePhantoms() {
     if (ghost.panel && (ghost.panel.gone || dist > ghost.panel.d+3)) ghost.panel = null;
   }
   recorded++;
+}
+
+function updatePhantoms() {
+  if (elapsed < ANOMALY_AT || elapsed >= PHANTOM_END) return;
+  const twins = elapsed >= ECHO_AT;
+  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
+  recordEcho();
   if (!twins && t >= 6.2 && t-STEP < 6.2 && phantoms[0].pose) chargeLane(phantoms[0],true);
   if (t >= nextPulse && t < 24.5 && phantoms[twins ? 1 : 0].pose) {
     discharge(t,twins);
@@ -1695,6 +1724,11 @@ function drawPhantom(ghost,t,twins,still) {
 }
 
 function drawPhantoms(still) {
+  const stand = elapsed-PURSUIT_END;
+  if (stand>=0 && stand<17) {
+    drawPhantom(phantoms[0],stand+9,false,still);
+    return;
+  }
   const twins = elapsed >= ECHO_AT;
   const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
   const active = t >= (twins ? .2 : 4) && t < 26;
@@ -1746,6 +1780,7 @@ const gravityTunnel = new THREE.Group();
 let ribs, field, landing;
 
 function gravityBlend(t) {
+  if (t>=PURSUIT_END-PHANTOM_END) return tripBlend(t-(PURSUIT_END-PHANTOM_END),VAULT_UP,VAULT_DOWN);
   if (t>=30) {
     const u = t-30;
     if (u>=BYPASS) return tripBlend(u,BYPASS,RETURN);
@@ -2501,9 +2536,10 @@ const salvos = [
 const pursuitBreaks = [[19,'jump'],[22.25,'jump']];
 const LOCK_TIME = 1.15, AIM_TIME = 2.65, CAPACITY = 8;
 const hunter = {origin:new THREE.Vector3()};
-let drone, unstable, hunterRandom;
+let drone, unstable, hunterRandom, pursuing;
 
 function resetHunter() {
+  pursuing = false;
   Object.assign(hunter,{next:0,attack:null,charge:0,hits:0,shot:-Infinity,pending:false});
   drone.group.visible = false;
   $('counter').hidden = true;
@@ -2511,6 +2547,7 @@ function resetHunter() {
 
 function startPursuit() {
   resetHunter();
+  pursuing = true;
   hunterRandom = randomStream(_seed ^ 0x19ca7);
   planFractures(PARADOX_END,pursuitBreaks);
   director.play([{at:1.4,side:-1.35,back:2.4,lift:1.1,tilt:4,fov:4}],
@@ -2532,13 +2569,18 @@ function counterattack() {
 }
 
 function updatePursuit(t,dt) {
-  if (t<0 || t>=40) return;
+  if (t<0 || t>=40 || !pursuing) return;
   if (t>=24 && t-dt<24) cuts.length = faults.length = nextFault = 0;
   if (t>=36.7 && t-dt<36.7) {
     director.play([{at:1.5,back:2.2,lift:.6,tilt:5,fov:4}],
       {start:PARADOX_END+36.7,returnTime:1.35});
   }
-  const row = salvos[hunter.next];
+  updateSalvos(t,salvos);
+  if (t>=34.6 && t-dt<34.6) capacitorTrail(0,dist+speed*(36.4-t));
+}
+
+function updateSalvos(t,rows) {
+  const row = rows[hunter.next];
   if (!hunter.attack && row && t>=row[0]-AIM_TIME) {
     hunter.attack = {at:row[0],arm:row[1]==='arm',locked:false,fired:false};
     effect('tick',.76);
@@ -2551,6 +2593,9 @@ function updatePursuit(t,dt) {
       if (left<=LOCK_TIME) {
         a.locked = true;
         a.escape = lane ? 0 : hunterRandom()<.5 ? -1 : 1;
+        const other = phantoms[0].panel;
+        if (other && !other.gone && other.x===a.escape*LANE)
+          a.escape = [-1,0,1].find(l=>l!==lane && l*LANE!==other.x);
         const d = dist+speed*left;
         place('strike',a.target,d);
         capacitorTrail(a.escape,d+8);
@@ -2568,16 +2613,313 @@ function updatePursuit(t,dt) {
       hunter.next++;
     }
   }
-  // A final catch-up trail can complete a shot even after a missed dodge reward.
-  if (t>=34.6 && t-dt<34.6) capacitorTrail(0,dist+speed*(36.4-t));
+}
+
+function updateCounterattack() {
   const flight = elapsed-hunter.shot;
   if (hunter.pending && flight>=.32) {
     hunter.pending = false;
     const joint = hunterJoint(hunter.hits);
     hunter.hits++;
+    if (elapsed>=PURSUIT_END) score += 500;
     emit(joint.x,joint.y,joint.z,signals.runner,70,8,2,.65);
     effect('bonus',1.3);
   }
+}
+
+// Last Stand. The time windows share one clock. No hazard can outlive
+// the approach to the vault or the final charge.
+const standSalvos = [[5,'laser'],[14.7,'laser'],[39.5,'laser'],[43.5,'arm'],[47.2,'laser']];
+const standRows = [[24.4,'low'],[26.7,'lane'],[29,'high']];
+const VAULT_UP = 20, VAULT_DOWN = 31, FIRE = 52, IMPACT = 53.3;
+const finale = {origin:new THREE.Vector3()};
+const inVault = t => t>=18 && t<35;
+function clearFinale() {
+  Object.assign(finale,{row:0,feed:0,fired:false,won:false});
+  $('resolution').hidden = true;
+}
+
+function startLastStand() {
+  clearFinale();
+  resetPhantoms();
+  hunter.next = 0;
+  hunter.attack = null;
+  hunterRandom = randomStream(_seed ^ 0x202acf);
+  const entry = dist-speed*(elapsed-PURSUIT_END);
+  cuts.push({from:entry+22.1*speed,to:entry+VAULT_DOWN*speed,lane:null});
+  rollToCeiling(PURSUIT_END+VAULT_UP,PURSUIT_END+VAULT_DOWN);
+}
+
+function updateLastStand(t,dt) {
+  if (t<0 || t>=60) return;
+  if (t<17) {
+    recordEcho();
+    for (const at of [9,14.7]) {
+      const cue = at-1.35;
+      if (t>=cue && t-dt<cue) chargeLane(phantoms[0]);
+    }
+  } else if (t-dt<17) resetPhantoms();
+
+  if (inVault(t)) {
+    transferEffects(t,dt,VAULT_UP,true);
+    transferEffects(t,dt,VAULT_DOWN,false);
+    const row = standRows[finale.row];
+    if (row && t>=row[0]-1.85) {
+      machineRow(row[1],0,dist+(row[0]-t)*speed);
+      finale.row++;
+    }
+    if (t>=34) cuts.length = 0;
+  }
+  if (t<48.4) updateSalvos(t,standSalvos);
+
+  // Eight automatic returns from the exposed core. An early charge
+  // earns precision points. Even an empty meter can power the final shot.
+  while (finale.feed<CAPACITY && t>=49.2+finale.feed*.32) {
+    finale.feed++;
+    if (hunter.charge<CAPACITY) hunter.charge++;
+    else score += 100;
+    effect('shard',1+finale.feed*.09);
+    chargeFlash = .32;
+    emit(px,py+.6,0,signals.runner,12,3,1,.3);
+  }
+  if (t>=FIRE && !finale.fired) {
+    finale.fired = true;
+    finale.origin.set(px,py+.6,0);
+    hunter.charge = 0;
+    effect('magnet',.62);
+    flashWave(signals.runner);
+    director.play([
+      {at:1.13,fly:1,roll:-5},{at:1.42,fly:1,roll:-5},
+      {at:2.67,fly:0,roll:3},{at:4.8,hero:1,orbit:174},
+      {at:5.65,hero:1,orbit:186},{at:7.75,orbit:360}
+    ],{start:PURSUIT_END+FIRE,returnTime:.25,protectRoad:false,frame:frameVictory});
+  }
+  if (t>=IMPACT && !finale.won) {
+    finale.won = true;
+    score += 5000;
+    impulse(.32,.75);
+    effect('smash',.56);
+    emit(0,6,-17,goldLight,140,14,3,1.45);
+    emit(0,6,-17,signals.runner,90,10,2,1);
+  }
+  if (t>=54.8 && t-dt<54.8) {
+    effect('bonus',.86);
+    flashWave(goldLight);
+  }
+}
+
+// The final pass uses the director clock, with a moving focal point. The
+// cube may leave the frame only once the last threat has been retired.
+const filmEye = new THREE.Vector3(), filmAim = new THREE.Vector3();
+const corePoint = new THREE.Vector3(0,6.6,-17.1);
+function frameVictory(rig,o,anchor) {
+  const cam = rig.view;
+  if (o.fly) {
+    const back = Math.max(8,5.2/cam.aspect);
+    cam.position.lerp(filmEye.set(-2.2,5,-17.1+back),o.fly);
+    rig.aim.lerp(corePoint,o.fly);
+    cam.fov += (54-cam.fov)*o.fly;
+  } else if (o.hero) {
+    const angle = o.orbit*Math.PI/180;
+    const close = rise(o.hero,0,.38);
+    const dx = cam.position.x-anchor.x, z = cam.position.z;
+    // Interpolate radius and azimuth independently. A straight dolly
+    // through the chord would pass through the subject on the return.
+    const yaw = Math.atan2(dx,z)*(1-close)+angle;
+    const radius = THREE.MathUtils.lerp(Math.hypot(dx,z),Math.max(4.75,2.55/cam.aspect),close);
+    cam.position.set(anchor.x+Math.sin(yaw)*radius,
+      THREE.MathUtils.lerp(cam.position.y,anchor.y+.4+(1-o.hero)*1.8,close),Math.cos(yaw)*radius);
+    rig.aim.lerp(filmAim.copy(anchor).addScaledVector(worldUp,.39),rise(o.hero,0,.22));
+    cam.fov += (45-cam.fov)*o.hero;
+    // Let each side of the chassis pass across the lens before the visor
+    // meets it. The two rotations have different timing.
+    player.rotation.y = Math.PI*(rise(o.orbit,68,172)+rise(o.orbit,273,355));
+  }
+  cam.lookAt(rig.aim);
+  cam.rotateZ(o.roll*Math.PI/180);
+}
+
+let dawn, core, lance, returning, wreckage, blast, embers, loops, rearDeck;
+const sunriseFog = new THREE.Color('#ffbb92'), sunriseCity = new THREE.Color('#e7c8ff');
+const solar = new THREE.Color('#ffbd48').multiplyScalar(2.8);
+function buildFinale() {
+  // A continuous horizon around the track. At the reverse angle the
+  // reflected sun sits over the road behind the runner.
+  dawn = new THREE.Mesh(new THREE.SphereGeometry(192,48,24),new THREE.ShaderMaterial({
+    side:THREE.BackSide,transparent:true,depthWrite:false,
+    uniforms:{amount:{value:0}},
+    vertexShader:`
+      varying vec3 ray;
+      void main() {
+        ray = position;
+        gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform float amount;
+      varying vec3 ray;
+      void main() {
+        vec3 p = normalize(ray);
+        float h = p.y;
+        float az = atan(p.x,abs(p.z)+.0001);
+        float r = length(vec2(az,h-.153));
+        vec3 c = mix(vec3(1.,.43,.16),vec3(.54,.18,.34),smoothstep(.02,.34,h));
+        c = mix(c,vec3(.058,.082,.26),smoothstep(.27,.82,h));
+        float crest = .052+.016*sin(az*26.)+.009*cos(az*58.)+.002*cos(az*260.);
+        c += vec3(1.,.55,.15)*(.35*exp(-5.*r)+.42*exp(-12.*r));
+        float cloud = sin(186.*h+sin(az*12.))+sin(94.*h-az*6.)+.5*cos(355.*h+az*9.);
+        c += vec3(.22,.16,.095)*smoothstep(1.25,2.2,cloud)*(1.-smoothstep(.3,.52,h));
+        c += vec3(.82,.79,.55)*(1.-smoothstep(.084,.087,r));
+        c += vec3(.58,.35,.14)*exp(-abs(r-.119)*1300.);
+        c = mix(vec3(.37,.17,.32),c,smoothstep(crest-.002,crest+.002,h));
+        gl_FragColor = vec4(c,amount);
+        #include <colorspace_fragment>
+      }`
+  }));
+  dawn.renderOrder = -6;
+  // Carry the actual road surface beyond its normal rear clipping distance.
+  rearDeck = new THREE.Group();
+  for (const mesh of [track,rails,dashes]) rearDeck.add(mesh.clone());
+  rearDeck.position.z = DECK_LENGTH;
+  const orb = new THREE.IcosahedronGeometry(1,2);
+  core = new THREE.Mesh(orb,glowMat(solar,1.75));
+  lance = new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:solar}));
+  returning = dynamicInstances(new THREE.OctahedronGeometry(.28),glowMat(signals.runner,2),CAPACITY);
+  blast = new THREE.Mesh(new THREE.TorusGeometry(1,.012,6,96),new THREE.MeshBasicMaterial({
+    color:solar,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+  blast.position.copy(corePoint);
+  // Separate the actual hull into two wings and the central armour.
+  const hull = drone.hull.geometry;
+  const indices = [[],[],[]];
+  for (let i=0;i<hull.index.count;i+=3) {
+    const face = hull.index.array.subarray(i,i+3);
+    let x = 0;
+    for (const j of face) x+=hull.attributes.position.getX(j)/3;
+    indices[x<-2 ? 0 : x>2 ? 2 : 1].push(...face);
+  }
+  wreckage = indices.map(ids=>{
+    const piece = new THREE.BufferGeometry();
+    piece.setAttribute('position',hull.attributes.position);
+    piece.setAttribute('color',hull.attributes.color);
+    piece.setIndex(ids);
+    return new THREE.Mesh(piece,painted);
+  });
+  embers = dynamicInstances(new THREE.BoxGeometry(.055,.055,1),
+    new THREE.MeshBasicMaterial({color:solar}),180);
+  // Two crossing bands of light form a real fly-through infinity sign.
+  const knots = [];
+  for (let i=0;i<144;i++) {
+    const a=i*Math.PI/72;
+    knots.push(new THREE.Vector3(14*Math.sin(a),7*Math.sin(2*a),2*Math.cos(a)));
+  }
+  const ribbon = new THREE.CatmullRomCurve3(knots,true);
+  loops = new THREE.Group();
+  for (let i=0;i<3;i++) {
+    const band = new THREE.Mesh(new THREE.TubeGeometry(ribbon,180,i ? .07 : .32,6,true),
+      new THREE.MeshBasicMaterial({color:i ? solar : new THREE.Color('#fff4ba').multiplyScalar(2)}));
+    band.position.y = (i===1 ? 1 : i===2 ? -1 : 0)*.65;
+    loops.add(band);
+  }
+  for (const mesh of [dawn,rearDeck,core,lance,returning,blast,...wreckage,embers,loops]) {
+    mesh.visible = false;
+    scene.add(mesh);
+  }
+}
+
+function drawFinale(t,still,shade) {
+  const age = t-IMPACT;
+  const light = rise(age,0,1.5);
+  const movie = t>=FIRE && t<60;
+  const clean = t>=51.9 && t<61.4;
+  if (clean!==document.body.classList.contains('cinema')) document.body.classList.toggle('cinema',clean);
+  const orbit = movie && !director.fixed && prefs.camera==='Directed';
+  rearDeck.visible = orbit && t>54;
+  if (rearDeck.visible) rearDeck.children[2].position.z = dashes.position.z;
+  dawn.visible = light>0 && skyline.visible;
+  if (dawn.visible) {
+    dawn.position.copy(camera.position);
+    dawn.material.uniforms.amount.value = light;
+    // Keep the sunset behind the transparent sky during the dissolve.
+    if (light===1) skyline.visible = false;
+    scene.fog.color.lerp(sunriseFog,light*(1-shade)*.72);
+    for (const {mesh} of towers) mesh.material.color.lerp(sunriseCity,light);
+    eclipse.material.opacity *= 1-light;
+    eclipse.visible = light<1;
+    if (!still) eclipse.position.y += 62*light;
+    railMat.color.lerp(solar,.42*light);
+    groundMat.color.lerp(sunriseFog,.22*light*(1-shade));
+  }
+  if (finale.won && !power.overdrive) jets.children[0].material.color.copy(solar);
+  if (movie) {
+    wind.visible = shell.visible = satellites.visible = false;
+    if (bloom) bloom.strength *= 1-.84*rise(t,53.5,54.9)*(1-rise(t,58.8,60));
+    edgeMotion.z = 0;
+    if (orbit && t>55.4 && t<59.35) jets.visible = false;
+  }
+  core.visible = t>=36 && age<(still ? 0 : .75);
+  if (core.visible) {
+    if (t<FIRE) core.position.copy(drone.hull.position).add(drone.optic.position);
+    else core.position.copy(corePoint);
+    const pulse = still ? 0 : .06*Math.sin(t*10);
+    core.scale.setScalar(age<0 ? .48+pulse+.28*rise(t,48,52) : .8+4*Math.sin(Math.PI*age/.75));
+  }
+  returning.count = 0;
+  if (!still && t>=48.4 && t<FIRE) for (let i=0;i<CAPACITY;i++) {
+    const u = 1-(49.2+.32*i-t)/.8;
+    if (u<0 || u>1) continue;
+    const arc = Math.sin(Math.PI*u);
+    filmAim.lerpVectors(core.position,runnerWorld,u);
+    filmAim.x += (i%2 ? -1 : 1)*arc*3.6;
+    filmAim.y += arc*1.3;
+    placeInstance(returning,filmAim.x,filmAim.y,filmAim.z);
+  }
+  uploadInstances(returning);
+  lance.visible = finale.fired && age<.15;
+  if (lance.visible) {
+    const u = rise(t,FIRE,IMPACT);
+    filmAim.lerpVectors(finale.origin,corePoint,Math.max(.001,u));
+    connectPart(lance,finale.origin,filmAim,.12+.38*u);
+  }
+  blast.visible = !still && age>=0 && age<1.75;
+  if (blast.visible) {
+    blast.scale.setScalar(.5+age*22);
+    blast.material.opacity = 1-rise(age,.35,1.75);
+  }
+  for (let i=0;i<3;i++) {
+    const piece = wreckage[i];
+    piece.visible = !still && age>=0 && age<2.4;
+    if (!piece.visible) continue;
+    const s = i===0 ? -1 : 1;
+    piece.position.set(s*(i===1 ? 5 : 8)*age,6.45+age*(3+i)-5*age*age,-19+age*(3+i));
+    piece.rotation.set(age*(1+i),age*.64,s*age*1.72);
+  }
+  embers.count = 0;
+  if (!still && age>=0 && age<5.5) {
+    for (let i=0;i<180;i++) {
+      const a = i*2.4, velocity = 3+i%17, span = 1.1+(i%23)*.19;
+      if (age>=span) continue;
+      const x = Math.cos(a)*velocity, y = Math.sin(a)*velocity+4, z = (i%15)+2;
+      _m.makeRotationFromEuler(orbitRotation.set(Math.atan2(9*age-y,z),Math.atan2(x,z),a));
+      _m.scale(filmEye.set(1,1,(1-age/span)*1.65));
+      _m.setPosition(x*age,6.5+y*age-4.5*age*age,-17+z*age);
+      embers.setMatrixAt(embers.count++,_m);
+    }
+  }
+  uploadInstances(embers);
+  loops.visible = t>58.9 && t<63.5 && !still;
+  if (loops.visible) {
+    loops.position.set(0,9.5+5*(1-rise(t,59.4,62)),(t-63)*46);
+    loops.scale.set(.7,.65,.8);
+    loops.rotation.z = .22*(1-rise(t,59.4,62));
+  }
+  const label = $('resolution');
+  const show = age>.52 && t<62.8;
+  if (label.hidden===show) label.hidden = !show;
+  if (!show) return;
+  const infinite = t>56.25;
+  label.classList.toggle('infinite',infinite);
+  label.style.opacity = still ? 1 : infinite ?
+    rise(t,56.25,56.86)*(1-rise(t,61.25,62.8)) :
+    rise(age,.52,.94)*(1-rise(t,55.57,56.25));
 }
 
 function buildHunter() {
@@ -2654,7 +2996,8 @@ function buildHunter() {
 
 const hunterAim = new THREE.Vector3(), jointPoint = new THREE.Vector3();
 function hunterJoint(index) {
-  return jointPoint.copy(drone.joints[index%2].position).add(drone.hull.position);
+  const target = index<2 ? drone.joints[index] : drone.optic;
+  return jointPoint.copy(target.position).add(drone.hull.position);
 }
 
 function connectPart(mesh,from,to,width) {
@@ -2665,7 +3008,9 @@ function connectPart(mesh,from,to,width) {
 
 function drawHunter(t,still) {
   const {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot} = drone;
-  const active = t>=0 && t<40;
+  const stand = t>=40;
+  if (stand) t-=40;
+  const active = t>=0 && (stand ? t<IMPACT && (t<17.6 || t>=35) : t<40);
   if (group.visible!==active) {
     group.visible = active;
     $('counter').hidden = !active;
@@ -2676,9 +3021,14 @@ function drawHunter(t,still) {
   const side = hunter.next%2 ? -1 : 1;
   const shift = !a || still ? 0 : side*rise(t-a.at,-AIM_TIME,-LOCK_TIME)*(1-rise(t-a.at,.1,.63));
   const reveal = still ? 1 : rise(t,0,2.6);
-  const close = still ? 0 : rise(t,36.7,39.6);
+  const close = still ? 0 : stand ? rise(t,16,17.6) : rise(t,36.7,39.6);
+  const returnFlight = stand && t>=35 && !still ? 1-rise(t,35,36.7) : 0;
   hull.position.set(6.8*(1-reveal)+3.9*shift,6.45+(still ? 0 : .28*Math.sin(t*3)+impact)+
-    11*rise(close,.45,1),-19-22*(1-reveal)+20*close);
+    11*rise(close,.45,1)+10*returnFlight,-19-22*(1-reveal)+20*close-19*returnFlight);
+  if (stand && t>=FIRE) {
+    hull.position.set(0,6.45,-19);
+    $('counter').hidden = true;
+  }
   optic.position.set((a ? a.target : lane)*.45,.14,1.9);
   for (const [i,joint] of joints.entries()) joint.visible = i>=hunter.hits;
   reply.visible = flight<.32;
@@ -2690,13 +3040,19 @@ function drawHunter(t,still) {
   const meter = $('counter');
   const firing = flight<.92;
   meter.querySelector('i').style.transform = 'scaleX('+(firing ? 1 : hunter.charge/CAPACITY)+')';
-  const label = firing ? 'COUNTERSTRIKE' : 'COUNTER  '+hunter.charge+' / '+CAPACITY;
+  const label = stand && hunter.charge===CAPACITY ? 'CORE LOCKED' : firing ? 'COUNTERSTRIKE' : 'COUNTER  '+hunter.charge+' / '+CAPACITY;
   if ($('charge-count').textContent!==label) $('charge-count').textContent = label;
   marker.visible = !!a;
   laser.visible = !!a && !a.arm;
   upper.visible = fore.visible = hammer.visible = pivot.visible = !!a?.arm && a.locked;
   if (!a) {
-    if (t<3.4) gravityHint('19  /  PURSUIT','COLLECT CYAN SHARDS TO FIRE',false);
+    if (stand) {
+      if (t>=FIRE) return;
+      if (t<2.2) gravityHint('20  /  LAST STAND','THE HUNTER RETURNS',false);
+      else if (t>7.6 && t<9) gravityHint('PHANTOM','DODGE OR JUMP',false);
+      else if (t>35 && t<36.8) gravityHint('CORE EXPOSED','COLLECT CYAN SHARDS',false);
+      else if (t>48.2) gravityHint('FINAL CHARGE','TARGET THE CORE',false);
+    } else if (t<3.4) gravityHint('19  /  PURSUIT','COLLECT CYAN SHARDS TO FIRE',false);
     else if (t>35 && t<36.25) gravityHint('RECHARGE','CENTRE LANE',false);
     else if (t>37.4) gravityHint('HUNTER','CLOSING IN',false);
     return;
@@ -2711,8 +3067,9 @@ function drawHunter(t,still) {
   wash.material.opacity = (a.locked ? .38 : .14)+pulse*.36;
   if (!a.fired) {
     const warning = a.locked ? 'LOCKED' : 'TRACKING';
-    gravityHint(a.arm ? 'ARM '+warning : warning,
-      !a.locked ? 'WAIT FOR LOCK' : lane===a.target ? 'CHANGE LANE' : 'HOLD LANE',false);
+    const paired = !!phantoms[0].panel;
+    gravityHint(paired ? 'TWIN LOCK' : a.arm ? 'ARM '+warning : warning,
+      !a.locked ? 'WAIT FOR LOCK' : paired ? 'FOLLOW THE CYAN' : lane===a.target ? 'CHANGE LANE' : 'HOLD LANE',false);
   }
   hunterAim.set(x,.1,-1.4);
   if (laser.visible) {
@@ -2859,11 +3216,13 @@ function positionSurface(blend,cy,roll=prefs.camera === 'Directed' && !director.
 
 function drawReversal(t,cy,blend) {
   const flying = blend>0 && blend<1;
-  const near = (t-.5)*46, far = near-226*12;
+  const stand = elapsed-PURSUIT_END;
+  const last = stand>13 && stand<36;
+  const near = last ? (stand-18)*46 : (t-.5)*46, far = near-(last ? 17*46 : 226*12);
   gravityTunnel.visible = near > -180 && far < 36;
   $('gravity').hidden = true;
   if (!gravityTunnel.visible) return;
-  if (t>=30) drawFork(t-30,blend);
+  if (!last && t>=30) drawFork(t-30,blend);
   else if (t>=0 && (t<8.5 || (t>=10 && t<12) || (t>=DESCEND-1 && t<DESCEND+FLIGHT+1))) {
     const title = t<ASCEND+FLIGHT ? '13  /  REVERSAL' : t<DESCEND ? 'CEILING' : 'FLOOR';
     const hint = t<ASCEND+FLIGHT || (t>=DESCEND-1 && t<DESCEND+FLIGHT) ? 'AUTO TRANSFER' :
@@ -2875,14 +3234,18 @@ function drawReversal(t,cy,blend) {
     placeInstance(ribs,0,0,z);
   uploadInstances(ribs);
   let start = t < ASCEND+FLIGHT+1 ? ASCEND : DESCEND;
-  if (t>=30) {
+  if (last) {
+    start = PURSUIT_END-PHANTOM_END+(stand<26 ? VAULT_UP : VAULT_DOWN);
+    if (t>=start-1.7 && t<start+FLIGHT+.2)
+      gravityHint(stand<26 ? 'ROAD LOST' : 'RETURN','AUTO TRANSFER',blend>.5);
+  } else if (t>=30) {
     const u = t-30;
     start = 30+(u<JOIN+FLIGHT+.2 && tookCeiling ? (u<FORK+FLIGHT+.2 ? FORK : JOIN) :
       u<BYPASS+FLIGHT+.2 ? BYPASS : RETURN);
   }
   landing.visible = t >= start-1.7 && t < start+FLIGHT+.2;
   if (landing.visible) {
-    landing.position.set(0,(start===ASCEND || start===30+FORK || start===30+BYPASS) ? CEILING-.055 : .055,(t-start-FLIGHT)*46);
+    landing.position.set(0,(start===ASCEND || start===30+FORK || start===30+BYPASS || (last && stand<26)) ? CEILING-.055 : .055,(t-start-FLIGHT)*46);
     for (let i=1;i<=27;i++) {
       const u = start + FLIGHT*i/28;
       if (t >= u) continue;
@@ -2933,6 +3296,7 @@ function buildRunner() {
     }
   });
   geo.runner = chassis(enamel,amber,iron,signals.runner,false);
+  geo.solar = chassis('#f7b532','#ffca65','#7a3711',goldLight,true);
   geo.warrior = chassis('#ed321a','#d91c14',enamel,goldLight,true);
   makePhantom(chassis,240,signals.charge);
   makePhantom(chassis,390,mix('magenta','#a648ff',.86),true);
@@ -3530,7 +3894,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < PURSUIT_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < OPEN_AT-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -3543,7 +3907,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   if (gateLights.visible) uploadPrefix(gateLights.instanceColor,gateLights.count);
   // Muffle a pass as the walls close in. On exit trainPass seeks into
   // the same moving train while its sound rises through the opening.
-  const openness = (elapsed>=PHANTOM_END && elapsed<POLARITY_END) || twinGravity ? 0 :
+  const openness = (elapsed>=PURSUIT_END+14 && elapsed<INFINITY_AT) || (elapsed>=PHANTOM_END && elapsed<POLARITY_END) || twinGravity ? 0 :
     tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
   trains.visible = !still && openness > 0;
   if (!trains.visible) {
@@ -3591,8 +3955,8 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < PURSUIT_END) {
-    if (tier === FINAL_TIER) nextTunnel = PURSUIT_END;
+  if (elapsed >= ANOMALY_AT && elapsed < OPEN_AT) {
+    if (tier === FINAL_TIER) nextTunnel = OPEN_AT;
     return null;
   }
   if (railPickup) {
@@ -4044,6 +4408,7 @@ function drawAnomaly(t,still) {
   }
   eclipse.visible = dark > 0 && skyline.visible;
   if (eclipse.visible) {
+    eclipse.position.y = 34;
     eclipse.material.opacity = dark;
     eclipse.scale.setScalar(still ? 1 : .78+.22*dark+.2*blackout);
   }
@@ -4228,6 +4593,7 @@ function build() {
   scene.add(particles);
 
   buildHunter();
+  buildFinale();
   buildReflection();
   buildReversal();
   buildFork();
@@ -4420,8 +4786,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < PURSUIT_END-.2) {
-    nextRow = dist + (PURSUIT_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < OPEN_AT-.2) {
+    nextRow = dist + (OPEN_AT-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -4437,7 +4803,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= PURSUIT_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= OPEN_AT-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -4473,6 +4839,7 @@ function spawnPattern(d) {
 function reset() {
   resetPhantoms();
   resetHunter();
+  clearFinale();
   hitTrack = 0;
   nextPair = Infinity; // Practice can begin in the previous stage’s exit.
   turnRoad(0);
@@ -4582,6 +4949,7 @@ function stageUp(next) {
   if (STAGE_START[next] === FREEFALL_END) startReflection();
   if (STAGE_START[next] === REFLECTION_END) startParadox();
   if (STAGE_START[next] === PARADOX_END) startPursuit();
+  if (STAGE_START[next] === PURSUIT_END) startLastStand();
   if (STAGE_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -4812,7 +5180,7 @@ function drawWreck() {
 // Camera cues are offsets from a continuously updated chase view. Sample
 // against simulation time so a pause, resize or skipped render can't advance
 // a cue. Distances are metres, angles are degrees, time is in seconds.
-const cameraChannels = ['side','lift','back','orbit','tilt','roll','fov','focus'];
+const cameraChannels = ['hero','fly','side','lift','back','orbit','tilt','roll','fov','focus'];
 const worldUp = new THREE.Vector3(0,1,0);
 const cameraSeed = _seed ^ 0x53a2ec13;
 let cameraRandom = randomStream(cameraSeed);
@@ -4837,7 +5205,7 @@ class CameraDirector {
 
   // One timeline per view. The neutral endpoints automatically blend into
   // and out of the live chase. Repeat a key's values to hold a composition.
-  play(keys,{start=elapsed,subject=null,returnTime=.7,protectRoad=true}={}) {
+  play(keys,{start=elapsed,subject=null,returnTime=.7,protectRoad=true,frame=null}={}) {
     const frames = [{at:0}];
     for (const key of keys) {
       if (!Number.isFinite(key.at) || key.at <= frames.at(-1).at)
@@ -4846,7 +5214,7 @@ class CameraDirector {
     }
     if (!(returnTime > 0)) throw new Error('Camera return time must be positive');
     frames.push({at:frames.at(-1).at+returnTime});
-    this.shot = {frames,start,subject,protectRoad};
+    this.shot = {frames,start,subject,protectRoad,frame};
   }
 
   sample(time) {
@@ -4903,7 +5271,8 @@ class CameraDirector {
     const o = this.sample(time);
     if (!o || this.fixed || prefs.camera !== 'Directed') return;
     const view = this.view, eye = view.position;
-    const {subject,protectRoad} = this.shot;
+    const {subject,protectRoad,frame} = this.shot;
+    if (frame) return frame(this,o,anchor);
     const rad = Math.PI/180;
     eye.x += o.side;
     eye.y += o.lift;
@@ -4981,12 +5350,14 @@ function directCamera(dt,ride,surge,wipedOut,blend) {
       camera.quaternion.slerp(impactRotation,weight);
     }
   } else {
+    const stand = elapsed-PURSUIT_END;
     const t = elapsed-PHANTOM_END;
-    if (t>0 && t<60) {
+    if ((t>0 && t<60) || inVault(stand)) {
       // Keep portrait cameras inside the vault. Follow the surface even
       // when the player has opted out of the director's roll.
       const eye = camera.position, aim = director.aim;
-      const limit = rise(t,0,1)*(1-rise(t,58.5,59.5));
+      const limit = inVault(stand) ? rise(stand,18,19)*(1-rise(stand,34,35)) :
+        rise(t,0,1)*(1-rise(t,58.5,59.5));
       eye.y = THREE.MathUtils.lerp(eye.y,Math.min(eye.y,5.4),limit);
       const side = moving && prefs.camera === 'Directed' ? Math.cos(Math.PI*blend) : 1;
       for (const point of [eye,aim]) {
@@ -5177,6 +5548,8 @@ function update(dt) {
   updateReflection(elapsed-FREEFALL_END);
   updateParadox(elapsed-REFLECTION_END,dt);
   updatePursuit(elapsed-PARADOX_END,dt);
+  updateLastStand(elapsed-PURSUIT_END,dt);
+  if (hunter.pending) updateCounterattack();
   if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) {
     if (fracturing()) updateFaults();
     else updateFreefall();
@@ -5276,7 +5649,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= PURSUIT_END) {
+    if (crossing < -5.65 || elapsed >= OPEN_AT) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -5323,6 +5696,7 @@ function draw(dt) {
   const bank = idleHover ? .046*Math.sin(visualTime*2.3) : steer*-.18;
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z,bank,14,dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
+  player.rotation.y = 0;
   player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
   // The vertical projection of the three half-axes gives exact clearance
   // even when the cube rolls sideways during a flip. Keep physics at py.
@@ -5346,7 +5720,7 @@ function draw(dt) {
   const cy = player.position.y;
 
   const boosted = power.overdrive > 0;
-  player.geometry = boosted ? geo.warrior : geo.runner;
+  player.geometry = boosted ? geo.warrior : finale.won ? geo.solar : geo.runner;
   jets.visible = !wipedOut;
   jets.position.set(px,base+.12*sy,0);
   jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
@@ -5587,6 +5961,7 @@ function draw(dt) {
   drawPanels();
   drawFreefall();
   drawHunter(elapsed-PARADOX_END,still);
+  drawFinale(elapsed-PURSUIT_END,still,shade);
   const twinTime = elapsed-FREEFALL_END;
   if (splitSize) {
     edgeMotion.z = 0;
@@ -5840,7 +6215,7 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox','pursuit'].indexOf(phase);
+  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox','pursuit','stand'].indexOf(phase);
   if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
     elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
