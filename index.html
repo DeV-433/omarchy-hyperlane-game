@@ -57,8 +57,8 @@
     background:repeating-linear-gradient(-55deg,#ff376e 0 4px,transparent 4px 7px); }
   #anomaly { letter-spacing:.18em; }
   #anomaly svg { display:block; width:100%; margin:.35em auto; filter:drop-shadow(0 0 12px #ff194877); }
-  .phase-level { display:flex; align-items:center; justify-content:center; gap:1em; letter-spacing:.42em; }
-  .phase-level::before, .phase-level::after { content:""; height:1px; width:16%; background:#ff588b; }
+  .phase-stage { display:flex; align-items:center; justify-content:center; gap:1em; letter-spacing:.42em; }
+  .phase-stage::before, .phase-stage::after { content:""; height:1px; width:16%; background:#ff588b; }
   body:has(.screen.show) #phase { visibility:hidden; }
   #banner { position:fixed; left:50%; translate:-50%; top:21%; white-space:nowrap;
     color:var(--double); font:italic 900 clamp(20px,5vmin,52px)/1 sans-serif; letter-spacing:-.025em;
@@ -296,7 +296,7 @@
 <div id="phase" hidden>
   <div id="warning"><span>UNAUTHORIZED DISTANCE</span> EXCEEDED</div>
   <div id="anomaly">
-    <div class="phase-level">LEVEL 11</div>
+    <div class="phase-stage">STAGE 11</div>
     <svg viewBox="0 0 644 98" aria-label="ANOMALY" role="img">
       <defs>
         <linearGradient id="plasma" x2="0" y2="1">
@@ -436,7 +436,7 @@
       <div><dt><span id="over-best"></span><span>Best</span></dt><dd id="over-record"></dd></div>
       <div><dt>Distance</dt><dd id="over-distance"></dd></div>
       <div><dt>Shards</dt><dd id="over-shards"></dd></div>
-      <div><dt>Level</dt><dd id="over-level"></dd></div>
+      <div><dt>Stage</dt><dd id="over-stage"></dd></div>
     </dl>
     <div class="actions" id="over-actions">
       <button class="primary" data-key="Space"><kbd id="retry-key" data-pad="A">SPACE</kbd>PLAY AGAIN</button>
@@ -942,14 +942,14 @@ let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
 const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
-const FAULT_END = POLARITY_END + 35;
-const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END];
-const FINAL_TIER = LEVEL_START.length-1;
+const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35;
+const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END];
+const FINAL_TIER = STAGE_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
   mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6),
-  mix('red','#ff622e',.67)
+  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1156,7 +1156,7 @@ function drawCity(vd) {
       const {x,width,height,offset,bounds} = blocks[first+i-(wrapped ? blocks.length : 0)];
       const z = scroll+offset - (wrapped ? CITY_LOOP : 0) - 210;
       // Sink the far silhouette into the haze before it wraps behind us.
-      const y = -18*height*rise(-z,130,204);
+      const y = -18*height*rise(-z,130,204)+sideTracks.position.y*.48;
       buildingBounds.min.set(bounds.min.x,y+bounds.min.y,z+bounds.min.z);
       buildingBounds.max.set(bounds.max.x,y+bounds.max.y,z+bounds.max.z);
       if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
@@ -1907,7 +1907,7 @@ function startFaultLine() {
   const rng = randomStream(_seed ^ 0xfee156);
   const entry = dist-(elapsed-POLARITY_END)*speed;
   // Semi-implicit integration lands on the first tick at or after this root.
-  const flight = Math.ceil((2*JUMP_V/GRAVITY-STEP)/STEP)*STEP;
+  const flight = flightTime();
   let path = 0, jumps = 0;
   for (const [at,kind] of faultPattern) {
     const centre = entry+speed*at;
@@ -1955,6 +1955,12 @@ function updateFaults() {
 }
 
 function missingDeck(x,d) {
+  if (elapsed>=FAULT_END && elapsed<FREEFALL_END) {
+    const voidSpan = cuts.find(c=>d>=c.from && d<c.to);
+    if (!voidSpan) return null;
+    const pad = ferryAt(d);
+    return pad && Math.abs(x-ferryX(pad,dist))<=1.3 ? null : voidSpan;
+  }
   if (elapsed<POLARITY_END || elapsed>=FAULT_END) return null;
   const lane = Math.round(x/LANE);
   return cuts.find(c=>c.lane===lane && d>=c.from && d<c.to &&
@@ -1962,10 +1968,12 @@ function missingDeck(x,d) {
 }
 
 function loseSupport(cut) {
-  // The shield throws the cube a few metres beyond the far lip. Require
-  // support across all lanes so steering during the rescue stays safe.
-  const target = cut.to+5;
-  if (power.shield && !cuts.some(c=>target>=c.from && target<c.to)) {
+  // Land on the closest platform with room to recover, or the solid road
+  // after the gap. Lock the rescue lane until the cube is back on deck.
+  const pad = flights.find(f=>f.pad && f.pad.from<cut.to && f.pad.to>dist+23)?.pad;
+  const target = pad ? Math.max(dist+15,pad.from+8) : cut.to+5;
+  if (power.shield && (pad || !cuts.some(c=>target>=c.from && target<c.to))) {
+    if (pad) lane = pad.path;
     power.shield = false;
     rescueEnd = target;
     grounded = false;
@@ -2062,6 +2070,149 @@ function drawFall() {
   if (!director.fixed) camera.lookAt(px,-8*t,-6);
 }
 
+// Freefall. Each crossing is centred on a gap. Its destination is either
+// a one-lane ferry or the full road at the end of a chain.
+const flights = [], airTarget = new THREE.Vector3(), aerialAim = new THREE.Vector3();
+let nextFlight, ferryTiles, landingFrame, steerArrow, sideTracks, carryX;
+const flightTime = () => Math.ceil((2*JUMP_V/GRAVITY-STEP)/STEP)*STEP;
+
+function startFreefall() {
+  cuts.length = faults.length = flights.length = nextFlight = carryX = 0;
+  const rng = randomStream(_seed ^ 0x1631bc);
+  const entry = dist-(elapsed-FAULT_END)*speed;
+  const half = .18*speed;
+  function chain(times,targets) {
+    cuts.push({lane:null,from:entry+times[0]*speed-half,to:entry+times.at(-1)*speed+half});
+    for (let i=0;i<times.length;i++) {
+      const at = times[i], centre = entry+at*speed;
+      const source = targets[i-1] ?? 0, path = targets[i] ?? 0;
+      const pad = i<targets.length ? {
+        from:centre+half,to:entry+times[i+1]*speed-half,centre,path,
+        start:source===path ? (rng()<.5 ? -1 : 1) : source
+      } : null;
+      flights.push({at,centre,source,path,pad,lit:false,first:i===0});
+    }
+  }
+  const side = rng()<.5 ? -1 : 1;
+  chain([5.6,8.85,11.3],[0,side]);
+  chain([14.75,17.15,19.45,21.6],[-side,0,side]);
+  chain([24.75,26.65,28.55,30.45,32.35],[side,0,rng()<.5 ? -1 : 1,0]);
+}
+
+// Evaluate the same trajectory at the current or predicted course distance.
+// The return drift settles before the next takeoff.
+function ferryX(pad,d) {
+  const progress = rise(d,pad.centre-57,pad.centre+23);
+  const drift = rise(d,pad.centre+23,pad.centre+38)*(1-rise(d,pad.centre+38,pad.to-18));
+  return LANE*THREE.MathUtils.lerp(pad.start,pad.path,progress)+.55*(pad.start-pad.path)*drift;
+}
+
+function ferryAt(d) {
+  return flights.find(f=>f.pad && d>=f.pad.from && d<f.pad.to)?.pad;
+}
+
+function updateFreefall() {
+  // Keep the current landing highlighted until the runner has touched down.
+  let f = flights[nextFlight];
+  if (!f) return;
+  if (dist>f.centre+speed*.18 && grounded) f = flights[++nextFlight];
+  if (!f) return;
+  const left = (f.centre-dist)/speed;
+  if (!f.lit && left<2.3) {
+    f.lit = true;
+    effect('tick',1.3);
+    for (let i=0;i<5;i++) {
+      const shard = place('shard',f.path,f.centre+17+i*3,.8);
+      shard.pad = f.pad;
+    }
+    if (f.first) {
+      const arc = (f.path || -1)*18;
+      const pose = {orbit:arc,lift:3.75,back:1.65,focus:.32,tilt:-5};
+      director.play([{at:1.3,...pose},{at:2.78,...pose}],
+        {start:FAULT_END+f.at-2.3,subject:aerialAim,returnTime:.7});
+    }
+  }
+  if (f.lit) {
+    // Remaining ticks until the simulated jump crosses deck height.
+    const v = vy-GRAVITY*STEP/2;
+    const remaining = Math.ceil((v+Math.sqrt(v*v+2*GRAVITY*py))/(GRAVITY*STEP))*STEP;
+    const landing = grounded ? f.centre+speed*flightTime()/2 : dist+speed*remaining;
+    const x = f.pad ? ferryX(f.pad,landing) : f.path*LANE;
+    airTarget.set(x,.08,dist-landing);
+    // Hold the first landing during the ease out, even after the next
+    // platform has lit up further down the course.
+    if (f.first) aerialAim.copy(airTarget);
+  }
+}
+
+function buildFreefall() {
+  ferryTiles = dynamicInstances(assembly((plate,add)=>{
+    plate(0,-.39,0,2.66,.77,.99,iron);
+    plate(0,-.1,0,2.44,.2,.97,DARK ? steel : alloy);
+    plate(0,-.79,0,1.8,.17,.77,signals.runner,0,1.6);
+    for (const s of [-1,1]) {
+      plate(s*1.22,.015,0,.15,.05,.98,signals.runner,0,2.3);
+      plate(s*1.36,-.42,0,.12,.38,.64,rubber);
+      for (let i=-1;i<=1;i++) plate(s*1.03,.015,i*.112,.1,.035,.06,enamel,0,1.8);
+    }
+  }),painted,82);
+  landingFrame = new THREE.Mesh(assembly(plate=>{
+    for (const s of [-1,1]) {
+      plate(0,0,s*2.4,2.52,.09,.22,enamel,0,2.3);
+      for (const k of [-1,1]) {
+        plate(s*1.22,0,k*1.74,.11,.08,1.42,enamel,0,2.3);
+        plate(s*1.22,.38,k*2.4,.09,.72,.09,amber,0,2.4);
+      }
+    }
+  }),painted);
+  steerArrow = new THREE.Mesh(assembly((plate,add)=>{
+    for (const s of [-1,1]) add(new THREE.BoxGeometry(.74,.155,.18)
+      .rotateZ(-s*.68).translate(.24,s*.22,0),amber,2.5);
+    plate(-.22,0,0,1.1,.15,.17,amber,0,2.5);
+  }),painted);
+  steerArrow.position.y = 1.8;
+  landingFrame.add(steerArrow);
+  scene.add(landingFrame,ferryTiles);
+}
+
+function drawFreefall() {
+  const t = elapsed-FAULT_END;
+  const high = rise(t,0,3)*(1-rise(t,33,35));
+  sideTracks.position.y = trains.position.y = -19*high;
+  ground.position.y -= 18*high;
+  ferryTiles.count = 0;
+  landingFrame.visible = false;
+  if (t>=0 && t<35) {
+    for (const {pad} of flights) {
+      if (!pad || pad.from>dist+185 || pad.to<dist-26) continue;
+      const x = ferryX(pad,dist), n = Math.ceil((pad.to-pad.from)/4);
+      const size = (pad.to-pad.from)/n;
+      for (let i=0;i<n;i++) {
+        const z = dist-pad.from-size*(i+.5);
+        if (z>=-190 && z<30) ferryTiles.setMatrixAt(ferryTiles.count++,
+          _m.makeScale(1,1,size).setPosition(x,0,z));
+      }
+    }
+    const f = flights[nextFlight];
+    if (!falling && f?.lit) {
+      landingFrame.visible = true;
+      landingFrame.position.copy(airTarget);
+      const dir = f.path-lane;
+      steerArrow.visible = !!dir;
+      steerArrow.rotation.z = dir<0 ? Math.PI : 0;
+      const hint = dir ? (dir<0 ? 'LEFT' : 'RIGHT') : 'HOLD LANE';
+      gravityHint(rescueEnd ? 'SHIELD' : grounded ? 'JUMP AT THE ARROWS' : 'IN FLIGHT',
+        dir && grounded ? 'THEN STEER '+hint : hint,false);
+      const z = dist-f.centre+speed*flightTime()/2;
+      if (z<6) for (let l=-1;l<=1;l++) {
+        if (f.first || l===f.source) placeInstance(launchPads,l*LANE,0,z);
+      }
+    } else if (t<3.15) gravityHint('16  /  FREEFALL','LAND INSIDE THE WHITE FRAME',false);
+  }
+  uploadInstances(ferryTiles);
+  uploadInstances(launchPads);
+}
+
 function buildPanels() {
   const tile = assembly(plate => {
     plate(0,-.39,0,LANE,.58,1,iron);
@@ -2092,12 +2243,11 @@ function panelStrip(l,from,to) {
 
 function drawPanels() {
   drawFaults();
-  const broken = elapsed>=POLARITY_END && elapsed<FAULT_END || cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
+  const broken = elapsed>=POLARITY_END && elapsed<FREEFALL_END || cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
   track.visible = rails.visible = dashes.visible = !broken;
   ground.position.y = broken ? -28 : -.02;
   panels.visible = lips.visible = broken;
   uploadInstances(pylons);
-  uploadInstances(launchPads);
   if (!broken) {
     fractures.visible = false;
     return;
@@ -2616,7 +2766,7 @@ function buildRunway() {
   map.anisotropy = Math.min(4,grid.anisotropy);
   map.repeat.y = 5;
   // Draw the seams and banks first, then extend the same draw call to
-  // cover the outer lanes at level four and the centre lane at seven.
+  // cover the outer lanes at stage four and the centre lane at seven.
   const points = [], uvs = [], shades = [], indices = [];
   function band(x1,x2,height,u1,u2) {
     for (let i=0;4*i-72<=DECK_BACK;i++) {
@@ -2664,10 +2814,10 @@ function lightLanes(group,strength) {
 function drawSpeed(effects,surge) {
   runway.visible = wind.visible = effects && launch > 0;
   if (!wind.visible) return;
-  // Build between level changes, including the longer run from six to seven.
-  const level = tier >= MAX_HEAT ? MAX_HEAT : tier +
-    (elapsed-LEVEL_START[tier])/(LEVEL_START[tier+1]-LEVEL_START[tier]);
-  const progress = .48*(speed-14)/32 + .52*level/MAX_HEAT;
+  // Build between stage changes, including the longer run from six to seven.
+  const stage = tier >= MAX_HEAT ? MAX_HEAT : tier +
+    (elapsed-STAGE_START[tier])/(STAGE_START[tier+1]-STAGE_START[tier]);
+  const progress = .48*(speed-14)/32 + .52*stage/MAX_HEAT;
   const steady = (.2+progress*.8)*launch;
   const drive = Math.min(1,steady+.24*surge*launch);
   const u = wind.material.uniforms;
@@ -2681,7 +2831,7 @@ function drawSpeed(effects,surge) {
   runway.material.map.offset.y = (dist%16)/16;
   runway.material.opacity = (.24+.76*drive)*launch;
   runway.material.color.copy(tierCol).multiplyScalar(DARK ? .72+drive*1.42 : .6);
-  // Heat eases toward the zero-based level. Brief boosts never unlock a lane.
+  // Heat eases toward the zero-based stage. Brief boosts never unlock a lane.
   lightLanes(sideLanes,.6*rise(heat,2,2.95) + .4*rise(heat,3,3.95));
   lightLanes(centreLane,rise(heat,5,MAX_HEAT-.05));
   const geometry = runway.geometry;
@@ -2797,7 +2947,8 @@ function buildTransit() {
       plate(s*8.25,1.26,-84,1.62,.12,204,steel);
     }
   });
-  scene.add(new THREE.Mesh(tracks,painted));
+  sideTracks = new THREE.Mesh(tracks,painted);
+  scene.add(sideTracks);
   const carriage = expressRoof => assembly(plate => {
     plate(0,0,0,1.62,1.35,7.36,steel,.24);
     plate(0,.07,0,1.66,.66,7.38,rubber,.15);
@@ -2853,7 +3004,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < FAULT_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < FREEFALL_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -2898,7 +3049,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
 // ---- night tunnels -----------------------------------------------------------------
 // Plan in seconds, then pin the two portals to the road. Speed only rises,
 // so using entry speed for the length rounds the time inside down. Leave
-// four seconds of open road before the next level, even on the shortest tier.
+// four seconds of open road before the next stage, even on the shortest tier.
 const BAY = 12, MAX_TUNNEL_SECONDS = 8.5;
 const tunnelSeed = _seed ^ 0x6c8e9cf5;
 let tunnelRandom = randomStream(tunnelSeed);
@@ -2914,8 +3065,8 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < FAULT_END) {
-    if (tier === FINAL_TIER) nextTunnel = FAULT_END;
+  if (elapsed >= ANOMALY_AT && elapsed < FREEFALL_END) {
+    if (tier === FINAL_TIER) nextTunnel = FREEFALL_END;
     return null;
   }
   if (railPickup) {
@@ -2925,7 +3076,7 @@ function planTunnel() {
   const endless = tier === FINAL_TIER;
   if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
   const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
-  const end = LEVEL_START[tier+1];
+  const end = STAGE_START[tier+1];
   const margin = end === ANOMALY_AT ? 8 : 4;
   const latest = endless ? 16 : end-elapsed-margin-duration;
   if (latest < 7) return null;
@@ -3498,7 +3649,7 @@ function build() {
   buildWind();
   buildRunway();
 
-  // A ring that sweeps out on a level up or a power-up.
+  // A ring that sweeps out on a stage change or a power-up.
   wave = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64), new THREE.MeshBasicMaterial({ color: col('accent'), transparent: true, opacity: 0, side: THREE.DoubleSide, forceSinglePass:true, depthWrite: false }));
   wave.rotation.x = -Math.PI / 2;
   wave.position.y = 0.06;
@@ -3526,7 +3677,7 @@ function build() {
   jets.add(arcs);
   scene.add(jets);
 
-  // What the cube wears: power-up gear, and more as the levels climb.
+  // What the cube wears: power-up gear, and more as the stages climb.
   shieldMesh = makeShield();
   shieldMesh.visible = false;
   scene.add(shieldMesh);
@@ -3554,6 +3705,7 @@ function build() {
   buildFork();
   buildPanels();
   buildFaults();
+  buildFreefall();
   if (DARK) {
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
@@ -3675,9 +3827,9 @@ function place(type, laneIdx, d, y = 0) {
 const HIT = { charge:[1.05,1.8,0,.6], block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
 
 function speedAt(seconds) {
-  // Keep the original curve through level 7, then gain 1.2 m/s per
-  // 20-second level. Level 10 continues gently to the existing speed cap.
-  if (seconds >= LEVEL_START[6]) return Math.min(46,40.8 + (seconds-LEVEL_START[6])*.06);
+  // Keep the original curve through stage 7, then gain 1.2 m/s per
+  // 20-second stage. Stage 10 continues gently to the existing speed cap.
+  if (seconds >= STAGE_START[6]) return Math.min(46,40.8 + (seconds-STAGE_START[6])*.06);
   return 14 + Math.min(seconds,60)*.34 + Math.max(0,seconds-60)*.08;
 }
 
@@ -3740,8 +3892,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < FAULT_END-.2) {
-    nextRow = dist + (FAULT_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < FREEFALL_END-.2) {
+    nextRow = dist + (FREEFALL_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -3757,7 +3909,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= FAULT_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= FREEFALL_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -3792,8 +3944,9 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
-  nextMachine = Infinity; // Practice may start in the previous level's exit.
+  nextMachine = Infinity; // Practice may start in the previous stage's exit.
   cuts.length = faults.length = 0;
+  flights.length = nextFlight = carryX = 0;
   nextFault = rescueEnd = 0;
   falling = false;
   tookCeiling = false;
@@ -3819,7 +3972,7 @@ function reset() {
   dist = 0; speed = 14; elapsed = 0; shards = 0; combo = 0; comboTimer = 0; milestone = 1000; lastKind = null;
   nextRow = 55;
   nextPowerD = 260;
-  nextRare = LEVEL_START[2];
+  nextRare = STAGE_START[2];
   expressExit = -Infinity;
   railPickup = null;
   power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }; invuln = 0;
@@ -3886,12 +4039,13 @@ function grabPower(type, x, y) {
   } else effect(type);
 }
 
-function levelUp(next) {
+function stageUp(next) {
   tier = next;
-  if (LEVEL_START[next] === PHANTOM_END) startReversal();
-  if (LEVEL_START[next] === REVERSAL_END) startPolarity();
-  if (LEVEL_START[next] === POLARITY_END) startFaultLine();
-  if (LEVEL_START[next] === ECHO_AT) {
+  if (STAGE_START[next] === PHANTOM_END) startReversal();
+  if (STAGE_START[next] === REVERSAL_END) startPolarity();
+  if (STAGE_START[next] === POLARITY_END) startFaultLine();
+  if (STAGE_START[next] === FAULT_END) startFreefall();
+  if (STAGE_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
     phantomRandom = randomStream(phantomSeed ^ 12);
@@ -3900,7 +4054,7 @@ function levelUp(next) {
   }
   flashWave(tierColors[tier]);
   impulse(.23,1); chargeFlash = .6;
-  if (LEVEL_START[next] === ANOMALY_AT) {
+  if (STAGE_START[next] === ANOMALY_AT) {
     effect('smash',.65);
     effect('level',.82);
   } else effect('level');
@@ -4312,9 +4466,9 @@ function directCamera(dt,ride,surge,wipedOut,blend) {
     }
   }
   camera.updateProjectionMatrix();
-  // Ease in over the opening seconds, then add .15 px per level up to six.
+  // Ease in over the opening seconds, then add .15 px per stage up to six.
   edgeMotion.z = moving && state === 'playing' ?
-    rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
+    rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/STAGE_START[5])) : 0;
   edgeMotion.w = .5-director.x*.013;
 }
 
@@ -4398,9 +4552,9 @@ function update(dt) {
     }
   }
   let newTier = tier;
-  while (newTier < FINAL_TIER && elapsed >= LEVEL_START[newTier+1]) newTier++;
+  while (newTier < FINAL_TIER && elapsed >= STAGE_START[newTier+1]) newTier++;
   if (newTier > tier) {
-    levelUp(newTier);
+    stageUp(newTier);
     tunnel = planTunnel();
   } else if (tunnel && dist > tunnel.exit+48) {
     tunnel = null;
@@ -4412,7 +4566,7 @@ function update(dt) {
 
   const move = Math.sign(laneBuffer);
   laneBuffer -= move;
-  if (!power.rail && move && Math.abs(lane + move) <= 1) {
+  if (!power.rail && !(rescueEnd && flights.length) && move && Math.abs(lane + move) <= 1) {
     lane += move;
     impulse(.06,.24);
     effect('lane',1 + .08*move,.55*move);
@@ -4446,6 +4600,11 @@ function update(dt) {
   if (riding) {
     const origin = power.rail > TRANSFER ? launchX : 0;
     px = THREE.MathUtils.lerp(origin,RAIL_X,railBlend());
+  } else if (flights.length && elapsed<FREEFALL_END) {
+    const pad = grounded && ferryAt(dist);
+    const offset = pad ? ferryX(pad,dist)-pad.path*LANE : 0;
+    px = THREE.MathUtils.damp(px-carryX,lane*LANE,20,dt)+offset;
+    carryX = offset;
   } else px = THREE.MathUtils.damp(px, lane * LANE, 20, dt);
   if (!grounded) {
     vy -= GRAVITY * dt;
@@ -4477,8 +4636,9 @@ function update(dt) {
   updatePhantoms();
   updateReversal(elapsed-PHANTOM_END,dt);
   updatePolarity(elapsed-REVERSAL_END,dt);
-  if (elapsed>=POLARITY_END && elapsed<FAULT_END) {
-    updateFaults();
+  if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) {
+    if (elapsed<FAULT_END) updateFaults();
+    else updateFreefall();
     const gap = grounded && missingDeck(px,dist);
     if (gap) {
       loseSupport(gap);
@@ -4492,6 +4652,7 @@ function update(dt) {
   let pull = 0;
   let dirty = false;
   for (const o of live) {
+    if (o.pad) o.x = ferryX(o.pad,dist);
     if (o.railTime) o.d = dist + (o.railTime-POWER_TIME.rail+power.rail)*ROOF_SPEED;
     const z = dist - o.d;
     if (o === railPickup && z >= 1 && !power.rail) railPickup = null;
@@ -4568,7 +4729,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= FAULT_END) {
+    if (crossing < -5.65 || elapsed >= FREEFALL_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -4687,7 +4848,7 @@ function draw(dt) {
     magnetRing.scale.set(ringRadius,ringRadius,.55);
   }
 
-  // Level gear: a spinning shell from level 3, orbiting satellites from level 2.
+  // Stage gear: a spinning shell from stage 3, orbiting satellites from stage 2.
   shell.visible = !wipedOut && heat > 1 && !power.shield && !boosted;
   if (shell.visible) {
     shell.material.opacity = Math.min(heat-1,1)*.85;
@@ -4716,7 +4877,7 @@ function draw(dt) {
   // Time the change in seconds so it stays crisp even at maximum speed.
   const shade = tunnel ? rise((dist-tunnel.entry)/speed,-.12,.22)*
     (1-rise((dist-tunnel.exit)/speed,-.09,.24)) : 0;
-  // The world warms to the level's colour.
+  // The world warms to the stage's colour.
   const tint = heat * (DARK ? 0.006 : 0.008);
   scene.background.copy(backgroundColor).lerp(tierCol, tint);
   scene.fog.color.copy(scene.background).lerp(fogTint,DARK ? .13 : .35);
@@ -4749,14 +4910,16 @@ function draw(dt) {
     wave.material.opacity = (1 - waveT) * 0.8;
   }
 
-  const readout = `LV ${tier+1}   /   ${Math.floor(dist)} M`;
+  const readout = `STAGE ${tier+1}   /   ${Math.floor(dist)} M`;
   if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
 
   // Give a short lead so the first gem meets the cube at takeoff.
   const gap = faults[nextFault];
   const untilGap = gap ? (gap.centre-dist)/speed : Infinity;
   const jumpGap = gap?.kind==='jump' && untilGap<=gap.early && untilGap>=gap.late;
-  const cueJump = playing && grounded && (jumpGap || ride === 1 && RAIL_JUMPS.some(t => {
+  const flight = flights[nextFlight];
+  const jumpFerry = flight && (flight.centre-dist)/speed>=.21 && (flight.centre-dist)/speed<=.49;
+  const cueJump = playing && grounded && (jumpGap || jumpFerry || ride === 1 && RAIL_JUMPS.some(t => {
     const until = t - (POWER_TIME.rail-power.rail);
     return until > -.08 && until < .26;
   }));
@@ -4862,6 +5025,7 @@ function draw(dt) {
   drawAnomaly(crossing,still);
   drawReversal(elapsed-PHANTOM_END,cy,gravity);
   drawPanels();
+  drawFreefall();
 }
 
 // =============================================================================
@@ -5104,10 +5268,10 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  const practice = ['anomaly','echo','reversal','polarity','fault'].indexOf(phase);
+  const practice = ['anomaly','echo','reversal','polarity','fault','freefall'].indexOf(phase);
   if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
-    elapsed = LEVEL_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
+    elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
     heat = MAX_HEAT;
     tierCol.copy(tierColors[tier]);
     speed = speedAt(elapsed);
@@ -5137,7 +5301,7 @@ function endRound() {
   $('over-record').textContent = formatScore(best ?? 0);
   $('over-best').textContent = isBest ? 'New best' : '';
   $('over-distance').textContent = formatScore(dist)+' m';
-  $('over-level').textContent = tier+1;
+  $('over-stage').textContent = tier+1;
   $('over-shards').textContent = formatScore(shards);
   show('over');
   if (!reducedMotion.matches) $('over').classList.add('reveal');

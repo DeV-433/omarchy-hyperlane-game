@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
-From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals after the Level 12 encounter.
+From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. Tunnels can return at random intervals after the Stage 12 encounter.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -87,7 +87,7 @@ Lane changes pan toward the direction you move. Wind builds as you accelerate an
 
 Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences passing trains. The train you board during Rail Rider stays visible.
 
-Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
+Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and stage changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
 
 As you enter a tunnel, the music gradually gets quieter and loses its high frequencies. It brightens again as daylight returns. Short echoes bounce between the walls after jumps, pickups and impacts. Wind and trains get a subtler echo so you can still hear individual cues.
 
@@ -125,11 +125,12 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 
 | Start near | Practice URL | Lead time |
 |---|---|---|
-| Level 11 · First Contact | `index.html#seed=45&phase=anomaly` | 6 seconds |
-| Level 12 · Echo Chamber | `index.html#seed=45&phase=echo` | 2 seconds |
-| Level 13 · Reversal | `index.html#seed=45&phase=reversal` | 2 seconds |
-| Level 14 · Polarity | `index.html#seed=45&phase=polarity` | 2 seconds |
-| Level 15 · Fault Line | `index.html#seed=45&phase=fault` | 2 seconds |
+| Stage 11 · First Contact | `index.html#seed=45&phase=anomaly` | 6 seconds |
+| Stage 12 · Echo Chamber | `index.html#seed=45&phase=echo` | 2 seconds |
+| Stage 13 · Reversal | `index.html#seed=45&phase=reversal` | 2 seconds |
+| Stage 14 · Polarity | `index.html#seed=45&phase=polarity` | 2 seconds |
+| Stage 15 · Fault Line | `index.html#seed=45&phase=fault` | 2 seconds |
+| Stage 16 · Freefall | `index.html#seed=45&phase=freefall` | 2 seconds |
 
 ### Obstacles
 
@@ -151,7 +152,7 @@ Watch for pairs of sentinels with one open lane, zig-zags, and rows with all thr
 - Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
 - Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
 - A fatal hit freezes the course. The cube’s armour breaks away in slow motion as sparks bounce across the road. With a moving camera, each crash randomly picks a three-quarter view, a low trackside shot, a high angle or a visor close-up. You never get the same angle twice in a row.
-- **WIPEOUT** shows your score, best, distance, shards and level along the bottom.
+- **WIPEOUT** shows your score, best, distance, shards and stage along the bottom.
 - Press <kbd>Space</kbd> or tap to retry immediately, even during the crash. Turn off **Motion effects** or use your system’s reduced-motion setting to skip straight to the still frame.
 
 ### Power-ups
@@ -166,7 +167,7 @@ Timed power-ups show the remaining seconds and sound warning tones during the fi
 | **Overdrive** · rare | Lightning bolt | For 6 seconds, smash through machines for 100 points each. You reach 1.5× speed and ease back to normal over the final second. |
 | **Rail Rider** · rare | Ladder-shaped rails | Ride the left train for 8 seconds. Jump through four arcs of violet shards worth 75 points each, then land automatically in the clear centre lane. |
 
-From level 3, each eligible pickup has an 8% chance of being rare. Both rare powers share a 90-second cooldown, even if you miss the pickup. When a tunnel would block the ride, a rare roll gives you Overdrive. Both powers preserve a carried Shield.
+From stage 3, each eligible pickup has an 8% chance of being rare. Both rare powers share a 90-second cooldown, even if you miss the pickup. When a tunnel would block the ride, a rare roll gives you Overdrive. Both powers preserve a carried Shield.
 
 **Overdrive** turns the cube racing red with white stripes, extra armour, a gold glare and twin lightning trails. Aim for the machines. You have one second of protection after the boost ends to line up your next dodge.
 
@@ -176,41 +177,43 @@ The bottom of the screen shows each active power-up. Timed powers have a countdo
 
 To try the rare powers in practice, open `index.html#seed=192` for Overdrive in the centre lane near 906 m or `index.html#seed=151` for Rail Rider in the left lane near 874 m.
 
-### Levels
+### Stages
 
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s |
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
-**Level 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Follow the trail for a Shield, or ×2 Score if you already have one.
+**Stage 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Follow the trail for a Shield, or ×2 Score if you already have one.
 
-**Level 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. The Phantoms dissolve before the next tunnel.
+**Stage 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. The Phantoms dissolve before the next tunnel.
 
-**Level 13 · Reversal** — At 4 minutes 50 seconds, two arcs of light guide you from the floor to the ceiling. The transfer is automatic. Left and right still follow the screen. Jump away from the deck to clear orange rollers and slide against it to pass the violet presses. Follow the gold shards through the red machines. A Magnet or ×2 Score appears after the first slide.
+**Stage 13 · Reversal** — At 4 minutes 50 seconds, two arcs of light guide you from the floor to the ceiling. The transfer is automatic. Left and right still follow the screen. Jump away from the deck to clear orange rollers and slide against it to pass the violet presses. Follow the gold shards through the red machines. A Magnet or ×2 Score appears after the first slide.
 
 In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep the horizon steady, so you'll see the cube hanging upside down. The cube returns to the floor for one last jump and slide.
 
-**Level 14 · Polarity** — At 5 minutes 20 seconds the tunnel splits into two routes. Steer through the cyan double arrow for the ceiling route and five extra shards. The amber bars keep you on the floor. The cyan gate can appear on either side. Both routes rejoin before three cyan gates automatically lift you over a broken section of road.
+**Stage 14 · Polarity** — At 5 minutes 20 seconds the tunnel splits into two routes. Steer through the cyan double arrow for the ceiling route and five extra shards. The amber bars keep you on the floor. The cyan gate can appear on either side. Both routes rejoin before three cyan gates automatically lift you over a broken section of road.
 
-**Level 15 · Fault Line** — At 5 minutes 50 seconds a stretch of road flashes red, cracks and falls away. Move onto a solid lane by following the gold shards. When all three lanes break, jump at the cyan arrows. The gaps get wider as you go. A Shield can carry you across one missed gap and lands you beyond its far edge. At 6 minutes 25 seconds the endless course resumes under the eclipse.
+**Stage 15 · Fault Line** — At 5 minutes 50 seconds a stretch of road flashes red, cracks and falls away. Move onto a solid lane by following the gold shards. When all three lanes break, jump at the cyan arrows. The gaps get wider as you go. A Shield can carry you across one missed gap and lands you beyond its far edge.
 
-Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
+**Stage 16 · Freefall** — At 6 minutes 25 seconds the road rises above the city. Three chains of moving platforms lead back to the highway. Jump at the cyan arrows, then steer in the air towards the white landing frame. It predicts where the platform will be when you land. The gold arrow shows which way to move. The Directed camera swings out for the first jump in each chain. At 7 minutes the endless course resumes under the eclipse.
 
-Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
+Each stage has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
-A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at level 6. The centre and HUD stay sharp. Fixed camera and reduced motion both disable the blur.
+Between stages, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
 
-Both outer lanes start glowing at level 4 and reach full brightness at level 5. The centre lane starts glowing gold at level 7 and brightens through turquoise and violet before reaching full brightness in warm white at level 10.
+A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at stage 6. The centre and HUD stay sharp. Fixed camera and reduced motion both disable the blur.
 
-The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from level 2, and a spinning wireframe shell appears from level 3. A ring sweeps across the track at each level-up.
+Both outer lanes start glowing at stage 4 and reach full brightness at stage 5. The centre lane starts glowing gold at stage 7 and brightens through turquoise and violet before reaching full brightness in warm white at stage 10.
+
+The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from stage 2, and a spinning wireframe shell appears from stage 3. A ring sweeps across the track at each stage-up.
 
 The title rolls straight into the run. The camera widens as you accelerate. A single cyan strip tracks your turns and flashes amber as you collect shards. It splits into a narrow glare during slides, close calls and power-ups. Collect three shards in a row to trigger the same reaction.
 
 Reduced motion keeps the visor reactions instant and skips the idle sweep. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
 
-The track speeds up quickly for the first minute, then more slowly. From level 7 to level 10, each 20-second stretch adds 1.2 m/s. You reach level 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
+The track speeds up quickly for the first minute, then more slowly. From stage 7 to stage 10, each 20-second stretch adds 1.2 m/s. You reach stage 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
 
 ### Tips
 

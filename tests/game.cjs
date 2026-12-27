@@ -56,10 +56,10 @@ function harness() {
     draw(1/60);
     check(!power.overdrive && invuln > 0 && speed === speedAt(elapsed) &&
       player.geometry === geo.runner && $('p-overdrive').hidden,'overdrive exit');
-    for (const level of [2,5,9]) {
+    for (const stage of [2,5,9]) {
       startRound();
-      tier = level;
-      elapsed = LEVEL_START[tier]+16;
+      tier = stage;
+      elapsed = STAGE_START[tier]+16;
       lane = 1;
       px = LANE;
       nextPowerD = Infinity;
@@ -240,7 +240,7 @@ function harness() {
     tick(.02);
     check($('over').classList.contains('reveal') === !still,'wipeout motion preference');
     check($('over-score').textContent === formatScore(score) && $('over-record').textContent === formatScore(best) &&
-      $('over-distance').textContent === formatScore(dist)+' m' && $('over-level').textContent === String(tier+1) &&
+      $('over-distance').textContent === formatScore(dist)+' m' && $('over-stage').textContent === String(tier+1) &&
       $('over-shards').textContent === String(shards),'wipeout stats');
     check(wreck.time === (still ? FREEZE : .02),'impact timing');
     tick(.1);
@@ -478,12 +478,12 @@ function harness() {
       const visible = live.filter(o => o.type === type);
       check(obstacles[type].count + distant[type].count === visible.length,'machine detail transition');
     }
-    // Sample within each level, including the extra 20 seconds in level six.
+    // Sample within each stage, including the extra 20 seconds in stage six.
     const gusts = wind.material.uniforms;
     let strength = 0, height = 0, radius = 0;
     launch = 1;
     for (const seconds of [2,12,28,45,65,88,100,123,139,145,165,185,200,240]) {
-      tier = LEVEL_START.findLastIndex(t => seconds >= t);
+      tier = STAGE_START.findLastIndex(t => seconds >= t);
       elapsed = seconds;
       speed = speedAt(seconds);
       draw(STEP);
@@ -506,18 +506,18 @@ function harness() {
       // Read the drawn vertices, so an unlit centre cannot pass just
       // because its target brightness was set correctly.
       const {attributes:{color},drawRange,index} = runway.geometry;
-      for (let level=3;level<=10;level++) {
-        const outer = level < 4 ? 0 : level === 4 ? .6 : 1, centre = level >= 7;
-        tier = heat = level-1;
+      for (let stage=3;stage<=10;stage++) {
+        const outer = stage < 4 ? 0 : stage === 4 ? .6 : 1, centre = stage >= 7;
+        tier = heat = stage-1;
         draw(0);
         const count = centre ? index.count : outer ? centreLane.start : sideLanes.start;
-        check(drawRange.count === count,'lane lighting range at level '+level);
+        check(drawRange.count === count,'lane lighting range at stage '+stage);
         const right = sideLanes.end-1, left = right-(sideLanes.end-sideLanes.first)/2;
         if (outer) check([left,right].every(i => Math.abs(color.getW(i)-outer)<.001),
-          'uneven outer lane light at level '+level);
+          'uneven outer lane light at stage '+stage);
         if (centre) {
           const strength = color.getW(centreLane.end-1);
-          check(strength > lastCentre && (strength === 1) === (level === 10),'centre lane progression');
+          check(strength > lastCentre && (strength === 1) === (stage === 10),'centre lane progression');
           lastCentre = strength;
         }
       }
@@ -972,15 +972,82 @@ function harness() {
         if (i===5) check(rng===random.snapshot(),'faults changed course RNG');
       }
       reach(34.8);
-      check(state==='playing' && grounded && live.some(o=>HIT[o.type]) &&
+      check(state==='playing' && grounded && !live.some(o=>HIT[o.type]) &&
         (timing!=='middle' || shards===80),'missing exit road or shards '+shards);
       invuln = 1;
       reach(35.2);
       draw(1/60);
-      check(track.visible && rails.visible && dashes.visible && !panels.visible &&
-        !pylons.visible && ground.position.y===-.02 && $('gravity').hidden,'road not restored');
+      check(tier===15 && panels.visible && !pylons.visible && flights.length===12,'Freefall handoff');
     }
     check(savedBefore===JSON.stringify(localStorage),'Fault Line changed saves');
+  };
+  window.checkFreefall = () => {
+    const savedBefore = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((FAULT_END+t-elapsed)/STEP));
+    const begin = () => {
+      startRound();
+      draw(0);
+      check(elapsed===383 && !flights.length && !rescueEnd && !landingFrame.visible,'Freefall restart');
+      reach(1);
+      check(tier===15 && flights.length===12 && !tunnel,'Freefall entry');
+    };
+    begin();
+    reach(6);
+    check(state==='over' && falling,'walked across air');
+    begin();
+    power.shield = true;
+    reach(6.4);
+    check(state==='playing' && !rescueEnd && !power.shield && grounded && !missingDeck(px,dist),'ferry rescue');
+    reach(8.5);
+    press('Space');
+    reach(9.4);
+    check(state==='over' && falling,'landed beside moving platform');
+
+    for (const mode of cameraModes) for (const lead of [.47,.35,.23]) {
+      prefs.camera = mode;
+      begin();
+      for (const [i,f] of flights.entries()) {
+        reach(f.at-lead);
+        draw(1/60);
+        check(nextFlight===i && grounded && !$('jump-cue').hidden && landingFrame.visible &&
+          steerArrow.visible===(f.path!==lane) && !tunnel,'jump preview '+i);
+        if (i===0 && mode==='Directed' && lead===.35) {
+          renderScene();
+          const time = elapsed, target = airTarget.clone();
+          key('Escape'); tick(1);
+          check(state==='paused' && elapsed===time && target.equals(airTarget),'moving target on pause');
+          resume();
+        }
+        press('Space');
+        reach(f.at-.05);
+        draw(1/60);
+        if (i===0 || i===3) {
+          check((Math.abs(camera.position.x)>1)===(!reducedMotion.matches && mode==='Directed'),'aerial view');
+        }
+        camera.updateMatrixWorld();
+        for (const marker of [runnerWorld,airTarget]) {
+          const p = marker.clone().project(camera);
+          check(Math.abs(p.x)<1 && Math.abs(p.y)<1 && Math.abs(p.z)<1,'flight framing '+mode+' '+i);
+        }
+        if (lane!==f.path) press(lane<f.path?'ArrowRight':'ArrowLeft');
+        const predicted = dist-airTarget.z, x = airTarget.x;
+        for (let j=0;j<90 && !grounded && state==='playing';j++) steps(1);
+        check(state==='playing' && grounded && !missingDeck(px,dist) && !rescueEnd &&
+          Math.abs(dist-predicted)<.001 && Math.abs(x-(f.pad ? ferryX(f.pad,dist) : f.path*LANE))<.001,
+          'touchdown prediction '+mode+' '+lead+' '+i);
+        if (f.pad) {
+          reach(f.at+.83);
+          draw(1/60);
+          check(Math.abs(px-ferryX(f.pad,dist))<.01 && ferryTiles.visible &&
+            ferryTiles.count<=ferryTiles.instanceMatrix.count,'drifting off platform');
+        }
+      }
+      reach(34.8);
+      draw(1/60);
+      check(state==='playing' && nextFlight===12 && !director.shot && !ferryTiles.visible &&
+        (lead!==.35 || shards===60) && live.some(o=>HIT[o.type]),'Freefall exit '+shards);
+    }
+    check(savedBefore===JSON.stringify(localStorage),'Freefall saved progress');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1014,8 +1081,8 @@ function harness() {
     check(lane === -1 && !grounded,'crossing controls');
     steps(185);
     draw(1/60);
-    check(tier === 10 && $('telemetry').textContent.includes('LV 11') &&
-      $('anomaly').style.opacity === '1' && speed === 46,'level 11 reveal');
+    check(tier === 10 && $('telemetry').textContent.includes('STAGE 11') &&
+      $('anomaly').style.opacity === '1' && speed === 46,'stage 11 reveal');
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
@@ -1036,31 +1103,31 @@ function harness() {
     tunnelRandom = () => .99;
     tier = 2;
     elapsed = 40;
-    check(!planTunnel(), 'tunnel forced on every level');
+    check(!planTunnel(), 'tunnel forced on every stage');
     // Exercise the longest tunnel at the latest legal entry on every tier.
     tier = elapsed = 0;
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350];
-    check(tierColors.length === starts.length,'missing level colours');
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385];
+    check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 455) {
+    while (elapsed < 490) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
-      if (elapsed>=POLARITY_END && elapsed<FAULT_END) power.shield = true;
-      const level = tier, before = tunnel;
+      if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) power.shield = true;
+      const stage = tier, before = tunnel;
       update(STEP);
-      if (level !== tier) {
-        check(!before, 'tunnel still present at level change');
-        check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
+      if (stage !== tier) {
+        check(!before, 'tunnel still present at stage change');
+        check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<FAULT_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<FREEFALL_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
       const start = starts[tier], end = starts[tier+1] ?? Infinity;
-      check(elapsed-start >= 6.98 && end-elapsed >= 3.99,'tunnel overlaps level transition');
+      check(elapsed-start >= 6.98 && end-elapsed >= 3.99,'tunnel overlaps stage transition');
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
@@ -1759,6 +1826,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=fault');
       await page.reload();
       await page.evaluate(() => window.checkFaultLine());
+      await page.goto(url + '&seed=45&phase=freefall');
+      await page.reload();
+      await page.evaluate(() => window.checkFreefall());
       await page.close();
     }
     assert.deepEqual(errors, []);
