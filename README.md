@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.6.0
+# Hyperlane v1.7.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -160,7 +160,9 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s |
 
-**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The regular obstacle patterns resume under the eclipse and Level 11 continues indefinitely. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
+**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
+
+**Level 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Ordinary endless play resumes after the 30-second encounter.
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

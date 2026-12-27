@@ -468,6 +468,78 @@ function harness() {
     draw(0);
     check(edgeMotion.z === 0,'blur ignored camera motion setting');
   };
+  function checkFirstContact() {
+    const ghost = phantoms[0];
+    const advance = t => steps(Math.round((ANOMALY_AT+t-elapsed)/STEP));
+    startRound();
+    advance(3);
+    const history = [];
+    for (let i=0;i<495;i++) {
+      if (i === 3) press('ArrowLeft');
+      if (i === 36) press('Space');
+      if (i === 139) press('ArrowRight');
+      if (i === 170) press('ArrowDown');
+      if (i === 193) {
+        const before = recorded;
+        key('Escape');
+        tick(.5);
+        check(recorded === before,'paused history advanced');
+        resume();
+      }
+      steps(1);
+      history.push({x:px,y:py,lane,slide:slideTimer>0});
+      if (i >= 240) {
+        const ref = history[i-240];
+        check(ghost.pose.x === ref.x && ghost.pose.y === ref.y &&
+          ghost.pose.lane === ref.lane && ghost.pose.slide === ref.slide,'two-second replay drift');
+      }
+    }
+    draw(1/60);
+    renderScene();
+    check(ghost.body.visible && ghost.tile.visible && ghost.panel.training,'missing practice pulse');
+    advance(10.2);
+    const locked = ghost.panel;
+    check(locked && !locked.training && locked.d-dist>speed && !tunnel,'short warning');
+    press('ArrowRight');
+    advance(11.45);
+    check(state==='playing' && lane===1 && locked.x===0,'charge tracked the dodge');
+    startRound();
+    advance(11.05);
+    press('Space');
+    advance(11.55);
+    check(state==='playing' && py>0,'jump did not clear plate');
+    startRound();
+    power.shield = true;
+    advance(11.55);
+    check(!power.shield && invuln>0 && state==='playing','single shield hit');
+    advance(14);
+    check(state==='over','unshielded standing hit');
+    startRound();
+    draw(0);
+    check(!recorded && !ghost.pose && !ghost.panel && !ghost.tile.visible &&
+      !ghost.body.visible && $('echo').hidden,'stale Phantom on restart');
+
+    // Replay a full encounter using the marked route. Never grant invulnerability.
+    advance(9.9);
+    const course = random.snapshot();
+    while (state === 'playing' && elapsed < ANOMALY_AT+26) {
+      const panel = ghost.panel;
+      if (panel && panel.d > dist+1) {
+        const shard = live.find(o => o.type==='shard' && o.d===panel.d);
+        check(shard && !live.some(o=>HIT[o.type] && o.d===panel.d && o.x===shard.x),
+          'no open shard lane');
+        const delta = Math.sign(shard.x/LANE-lane);
+        if (delta) press(delta<0?'ArrowLeft':'ArrowRight');
+      }
+      steps(1);
+    }
+    draw(1/60);
+    check(state==='playing' && !ghost.body.visible && !ghost.panel && pulseCount>=7 &&
+      live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
+      'First Contact exit or course RNG');
+    advance(28);
+    check(live.some(o=>HIT[o.type] && o.d>dist+60),'ordinary road did not resume');
+  }
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
     key('Space',' ');
@@ -501,7 +573,8 @@ function harness() {
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
-      live.some(o => HIT[o.type] && o.d > dist+10),'return to gameplay');
+      recorded > 240 && !live.length,'handoff to First Contact');
+    checkFirstContact();
     startRound();
     draw(1/60);
     check(tier === 9 && !eclipse.visible && !aperture.visible && $('phase').hidden &&
@@ -525,13 +598,15 @@ function harness() {
     check(tierColors.length === starts.length,'missing level colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 310) {
+    while (elapsed < 360) {
+      invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       const level = tier, before = tunnel;
       update(STEP);
       if (level !== tier) {
         check(!before, 'tunnel still present at level change');
         check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
       }
+      if (elapsed>=ANOMALY_AT && elapsed<PHANTOM_END) check(!tunnel,'tunnel during Phantom');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -882,6 +957,7 @@ function harness() {
       nextRow = Infinity;
       const entries = [];
       while (elapsed < 280) {
+        invuln = 1;
         update(STEP);
         if (tunnel && tunnel.entry !== entries.at(-1)) entries.push(tunnel.entry);
       }
@@ -1055,7 +1131,7 @@ function harness() {
     }
     for (let i = 0; i < 250; i++) {
       reset();
-      elapsed = 240;
+      elapsed = 320;
       speed = speedAt(elapsed);
       spawnPattern(50);
       const rows = new Map();
