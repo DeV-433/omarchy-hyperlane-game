@@ -874,7 +874,10 @@ function harness() {
       reach(29.75);
       draw(1/60);
       check(state==='playing' && !director.shot && !panels.visible && track.visible &&
-        runnerWorld.y<1 && shards===(upper?25:20) && live.some(o=>HIT[o.type]),'Polarity exit');
+        runnerWorld.y<1 && shards===(upper?25:20) && !live.some(o=>HIT[o.type]),'Polarity exit');
+      reach(30.5);
+      draw(1/60);
+      check(tier===14 && panels.visible && !tunnel && !gravityTunnel.visible,'Fault Line handoff');
       const result = JSON.stringify([elapsed,dist,speed,Math.floor(score)-shards*25]);
       finish ??= result;
       check(finish===result,'route timing or points differed');
@@ -883,6 +886,101 @@ function harness() {
     reach(9);
     check(state==='over' && !tookCeiling,'missed floor roller');
     check(before===JSON.stringify(localStorage),'Polarity changed saves');
+  };
+  window.checkFaultLine = () => {
+    const savedBefore = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((POLARITY_END+t-elapsed)/STEP));
+    const begin = () => {
+      startRound();
+      draw(0);
+      check(elapsed===348 && !falling && !rescueEnd && !cuts.length && !panels.visible,'Fault Line restart');
+      reach(.25);
+      check(tier===14 && speed===46 && !tunnel && faults.length===12,'Fault Line entry');
+    };
+    const point = new THREE.Vector3();
+    begin();
+    const first = faults[0];
+    check(first.stage==='solid','first panel not solid');
+    reach(3.65);
+    draw(1/60);
+    check(first.stage==='cracking' && fractures.visible && !missingDeck(0,first.centre),'first warning');
+    reach(3.9);
+    draw(1/60);
+    check(first.stage==='falling' && !!missingDeck(0,first.centre) &&
+      fractures.visible!==reducedMotion.matches,'first collapse');
+    const frozen = elapsed;
+    key('Escape'); tick(1);
+    check(state==='paused' && first.stage==='falling' && elapsed===frozen,'fall advanced on pause');
+    resume();
+    reach(4.26);
+    draw(1/60);
+    check(first.stage==='gone' && !fractures.visible && !runway.visible && !track.visible &&
+      !rails.visible && !dashes.visible && panels.visible && ground.position.y<0,'gap still filled');
+    reach(5);
+    draw(.25);
+    renderScene();
+    check(state==='over' && falling && !wreck.group.visible && player.position.y<0,'ignored missing support');
+    draw(FREEZE);
+    check(wreck.time===FREEZE && player.position.y<-8,'unfinished fall');
+
+    begin();
+    power.shield = true;
+    reach(4.4);
+    check(rescueEnd>cuts[0].to && !power.shield && !grounded && !missingDeck(px,rescueEnd),'shield launch');
+    press('ArrowDown'); press('ArrowRight');
+    reach(5.55);
+    draw(1/60);
+    check(state==='playing' && grounded && !rescueEnd && !missingDeck(px,dist) && !slideTimer,'shield landing');
+    reach(8);
+    check(state==='over' && falling,'shield saved two falls');
+
+    for (const mode of cameraModes) for (const timing of ['early','middle','late']) {
+      prefs.camera = mode;
+      begin();
+      const rng = random.snapshot();
+      for (const [i,[at,kind]] of faultPattern.entries()) {
+        const event = faults[i];
+        reach(at-.75);
+        const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-event.centre)<.01);
+        check(shard && !tunnel && !railPickup,'missing shard cue '+at);
+        if (lane*LANE!==shard.x) press(shard.x>lane*LANE ? 'ArrowRight' : 'ArrowLeft');
+        if (kind==='jump') {
+          const lead = timing==='middle' ? .35 : timing==='early' ? event.early-STEP : event.late+STEP;
+          reach(at-lead);
+          draw(1/60);
+          check(!$('jump-cue').hidden && launchPads.visible && grounded,'invalid jump prompt '+at);
+          press('Space');
+        }
+        if (kind==='high') { reach(at-.3); press('ArrowDown'); }
+        reach(at);
+        draw(1/60);
+        check(state==='playing' && !power.shield && !rescueEnd && !invuln,'failed '+kind+' '+at+' '+timing);
+        if (kind==='jump') {
+          check(!grounded && py>1 && missingDeck(px,dist) &&
+            !runway.visible,'support leaked into gap');
+          for (const mesh of [shadows,pools]) for (let j=0;j<mesh.count;j++) {
+            const m = mesh.instanceMatrix.array;
+            check(!missingDeck(m[16*j+12],dist-m[16*j+14]),'shadow over missing deck');
+          }
+          if (i===2 && mode==='Directed' && timing==='middle') renderScene();
+        }
+        camera.updateMatrixWorld();
+        point.copy(runnerWorld).project(camera);
+        check(Math.abs(point.x)<1 && Math.abs(point.y)<1 && Math.abs(point.z)<1,'runner left frame');
+        check(panels.count<=panels.instanceMatrix.count && fractures.count<=fractures.instanceMatrix.count,
+          'panel pool overflow');
+        if (i===5) check(rng===random.snapshot(),'faults changed course RNG');
+      }
+      reach(34.8);
+      check(state==='playing' && grounded && live.some(o=>HIT[o.type]) &&
+        (timing!=='middle' || shards===80),'missing exit road or shards '+shards);
+      invuln = 1;
+      reach(35.2);
+      draw(1/60);
+      check(track.visible && rails.visible && dashes.visible && !panels.visible &&
+        !pylons.visible && ground.position.y===-.02 && $('gravity').hidden,'road not restored');
+    }
+    check(savedBefore===JSON.stringify(localStorage),'Fault Line changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -944,19 +1042,20 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350];
     check(tierColors.length === starts.length,'missing level colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 420) {
+    while (elapsed < 455) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
+      if (elapsed>=POLARITY_END && elapsed<FAULT_END) power.shield = true;
       const level = tier, before = tunnel;
       update(STEP);
       if (level !== tier) {
         check(!before, 'tunnel still present at level change');
         check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<POLARITY_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<FAULT_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -1657,6 +1756,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=polarity');
       await page.reload();
       await page.evaluate(() => window.checkPolarity());
+      await page.goto(url + '&seed=45&phase=fault');
+      await page.reload();
+      await page.evaluate(() => window.checkFaultLine());
       await page.close();
     }
     assert.deepEqual(errors, []);

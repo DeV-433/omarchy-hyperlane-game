@@ -121,9 +121,15 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score. Use `index.html#seed=45&phase=echo` to start two seconds before Level 12 or `index.html#seed=45&phase=reversal` to start two seconds before Level 13.
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched.
 
-Open `index.html#seed=45&phase=polarity` to start two seconds before Level 14.
+| Start near | Practice URL | Lead time |
+|---|---|---|
+| Level 11 · First Contact | `index.html#seed=45&phase=anomaly` | 6 seconds |
+| Level 12 · Echo Chamber | `index.html#seed=45&phase=echo` | 2 seconds |
+| Level 13 · Reversal | `index.html#seed=45&phase=reversal` | 2 seconds |
+| Level 14 · Polarity | `index.html#seed=45&phase=polarity` | 2 seconds |
+| Level 15 · Fault Line | `index.html#seed=45&phase=fault` | 2 seconds |
 
 ### Obstacles
 
@@ -172,9 +178,9 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Levels
 
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s |
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
@@ -186,7 +192,9 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep the horizon steady, so you'll see the cube hanging upside down. The cube returns to the floor for one last jump and slide.
 
-**Level 14 · Polarity** — At 5 minutes 20 seconds the tunnel splits into two routes. Steer through the cyan double arrow for the ceiling route and five extra shards. The amber bars keep you on the floor. The cyan gate can appear on either side. Both routes rejoin before three cyan gates automatically lift you over a broken section of road. At 5 minutes 50 seconds the endless course resumes under the eclipse.
+**Level 14 · Polarity** — At 5 minutes 20 seconds the tunnel splits into two routes. Steer through the cyan double arrow for the ceiling route and five extra shards. The amber bars keep you on the floor. The cyan gate can appear on either side. Both routes rejoin before three cyan gates automatically lift you over a broken section of road.
+
+**Level 15 · Fault Line** — At 5 minutes 50 seconds a stretch of road flashes red, cracks and falls away. Move onto a solid lane by following the gold shards. When all three lanes break, jump at the cyan arrows. The gaps get wider as you go. A Shield can carry you across one missed gap and lands you beyond its far edge. At 6 minutes 25 seconds the endless course resumes under the eclipse.
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
