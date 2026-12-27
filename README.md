@@ -87,11 +87,13 @@ Lane changes pan toward the direction you move. Wind builds as you accelerate an
 
 Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences passing trains. The train you board during Rail Rider stays visible.
 
-Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and stage changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
+Press <kbd>C</kbd> and turn on **Music** for the original 30-second synthwave loop. **Blackout Drive**, a darker 60-second instrumental, takes over at stage 11 and runs continuously through stage 20. The opening track returns at Infinity. The music dips for power-ups, shield breaks and stage changes. It resumes where you paused and starts over on a new run.
+
+**Sound effects** controls wind, trains and action cues separately from music. At the Anomaly crossing, a rising turbine hits its peak at the middle ring. Each ring plays a higher pulse. A switching machine makes a sharp electronic zip that moves with it in stereo. Listen for a rush of air on a near miss and a chime as Infinity appears.
 
 As you enter a tunnel, the music gradually gets quieter and loses its high frequencies. It brightens again as daylight returns. Short echoes bounce between the walls after jumps, pickups and impacts. Wind and trains get a subtler echo so you can still hear individual cues.
 
-The game embeds 19 effects and two stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
+The game embeds 24 effects and three stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
 
 ## How to play
 
@@ -121,7 +123,7 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched.
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Append `&music=1` to a practice URL to hear the soundtrack without changing your saved preference.
 
 | Start near | Practice URL | Lead time |
 |---|---|---|

@@ -1743,6 +1743,7 @@ function harness() {
 
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
+    check(prefs.music,'practice music override');
     key('Space',' ');
     check(FIXED_SEED && elapsed >= 224 && elapsed < 225 && tier === 9,'practice entry');
     steps(330);
@@ -1957,7 +1958,7 @@ function harness() {
     liveMixer.prepare();
     await Promise.all([liveMixer.effectsReady,liveMixer.musicReady]);
     const clips = liveMixer.buffers;
-    for (const name of [...Object.keys(EFFECT_GAIN),'wind','music']) {
+    for (const name of [...Object.keys(EFFECT_GAIN),'wind','music','night']) {
       const clip = clips.get(name);
       check(clip && clip.duration > .05, 'missing clip '+name);
       const first = clip.getChannelData(0).subarray(0,clip.sampleRate*.03);
@@ -2014,9 +2015,32 @@ function harness() {
       const source = mixer.music.source;
       elapsed = ANOMALY_AT+2;
       mixer.drive();
-      check(source === mixer.music.source,'music restarted at anomaly');
+      check(source!==mixer.music.source && mixer.music.name==='night' && !mixer.crossing &&
+        mixer.voices.size===1 && !mixer.musicOffset,'Anomaly music handoff');
     },{drive:true});
     check(quiet(0,.03) === 0 && quiet(.3,.55) > .01,'music fade at anomaly');
+    const night = await render(()=>{},()=>{
+      const source = mixer.music.source;
+      check(source.buffer===clips.get('night') && source.loopEnd-source.loopStart===60,'dark loop length');
+      for (const [at,depth] of [[ECHO_AT+1,0],[PHANTOM_END+5,1],[PURSUIT_END+25,1],[INFINITY_AT-5,0]]) {
+        elapsed = at;
+        mixer.drive();
+        check(mixer.music.source===source && mixer.depth===depth,'music or tunnel depth at '+at);
+      }
+    },{drive:true,seconds:60.2});
+    check(night(59.97,60)>.01 && night(60,60.08)>.01 && night(0,60.2)<.4,'dark music loop');
+    await render(()=>{
+      mixer.drive();
+      mixer.musicOffset = 42;
+    },()=>{
+      mixer.clear();
+      check(Math.abs(mixer.musicOffset-42.04)<.003,'night resume used the daytime loop length');
+      mixer.drive();
+      check(mixer.music.name==='night','night resume');
+      elapsed = INFINITY_AT+1;
+      mixer.drive();
+      check(mixer.music.name==='music' && !mixer.musicOffset && mixer.voices.size===1,'Infinity handoff');
+    },{unlocked:true});
     elapsed = 0;
     // Probe the music path with a single high frequency. The same source
     // should lose treble on the way in and recover it on the way out.
@@ -2027,7 +2051,7 @@ function harness() {
         const tone = mixer.ctx.createBuffer(1,48000,48000);
         const data = tone.getChannelData(0);
         for (let i=0;i<data.length;i++) data[i] = .2*Math.sin(2*Math.PI*7000*i/48000);
-        mixer.buffers = new Map(clips).set('music',tone);
+        mixer.buffers = new Map(clips).set('music',tone).set('night',tone);
         dist = from;
       },()=>{
         const source = mixer.music.source;
@@ -2039,6 +2063,10 @@ function harness() {
     const entering = await treble(80,170), leaving = await treble(270,360);
     check(entering(.02,.04) > .01 && entering(.32,.52) < .003,'tunnel treble not filtered');
     check(leaving(.02,.04) < .003 && leaving(.32,.52) > .04,'treble missing after exit');
+    elapsed = ANOMALY_AT+6;
+    const darkTunnel = await treble(80,170);
+    check(darkTunnel(.02,.04)>.01 && darkTunnel(.32,.52)<.003,'night track bypassed filter');
+    elapsed = 0;
     prefs.music = false;
     const silent = await render(()=>{pickup();effect('crash');cue(0);});
     check(silent(0,.6) === 0,'effects disabled');
@@ -2062,6 +2090,42 @@ function harness() {
     tunnel = null;
     const dry = await render(impulse);
     check(dry(0,.02) > .05 && dry(.05,.6) === 0,'echo outside tunnel');
+    const transition = await render(()=>{ elapsed=ANOMALY_AT-4.5; },()=>{
+      const first = mixer.crossing;
+      mixer.drive();
+      check(first && first===mixer.crossing && !mixer.music,'duplicate transition or music setting ignored');
+      mixer.clear();
+      elapsed = ANOMALY_AT;
+      mixer.drive();
+      check(mixer.crossing && mixer.crossing!==first,'transition lost on resume');
+    },{drive:true});
+    check(transition(0,.04)>.01 && transition(.12,.24)>.08,'transition did not seek to impact');
+    // Run actual simulation ticks with the audio clock held for unlock.
+    // Each gate and each sliding machine should enqueue exactly one cue.
+    await render(()=>{
+      startRound();
+      tier = 9;
+      elapsed = ANOMALY_AT-5;
+      nextRow = Infinity;
+      steps(6*120);
+      const rings = mixer.pending.filter(v=>v.name==='ring');
+      check(rings.length===5 && rings.every((v,i)=>!i || v.rate>rings[i-1].rate),'ring pass sequence');
+      const wall = place('block',0,dist+25);
+      wall.shift = {from:0,to:-LANE,start:dist+1,end:dist+8};
+      steps(30);
+      const shifts = mixer.pending.filter(v=>v.name==='shift');
+      check(shifts.length===1 && shifts[0].pan[0]===0 && shifts[0].pan[1]<0,'switch cue or direction');
+      place('block',1,dist+.1).x = 1.6;
+      steps(3);
+      check(mixer.pending.filter(v=>v.name==='graze' && v.pan>0).length===1,'near miss cue');
+      startRound();
+    });
+    for (const side of [-1,1]) {
+      const sweep = await render(()=>effect('shift',1,[side*.8,0]));
+      const ch = side>0 ? 1 : 0;
+      check(sweep(.008,.038,ch)>2*sweep(.008,.038,1-ch) &&
+        Math.abs(sweep(.20,.25,0)-sweep(.20,.25,1))<.001,'switch pan did not follow machine');
+    }
     speed = 14;
     const wind = await render(()=>{},()=>{
       check(mixer.voices.size === 1 && mixer.wind,'wind without music');
@@ -2506,7 +2570,7 @@ function harness() {
         await page.evaluate(() => window.checkSeed());
       }
       await page.emulateMedia({ reducedMotion:light ? 'reduce' : 'no-preference' });
-      await page.goto(url + '&seed=45&phase=anomaly');
+      await page.goto(url + '&seed=45&phase=anomaly&music=1');
       await page.reload();
       await page.evaluate(() => window.checkAnomaly());
       await page.evaluate(() => window.checkContinuity());
