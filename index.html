@@ -1119,6 +1119,18 @@ function facade(style,neon) {
   });
 }
 
+// Recolour the lit facade and roof trim together. A plain red multiplier
+// would turn the cyan windows black instead of making them flash red.
+const siren = new THREE.Vector2();
+function shadeTower(shader) {
+  shader.uniforms.siren = {value:siren};
+  shader.fragmentShader = 'uniform vec2 siren;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    vec3 c = diffuseColor.rgb;
+    float lamp = max(c.r,max(c.g,c.b));
+    diffuseColor.rgb = mix(c,vec3(1.,.008,.022)*lamp*siren.y,siren.x);`);
+}
+
 function towerDesign(style,count) {
   const tint = mix(['cyan','magenta','accent','orange'][style],
     ['#4edefe','#ff4988','#a8aaff','#ffb271'][style],.6);
@@ -1154,8 +1166,9 @@ function towerDesign(style,count) {
       plate(0,12.5,0,3.8,.13,3.8,tint,0,1.25);
     }
   },true);
-  return dynamicInstances(structure,
-    new THREE.MeshBasicMaterial({map:facade(style,tint),vertexColors:true}),count);
+  const material = new THREE.MeshBasicMaterial({map:facade(style,tint),vertexColors:true});
+  material.onBeforeCompile = shadeTower;
+  return dynamicInstances(structure,material,count);
 }
 
 const CITY_BLOCKS = 35, CITY_LOOP = 252;
@@ -1420,6 +1433,7 @@ function drum() {
 
 let scanner, rollers, pistons, pools;
 const distant = {};
+const switched = {}, switchLight = mix('cyan','#00edff',.85);
 function buildMachines() {
   const {block:red, low:gold, high:violet} = signals;
   // A 180 m window at the minimum 7 m spacing holds at most 26 rows
@@ -1495,6 +1509,20 @@ function buildMachines() {
   rollers = batch(rotor,80,new THREE.MeshLambertMaterial({vertexColors:true}));
   pistons = batch(piston,80*7);
 
+  // Bake a second finish once. A switch changes only this machine, including
+  // its moving parts, even when the neighbouring wall shares its geometry.
+  for (const [part,source] of Object.entries({...obstacles,scanner,rollers,pistons})) {
+    const shape = source.geometry.clone();
+    const colors = shape.attributes.color;
+    for (let i=0;i<colors.count;i++) {
+      const light = Math.max(colors.getX(i),colors.getY(i),colors.getZ(i));
+      _c.copy(switchLight).multiplyScalar(light*1.8);
+      if (light>1.5) _c.r += light-.9;
+      colors.setXYZ(i,_c.r,_c.g,_c.b);
+    }
+    switched[part] = batch(shape,part==='pistons' ? 14 : 2,source.material);
+  }
+
   // Beyond 95 m the moving parts project to just a few pixels. Keep the
   // silhouette and signal lights without drawing the individual mechanisms.
   distant.block = batch(assembly(plate => {
@@ -1518,7 +1546,9 @@ function buildMachines() {
 }
 
 function drawMachine(o,z,t,still,rig=null) {
-  const {x,y,type} = o, body = rig ? rig[type] : z < -95 ? distant[type] : obstacles[type];
+  const {x,y,type} = o;
+  const parts = o.switched ? switched : rig;
+  const body = parts ? parts[type] : z < -95 ? distant[type] : obstacles[type];
   placeInstance(body,x,y,z);
   const length = type==='high' ? 2.5 : 3.6;
   if (rig) {
@@ -1526,21 +1556,21 @@ function drawMachine(o,z,t,still,rig=null) {
       .setPosition(x-.16,.005,z-.28));
     rig.lights.setColorAt(rig.lights.count,signals[type]);
     rig.lights.setMatrixAt(rig.lights.count++,_m.makeScale(2.24,1,length).setPosition(x,.013,z+length*.25));
-  } else spill(x,z,signals[type],length);
+  } else spill(x,z,o.switched ? switchLight : signals[type],length);
   if (body === distant[type]) return;
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
     // Sweep the road, then lock onto the approaching runner.
     const lock = rise(z,-24,-6);
     const aim = THREE.MathUtils.lerp(Math.sin(phase),THREE.MathUtils.clamp((px-x)*.6,-1,1),lock);
-    placeInstance(rig ? rig.scanner : scanner,x+(still ? 0 : aim*.32),y,z);
+    placeInstance(parts ? parts.scanner : scanner,x+(still ? 0 : aim*.32),y,z);
   } else if (type === 'low') {
-    const drum = rig ? rig.rollers : rollers;
+    const drum = parts ? parts.rollers : rollers;
     drum.setMatrixAt(drum.count++,_m.makeRotationX(-phase*.72).setPosition(x,y,z));
   } else {
     for (let j=-3;j<=3;j++) {
       const lift = still ? 0 : .062*Math.sin(phase*2+j*1.12);
-      placeInstance(rig ? rig.pistons : pistons,x+j*.214,y-.103+lift,z);
+      placeInstance(parts ? parts.pistons : pistons,x+j*.214,y-.103+lift,z);
     }
   }
 }
@@ -1572,7 +1602,39 @@ function casing(w,h,d,r) {
   return box;
 }
 
-// First Contact. Store simulation poses, independent of render rate and camera
+// First Contact. Reserve an adjacent lane even on a bluff, so the gold
+// never gives away whether a machine will move. The third lane can hold
+// a second machine or a trail that stays clear for the entire approach.
+const contactSeed = _seed ^ 0x417bc5;
+let nextContact, contactRandom = randomStream(contactSeed);
+function updateFirstContact(t) {
+  if (t<nextContact) return;
+  if (t>=58 && t-STEP<58) {
+    place(power.shield ? 'double' : 'shield',0,dist+60,.95);
+    effect('bonus',.85);
+  }
+  if (t>=55) return;
+  const pressure = rise(t,4,52);
+  const paired = contactRandom()<.57+.22*pressure;
+  const pick = Math.floor(contactRandom()*3)-1;
+  const neighbour = pick ? 0 : contactRandom()<.5 ? -1 : 1;
+  const from = paired ? neighbour : pick, to = paired ? pick : neighbour;
+  const spare = -from-to;
+  const d = dist+speed*2.5;
+  const kind = contactRandom();
+  const machine = place(kind<.7 ? 'block' : kind<.85 ? 'low' : 'high',from,d);
+  if (paired) place('block',spare,d);
+  else if (contactRandom()<.85) {
+    for (let i=-2;i<=2;i++) place('shard',spare,d+i*3,.8);
+  }
+  if (contactRandom()<.42+.18*pressure) {
+    const lead = .58-.11*pressure+.09*contactRandom();
+    machine.shift = {from:machine.x,to:to*LANE,start:d-speed*lead,end:d-speed*(lead-.18)};
+  }
+  nextContact = t+1.04-.29*pressure+.12*contactRandom();
+}
+
+// Echo Chamber. Store simulation poses, independent of render rate and camera
 // animation. A delay reads an earlier tick, never the current steering target.
 const poses = Array.from({length:480},() => ({}));
 const phantoms = [];
@@ -1639,7 +1701,7 @@ function makePhantom(chassis,delay,colour,second=false) {
     lift:second ? 3.55 : 1.54, z:second ? -11 : -7});
 }
 
-function chargeLane(ghost,training=false) {
+function chargeLane(ghost) {
   const target = ghost.pose.lane;
   const other = phantoms[ghost.second ? 0 : 1].panel;
   // Paired bolts can land together. Share one collision and one reward row.
@@ -1648,13 +1710,12 @@ function chargeLane(ghost,training=false) {
     other.merged = true;
   } else {
     const panel = place('charge',target,dist+speed*1.35);
-    panel.training = training;
     panel.start = elapsed;
     ghost.panel = panel;
   }
   ghost.origin = ghost.pose.x;
   ghost.height = ghost.pose.y + ghost.lift;
-  effect('tick',training ? .75 : ghost.second ? 1.65 : 1.23,target*.65);
+  effect('tick',ghost.second ? 1.65 : 1.23,target*.65);
   return target;
 }
 
@@ -1700,23 +1761,21 @@ function recordEcho() {
 
 function updatePhantoms() {
   if (elapsed < ANOMALY_AT || elapsed >= PHANTOM_END) return;
-  const twins = elapsed >= ECHO_AT;
-  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
   recordEcho();
-  if (!twins && t >= 6.2 && t-STEP < 6.2 && phantoms[0].pose) chargeLane(phantoms[0],true);
-  if (t >= nextPulse && t < 56.25 && phantoms[twins ? 1 : 0].pose) {
-    const follow = discharge(t,twins);
+  if (elapsed < ECHO_AT) return;
+  const t = elapsed-ECHO_AT;
+  if (t >= nextPulse && t < 56.25 && phantoms[1].pose) {
+    const follow = discharge(t,true);
     // Two fast cycles fit inside the longer replay, so a recent dodge
     // and the lane it left can both become targets on the same wave.
-    const interval = twins ? 1.48 + phantomRandom()*.13 : 1.74 + phantomRandom()*.46;
-    nextPulse = t + (follow ? 2.35 : THREE.MathUtils.lerp(interval,twins ? 1.44 : 1.53,rise(t,21,52)));
+    const interval = 1.48 + phantomRandom()*.13;
+    nextPulse = t + (follow ? 2.35 : THREE.MathUtils.lerp(interval,1.44,rise(t,21,52)));
   }
   if (t >= 58 && t-STEP < 58 && phantoms[0].pose) {
     for (const ghost of phantoms) {
-      if (!ghost.pose || (ghost.second && !twins)) continue;
+      if (!ghost.pose) continue;
       emit(ghost.pose.x,ghost.pose.y+ghost.lift+.7,ghost.z,ghost.colour,64,7,2,.65);
     }
-    if (!twins) place(power.shield ? 'double' : 'shield',0,dist+60,.95);
     effect('bonus',.85);
   }
 }
@@ -1767,11 +1826,9 @@ function drawPhantoms(still) {
     drawPhantom(phantoms[0],stand<17 ? stand+9 : stand-54,false,still);
     return;
   }
-  const twins = elapsed >= ECHO_AT;
-  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
-  const active = t >= (twins ? 0 : 3) && t < 58.2;
-  // Keep the original ghost in place as its partner arrives.
-  for (const ghost of phantoms) drawPhantom(ghost,twins ? t : Math.min(t,57),twins,still);
+  const t = elapsed-ECHO_AT;
+  const active = t >= 0 && t < 58.2;
+  for (const ghost of phantoms) drawPhantom(ghost,t,true,still);
   const hud = $('echo');
   if (hud.hidden === active) hud.hidden = !active;
   if (hud.hidden) return;
@@ -1792,14 +1849,9 @@ function drawPhantoms(still) {
     cell.classList.toggle('merged',!!ghost.panel.merged);
     cell.style.setProperty('--left',Math.max(0,left/1.35));
   }
-  let title = twins ? 'TWO PHANTOMS' : 'PHANTOM';
+  let title = 'TWO PHANTOMS';
   let hint = 'Dodge the lit plates or jump over them';
-  if (!twins && t<8) {
-    const clear = panel && panel.x!==lane*LANE;
-    title = t<6.2 ? 'FIRST CONTACT' : clear ? 'LANE CLEAR' : 'TRY A DODGE';
-    hint = t<6.2 ? 'It strikes your lane from 2 seconds ago' :
-      clear ? 'Stay clear until the plate passes' : 'Leave the lit lane · first hit is safe';
-  } else if (twins && t<4) {
+  if (t<4) {
     title = 'ECHO CHAMBER';
     hint = 'Two past lanes can light up at once';
   } else if (panel?.follow && left>0) {
@@ -2029,7 +2081,7 @@ function drawFork(t,blend) {
 
 // The same short rule appears as a preview, then expands on pause.
 const lessons = [
-  ['First Contact','Move off the glowing plate','The Phantom copies your lane two seconds later. Move to gold or jump the plate. Stripes mean a wall.'],
+  ['First Contact','Machines can switch lanes','One machine may shift one lane just before you reach it. Watch the gap and be ready to dodge again. Gold stays clear.'],
   ['Echo Chamber','Dodge two plates at once','Two Phantoms replay your moves. Gold marks a route. Jump a high arc or slide under a press on the low line.'],
   ['Reversal','Auto flip · same controls','You land on the ceiling automatically. Jump pushes you away from the road. Slide hugs it. Left and right stay the same.'],
   ['Polarity','Choose a lane before the gate','The arrow gate takes you to a harder ceiling route. Flat gates keep you on the floor. Three arrows mean everyone flips.'],
@@ -2064,6 +2116,7 @@ function drawLesson(blend) {
     beat(hud,left);
     return;
   }
+  if (tier===10 && t>=2.85 && t<5.1) gravityHint('11  /  FIRST CONTACT',lessons[0][1],false);
   if (tier<12 || (tier===19 && t>=FIRE)) return;
   const above = blend>.5;
   const [name,rule] = lessons[tier-10];
@@ -4753,7 +4806,7 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
 
 // The Anomaly crossing. The eclipse sits behind the city, while the runner
 // actually travels through the segmented rings. All cues use the run clock.
-let eclipse, aperture;
+let eclipse, aperture, apertureAt;
 const corona = mix('red','#ff1649',.87), flare = mix('magenta','#a340ff',.72);
 const cityAfter = mix('magenta','#ff497c',.56);
 const ringScale = new THREE.Vector3(1.26,1.26,1);
@@ -4817,10 +4870,17 @@ function buildAnomaly() {
       band(7.66,.14,.25,.95,corona,4);
       band(8.68,accent ? .55 : .15,.08,1.25,accent ? enamel : corona,accent ? 2 : 4,.72);
       band(9.48,.12,.32,.5,flare,3,.94);
-      if (accent) band(10.04,.84,.6,.25,corona,3,.14);
+      if (accent) {
+        band(10.04,.84,.6,.25,corona,3,.14);
+        // Long rails of light bridge the gaps between rotating rings.
+        band(7.78,.075,12,-6,corona,2,.045);
+        band(7.78,.09,3,-2,enamel,2,.025);
+      }
+      band(7.54,.045,.12,1.1,enamel,2,accent ? .94 : .28);
+      for (let j=0;j<3;j++) band(9.76+j*.2,.07,.14,1,flare,2,.18-j*.05);
     }
   });
-  aperture = dynamicInstances(rim,painted,5);
+  aperture = dynamicInstances(rim,painted,5,corona);
   aperture.visible = eclipse.visible = false;
   scene.add(eclipse,aperture);
 }
@@ -4838,11 +4898,15 @@ function drawAnomaly(t,still) {
     dashMat.color.lerp(flare,blackout);
     mat.gantry.color.multiplyScalar(1-.92*blackout);
   } else openRoad.color.setScalar(1);
+  const alarm = rise(t,-.65,0)*(1-rise(elapsed,ECHO_AT,ECHO_AT+.8));
+  const pulse = still ? .48 : (.5+.5*Math.cos(2*Math.PI*t/1.15))**2;
+  siren.set(alarm,.62+2.4*pulse);
   for (let i=0;i<towers.length;i++) {
     const {mesh} = towers[i];
     const off = rise(t,-4.8+.39*i,-4.14+.39*i);
     mesh.material.color.setScalar(1-.984*off);
     if (restore) mesh.material.color.lerp(cityAfter,restore);
+    if (alarm) mesh.material.color.lerp(_c.setScalar(1),alarm);
   }
   eclipse.visible = dark > 0 && skyline.visible;
   if (eclipse.visible) {
@@ -4852,13 +4916,16 @@ function drawAnomaly(t,still) {
   }
   aperture.count = 0;
   if (t > -4.8 && t < 2) for (let i=0;i<5;i++) {
-    const z = t*46 + (i-2)*15;
-    if (z < -182 || z > camera.position.z+2) continue;
+    const z = dist-apertureAt + (i-2)*15;
+    if (z < -182 || z > camera.position.z+13) continue;
     const spin = still ? 0 : (i%2 ? -1 : 1)*t*.62;
+    const light = still ? 1 : rise(z,-35,-4);
+    aperture.setColorAt(aperture.count,_c.setRGB(.65+1.9*light,.44+light,.87+.35*light));
     _m.makeRotationZ(spin + i*.16).scale(ringScale).setPosition(0,2.8,z);
     aperture.setMatrixAt(aperture.count++,_m);
   }
   uploadInstances(aperture);
+  if (aperture.visible) uploadPrefix(aperture.instanceColor,aperture.count);
   const visible = t > -4.5 && t < 2.85;
   if ($('phase').hidden === visible) $('phase').hidden = !visible;
   if (!visible) return;
@@ -5158,10 +5225,15 @@ function place(type, laneIdx, d, y = 0) {
 // Hit boxes: x half-width, z half-depth, bottom, top.
 const HIT = { strike:[1.05,.55,0,6], charge:[1.05,1.8,0,.6], block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
 
+const STAGE_SEVEN_SPEED = 40.8;
 function speedAt(seconds) {
-  // Keep the original curve through stage 7, then gain 1.2 m/s per
-  // 20-second stage. Stage 10 continues gently to the existing speed cap.
-  if (seconds >= STAGE_START[6]) return Math.min(46,40.8 + (seconds-STAGE_START[6])*.06);
+  if (seconds>=ECHO_AT) return 46;
+  // Stretch stage seven's 20-second acceleration over all of First Contact.
+  if (seconds>=ANOMALY_AT) return STAGE_SEVEN_SPEED+1.2*(seconds-ANOMALY_AT)/(ECHO_AT-ANOMALY_AT);
+  if (seconds >= STAGE_START[6]) {
+    const pace = Math.min(46,STAGE_SEVEN_SPEED + (seconds-STAGE_START[6])*.06);
+    return THREE.MathUtils.lerp(pace,STAGE_SEVEN_SPEED,rise(seconds,ANOMALY_AT-3.3,ANOMALY_AT));
+  }
   return 14 + Math.min(seconds,60)*.34 + Math.max(0,seconds-60)*.08;
 }
 
@@ -5276,6 +5348,7 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   linkAt = Infinity;
+  nextContact = Infinity;
   clearRemix();
   resetHunter();
   clearFinale();
@@ -5295,6 +5368,7 @@ function reset() {
   tunnel = null;
   if (FIXED_SEED) {
     random = randomStream(courseSeed);
+    contactRandom = randomStream(contactSeed);
     tunnelRandom = randomStream(tunnelSeed);
   }
   director.reset();
@@ -5385,8 +5459,10 @@ function updateLink() {
   if (elapsed<linkAt-2) return;
   const side = tier%2 ? -1 : 1;
   for (const [offset,l] of [[-.25,0],[.62,side],[1.5,0]]) {
+    const after = Math.max(0,offset);
+    const d = dist+(linkAt+offset-after-elapsed)*speed+after*speedAt(linkAt);
     for (let j=-1;j<=1;j++)
-      place('shard',l,dist+(linkAt+offset-elapsed)*speed+j*4,.8);
+      place('shard',l,d+j*4,.8);
   }
   linkAt = Infinity;
 }
@@ -5419,6 +5495,7 @@ function stageUp(next) {
   flashWave(stageTint(tier));
   impulse(.23,1); chargeFlash = .6;
   if (STAGE_START[next] === ANOMALY_AT) {
+    nextContact = 3.4;
     effect('smash',.65);
     effect('level',.82);
   } else effect('level');
@@ -5706,14 +5783,14 @@ class CameraDirector {
 
   // Chase state is separate from the composed pose. In particular, never
   // damp from last frame's cinematic FOV or a cue will feed back on itself.
-  chase(dt,ride,surge) {
+  chase(dt,ride,surge,steady=0) {
     const view = this.view, fixed = this.fixed;
-    const pace = Math.min(1.25,(speed-14)/32);
+    const pace = Math.min(1.25,(THREE.MathUtils.lerp(speed,STAGE_SEVEN_SPEED,steady)-14)/32);
     const widen = THREE.MathUtils.clamp(view.aspect/1.25,.25,1);
-    const target = 58+widen*launch*(7+pace*14+surge*7);
-    this.chaseFov = fixed ? 58 : THREE.MathUtils.damp(this.chaseFov,target,12,dt);
+    const target = 58+widen*launch*(7+pace*14+surge*7*(1-steady));
+    this.chaseFov = fixed ? 58 : steady===1 ? target : THREE.MathUtils.damp(this.chaseFov,target,12,dt);
     view.fov = this.chaseFov;
-    this.x = fixed ? 0 : THREE.MathUtils.damp(this.x,power.rail ? 0 : px*.55,6,dt);
+    this.x = fixed || steady===1 ? 0 : THREE.MathUtils.damp(this.x,power.rail ? 0 : px*.55*(1-steady),6,dt);
 
     // Fit both rails in portrait. The essential transfer onto a train
     // moves the reference surface even with a fixed camera.
@@ -5721,7 +5798,7 @@ class CameraDirector {
     const narrow = rise(back,9.8,22);
     const follow = RAIL_X*ride;
     const eyeHeight = 3+back*(.12+.26*narrow);
-    view.position.set(this.x+follow,eyeHeight+(fixed ? 0 : py*.25)+ROOF*ride,back);
+    view.position.set(this.x+follow,eyeHeight+(fixed ? 0 : py*.25*(1-steady))+ROOF*ride,back);
     this.aim.set(this.x*.6+follow,1+ROOF*ride,-12-narrow*back*.5);
     view.lookAt(this.aim);
   }
@@ -5778,7 +5855,7 @@ class CameraDirector {
 const director = new CameraDirector(camera);
 
 // Only the cleared stretch before First Contact gets this pass. Pull out
-// toward the skyline, skim through the rings, then settle before the replay.
+// toward the skyline, skim through the rings, then settle before the machines.
 function directCrossing() {
   const side = cameraRandom() < .5 ? -1 : 1;
   const arc = (10+cameraRandom()*6)*side;
@@ -5791,7 +5868,8 @@ function directCrossing() {
 
 function directCamera(dt,ride,surge,wipedOut,blend) {
   const moving = !director.fixed;
-  director.chase(dt,ride,surge);
+  const steady = tier===10 ? rise(elapsed-ANOMALY_AT,1,2.55) : 0;
+  director.chase(dt,ride,surge,steady);
   if (wipedOut) {
     if (moving) crashCamera(director.aim.z);
     else if (reducedMotion.matches) camera.lookAt(px,wreck.y+.65,1.4);
@@ -5827,9 +5905,10 @@ function directCamera(dt,ride,surge,wipedOut,blend) {
     }
     director.compose(elapsed,runnerWorld,blend>=.5 ? CEILING : 0);
     if (moving && kick > 0) {
-      camera.position.x += kick*.38*Math.sin(elapsed*109);
-      camera.position.y += kick*.56*Math.sin(elapsed*84);
-      camera.rotateZ(kick*.065*Math.sin(elapsed*62));
+      const shake = kick*(1-steady);
+      camera.position.x += shake*.38*Math.sin(elapsed*109);
+      camera.position.y += shake*.56*Math.sin(elapsed*84);
+      camera.rotateZ(shake*.065*Math.sin(elapsed*62));
     }
   }
   camera.updateProjectionMatrix();
@@ -5888,6 +5967,8 @@ function railBlend() {
 function update(dt) {
   elapsed += dt;
   const crossing = elapsed-ANOMALY_AT;
+  // Anchor the middle ring to the road for the entire deceleration.
+  if (crossing >= -4.8 && crossing-dt < -4.8) apertureAt = dist+212;
   if (crossing >= -4.5 && crossing-dt < -4.5) {
     directCrossing();
     effect('expire',.68);
@@ -5999,6 +6080,7 @@ function update(dt) {
   const h = slideTimer > 0 ? SLIDE_H : STAND_H;
 
   updateLink();
+  if (tier===10) updateFirstContact(crossing);
   updatePhantoms();
   updateReversal(elapsed-PHANTOM_END,dt);
   updatePolarity(elapsed-REVERSAL_END,dt);
@@ -6025,6 +6107,13 @@ function update(dt) {
   let dirty = false;
   for (const o of live) {
     if (o.gone || dist<o.revealAt) continue;
+    if (o.shift && dist>=o.shift.start) {
+      const {from,to,start,end} = o.shift;
+      if (!o.switched && !reducedMotion.matches) emit(from,.18,dist-o.d,switchLight,14,4,2,.22);
+      o.switched = true;
+      o.x = THREE.MathUtils.lerp(from,to,rise(dist,start,end));
+      if (dist>=end) o.shift = null;
+    }
     if (o.pad) o.x = ferryX(o.pad,dist);
     if (o.railTime) o.d = dist + (o.railTime-POWER_TIME.rail+power.rail)*ROOF_SPEED;
     const z = dist - o.d;
@@ -6034,7 +6123,7 @@ function update(dt) {
       continue;
     }
     const range = o.type === 'charge' ? HIT.charge[1]+.4 : 1;
-    if (o.training || z >= range || z <= -22 || !!o.railTime !== (power.rail > 0)) continue;
+    if (z >= range || z <= -22 || !!o.railTime !== (power.rail > 0)) continue;
     if (o.type==='strike' && z<0) continue; // The locked lane stays safe until fire.
     if (o.type === 'shard') {
       // On scripted roads the gold arc is also the route cue. Pull only
@@ -6355,7 +6444,7 @@ function draw(dt) {
           gantries.layers.set(o.track);
           gateLights.layers.set(o.track);
         }
-        gate(z,signals.high);
+        gate(z,o.switched ? switchLight : signals.high);
         lastPress = o.d;
       }
       drawMachine(o,z,now,still,o.track ? reflectionTracks[o.track-1] : null);
@@ -6722,6 +6811,7 @@ function endRound(cause) {
     cause==='charge' ? 'Change lanes or jump over the glowing plate.' :
     cause==='high' ? 'Slide under the press. Stay close to your road.' :
     cause==='low' ? 'Jump over the roller as it reaches you.' :
+    tier===10 ? 'Watch for a late lane switch. Dodge into the gap the wall leaves.' :
     hitTrack ? 'Find the lane without a wall on either road.' : 'Change lanes to avoid the red wall.';
   $('lesson').hidden = !lessons[tier-10];
   $('lesson').textContent = tip;

@@ -148,7 +148,7 @@ For Infinity practice, append `&stage=N` with a whole number from 21 to 1,000,00
 | **Roller** | Low spinning drum with amber and black stripes | Jump over it |
 | **Press** | A suspended row of pulsing magenta pistons | Slide under it |
 
-The machines light up the deck in their lane. The moving parts stay inside fixed collision boundaries, so you can time a move by the distance to the machine. Reduced motion stills the machinery and hides passing trains.
+The machines light up the deck in their lane. Their moving parts stay inside each machine’s collision boundaries. In Stage 11, the entire machine can move sideways, taking its light and collision boundaries with it. Reduced motion stills the decorative parts and hides passing trains.
 
 Watch for pairs of sentinels with one open lane, zig-zags, and rows with all three machines side by side. Later on, a roller can lead straight into a press. Every pattern leaves a way through.
 
@@ -191,13 +191,13 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s |
 
-**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
+**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you slow down through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
 From here, a trail of gold leads across each stage boundary. Watch for the next rule above the road. **Pause to read the current stage’s instructions** at your own pace. After a wipeout, look below the title for a tip about the obstacle that caught you.
 
 | Stage | Starts at | Duration | First move |
 |---|---:|---:|---|
-| 11 · First Contact | 3:50 | 60 s | Leave the glowing lane during the harmless practice pulse. |
+| 11 · First Contact | 3:50 | 60 s | Line up with a gap and watch for a late lane switch. |
 | 12 · Echo Chamber | 4:50 | 60 s | Watch both colours on the three-lane display. |
 | 13 · Reversal | 5:50 | 60 s | Let the road flip, then jump the roller. |
 | 14 · Polarity | 6:50 | 60 s | Choose a gate before you reach it. |
@@ -209,7 +209,9 @@ From here, a trail of gold leads across each stage boundary. Watch for the next 
 | 20 · Last Stand | 13:50 | 120 s | Dodge the Hunter and charge your counterattack. |
 | 21 · Infinity | 15:50 | 30 s each | Follow the gold beneath the ∞ gate. |
 
-**First Contact and Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. The pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When you see **Dodge then slide**, get to gold first and slide under the press that follows.
+**First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. About half a second before you reach a row, one machine may slide into the next lane. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
+
+**Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. The pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When you see **Dodge then slide**, get to gold first and slide under the press that follows.
 
 **Reversal** — The cube makes two trips to the ceiling. Jump pushes you away from the deck. Slide keeps you close to it. Left and right always follow the screen. Watch for walls flanking the rollers and presses on the second trip. Directed mode rolls with you. Chase, Fixed and reduced motion keep the horizon steady.
 
@@ -248,7 +250,7 @@ The title rolls straight into the run. The camera widens as you accelerate. A si
 
 Reduced motion keeps the visor reactions instant and skips the idle sweep. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
 
-The track speeds up quickly for the first minute, then more slowly. From stage 7 to stage 10, each 20-second stretch adds 1.2 m/s. You reach stage 10 at 44.4 m/s and keep accelerating gently until you hit 46 m/s.
+The track speeds up quickly for the first minute, then more slowly. From stage 7 to stage 10, each 20-second stretch adds 1.2 m/s. You reach stage 10 at 44.4 m/s and accelerate gently to 46 m/s. The Anomaly crossing slows you to 40.8 m/s. Stage 11 covers stage 7’s speed range over a full minute, reaching 42 m/s before stage 12 returns to 46 m/s.
 
 ### Tips
 

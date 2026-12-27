@@ -494,7 +494,8 @@ function harness() {
       check(seconds <= 100 ? edgeMotion.z > radius : edgeMotion.z === radius,'blur progression');
       radius = edgeMotion.z;
       check(radius <= 1.6,'excessive edge blur');
-      check(gusts.force.value > strength && runway.scale.y > height,'speed effects stalled');
+      check(seconds===240 ? gusts.force.value<strength && runway.scale.y<height :
+        gusts.force.value>strength && runway.scale.y>height,'speed effects out of sync');
       check(wind.geometry.instanceCount <= wind.geometry.attributes.path.count,'wind buffer overflow');
       strength = gusts.force.value;
       height = runway.scale.y;
@@ -577,77 +578,97 @@ function harness() {
     return '';
   }
   function checkFirstContact() {
-    const ghost = phantoms[0];
     const advance = t => steps(Math.round((ANOMALY_AT+t-elapsed)/STEP));
+    const cameraPose = () => [...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov].join();
     startRound();
-    advance(3);
-    const history = [];
-    for (let i=0;i<495;i++) {
-      if (i === 3) press('ArrowLeft');
-      if (i === 36) press('Space');
-      if (i === 139) press('ArrowRight');
-      if (i === 170) press('ArrowDown');
-      if (i === 193) {
-        const before = recorded;
-        key('Escape');
-        tick(.5);
-        check(recorded === before,'paused history advanced');
-        check(!$('brief').hidden && $('brief-tip').textContent.includes('two seconds'),'missing pause lesson');
-        resume();
-      }
-      steps(1);
-      history.push({x:px,y:py,lane,slide:slideTimer>0});
-      if (i >= 240) {
-        const ref = history[i-240];
-        check(ghost.pose.x === ref.x && ghost.pose.y === ref.y &&
-          ghost.pose.lane === ref.lane && ghost.pose.slide === ref.slide,'two-second replay drift');
-      }
-    }
+    advance(3.5);
+    draw(1/60);
+    const view = cameraPose(), bright = siren.y;
+    check(siren.x===1 && !$('gravity').hidden && $('gravity-hint').textContent.includes('switch'),
+      'missing red alert or entry lesson');
+    key('Escape');
+    check($('brief-tip').textContent.includes('shift'),'missing lane switch lesson');
+    resume();
+    advance(4);
+    draw(1/60);
+    check((bright===siren.y)===reducedMotion.matches,'city pulse or reduced motion');
+    // Seed 45 starts with the right wall moving into the centre.
+    const first = live.find(o=>o.shift);
+    check(first && first.x===LANE && first.shift.to===0,'unexpected first switch');
+    check(!first.switched && !switched.block.count,'colour gave away the switch');
+    advance(5.33);
     draw(1/60);
     renderScene();
-    check(ghost.body.visible && ghost.tile.visible && ghost.panel.training,'missing practice pulse');
-    advance(10.2);
-    const locked = ghost.panel;
-    check(locked && !locked.training && locked.d-dist>speed && !tunnel,'short warning');
+    check(first.x>0 && first.x<LANE && first.d-dist>20,'switch did not slide');
+    check(first.switched && switched.block.count===1 && switched.scanner.count===1 &&
+      obstacles.block.count>0 && spillColours.includes(switchLight),'wrong machine changed colour');
+    key('Escape');
+    const x = first.x;
+    tick(.5);
+    check(first.x===x,'moving machine advanced on pause');
+    resume();
     press('ArrowRight');
-    advance(11.45);
-    check(state==='playing' && lane===1 && locked.x===0,'charge tracked the dodge');
+    advance(5.5);
+    draw(1/60);
+    check(first.x===0 && !first.shift && switched.block.count===1 && cameraPose()===view,
+      'switch missed lane, lost colour or moved camera');
+    advance(6);
+    check(state==='playing' && lane===1,'vacated lane stayed blocked');
     startRound();
-    advance(11.05);
-    press('Space');
-    advance(11.55);
-    check(state==='playing' && py>0,'jump did not clear plate');
+    advance(6);
+    check(state==='over' && $('lesson').textContent.includes('switch'),'new lane did not collide');
     startRound();
     power.shield = true;
-    advance(11.55);
-    check(!power.shield && invuln>0 && state==='playing','single shield hit');
-    advance(14);
-    check(state==='over' && $('lesson').textContent.includes('plate') && !$('lesson').hidden,'unshielded standing hit');
-    startRound();
-    draw(0);
-    check(!recorded && !ghost.pose && !ghost.panel && !ghost.tile.visible &&
-      !ghost.body.visible && $('echo').hidden,'stale Phantom on restart');
+    advance(6);
+    check(state==='playing' && !power.shield && invuln>0,'shield missed moving wall');
 
-    // Replay a full encounter using the marked route. Never grant invulnerability.
-    advance(9.9);
-    const course = random.snapshot();
-    while (state === 'playing' && elapsed < ANOMALY_AT+58.2) {
-      const panel = ghost.panel;
-      if (panel && panel.d > dist+1) {
-        const key = goldInput(panel);
-        if (key) press(key);
-      } else if (followUp()) press('ArrowDown');
+    // Play the whole minute, steering only by the visible gaps. Inspect
+    // each new row before movement and check every shard against both lanes.
+    startRound();
+    advance(3.2);
+    const course = random.snapshot(), seen = new Set();
+    let changes = 0, trails = 0, frameIndex = 0;
+    while (state==='playing' && elapsed<ANOMALY_AT+58.2) {
+      const hazards = live.filter(o=>HIT[o.type]);
+      for (const o of hazards) {
+        if (seen.has(o.d)) continue;
+        seen.add(o.d);
+        const row = hazards.filter(m=>m.d===o.d);
+        const moves = row.filter(m=>m.shift);
+        check(row.length<=2 && moves.length<=1 && row.every(m=>obstacles[m.type]),'invalid machine row');
+        for (const {shift} of moves) {
+          changes++;
+          check(Math.abs(shift.from-shift.to)===LANE && !row.some(m=>m.x===shift.to) &&
+            (o.d-shift.start)/speed<.68 && (o.d-shift.end)/speed>.28,'unsafe lane switch');
+        }
+        const gold = live.filter(m=>m.type==='shard' && Math.abs(m.d-o.d)<7);
+        if (gold.length) trails++;
+        check(gold.every(s=>s.y<1 && !row.some(m=>s.x===m.x || s.x===m.shift?.to)),
+          'gold overlaps machine or destination');
+      }
+      if (!(frameIndex++%12)) {
+        const near = hazards.filter(o=>o.d>dist && o.d-dist<speed*.8);
+        if (near.length) {
+          const target = [lane,0,-1,1].find(l=>near.every(o=>Math.abs(l*LANE-o.x)>=1.45));
+          if (target!==undefined && target!==lane) press(target>lane?'ArrowRight':'ArrowLeft');
+        }
+      }
       steps(1);
+      if (!(frameIndex%60)) {
+        draw(1/60);
+        check(cameraPose()===view && !director.shot && $('echo').hidden &&
+          phantoms.every(g=>!g.body.visible && !g.panel),'camera or Phantom in First Contact');
+      }
+      check(speed>=speedAt(140) && speed<=speedAt(160),'outside stage seven speeds');
     }
-    draw(1/60);
-    check(state==='playing' && ghost.body.visible && !ghost.panel && pulseCount>=24 &&
+    check(state==='playing' && changes>12 && changes<seen.size-10 && trails>4 &&
       live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
-      'First Contact exit or course RNG');
-    advance(58.5);
+      'First Contact replay, exit or course RNG at '+elapsed);
     check(live.some(o=>o.type==='shield') && !tunnel,'missing recovery pickup');
     advance(62);
     draw(1/60);
-    check(tier===11 && phantoms.every(g=>g.body.visible) && !tunnel,'handoff to Echo Chamber');
+    check(tier===11 && speed===46 && siren.x===0 && phantoms.every(g=>g.body.visible) &&
+      !tunnel,'handoff to Echo Chamber');
   }
   window.checkEchoChamber = () => {
     const [red,violet] = phantoms;
@@ -1663,13 +1684,14 @@ function harness() {
       if (hunter.attack?.locked && !hunter.attack.fired) return steer(hunter.attack.escape);
       if (tier===13 && (elapsed-REVERSAL_END)%30>2 && (elapsed-REVERSAL_END)%30<FORK)
         return steer(forkLane);
-      const threats = live.filter(o=>HIT[o.type] && o.d>dist-3 && !o.training);
+      const threats = live.filter(o=>HIT[o.type] && o.d>dist-3);
       const d = Math.min(...threats.map(o=>o.d)), lead = (d-dist)/speed;
       if (lead>.2 && lead<1.02) {
         const row = threats.filter(o=>o.d===d);
         const gold = live.find(o=>o.type==='shard' && Math.abs(o.d-d)<.1);
         const fork = row.some(o=>o.type==='high') && row.find(o=>o.type==='low');
-        const target = gold ? gold.x/LANE : fork ? fork.x/LANE :
+        const target = tier===10 ? [lane,0,-1,1].find(l=>row.every(o=>Math.abs(l*LANE-o.x)>=1.45)) :
+          gold ? gold.x/LANE : fork ? fork.x/LANE :
           [0,-1,1].find(l=>!row.some(o=>o.type==='block' && o.x===l*LANE));
         steer(target);
         const kind = row.find(o=>o.x===target*LANE)?.type;
@@ -1689,7 +1711,7 @@ function harness() {
       check(state==='playing' && !invuln && !rescueEnd,'course interrupted at '+elapsed);
       if (stage!==tier) {
         draw(1/60);
-        check(tier===stage+1 && Math.abs(dist-previous-46*STEP)<.0001,'stage travel '+tier);
+        check(tier===stage+1 && Math.abs(dist-previous-speedAt(elapsed)*STEP)<.0001,'stage travel '+tier);
         if (tier>10 && tier<20) {
           check(live.some(o=>o.type==='shard' && o.d>dist) && !live.some(o=>HIT[o.type]),
             'missing clear link at '+tier);
@@ -1717,6 +1739,7 @@ function harness() {
     renderScene();
     check(aperture.count === 5 && towers.every(({mesh})=>mesh.material.color.r < .02),
       'blackout and five gates');
+    check(speed>speedAt(140) && speed<speedAt(160),'missing transition slowdown');
     const rotation = aperture.instanceMatrix.array[1];
     steps(6);
     draw(1/60);
@@ -1735,7 +1758,7 @@ function harness() {
     steps(185);
     draw(1/60);
     check(tier === 10 && $('telemetry').textContent.includes('STAGE 11') &&
-      $('anomaly').style.opacity === '1' && speed === 46,'stage 11 reveal');
+      $('anomaly').style.opacity === '1' && speed === speedAt(elapsed) && speed < 41,'stage 11 reveal');
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
@@ -2298,7 +2321,7 @@ function harness() {
       if (type === 'block') key('ArrowRight');
       else key(type === 'low' ? 'ArrowUp' : 'ArrowDown');
       steps(30);
-      check(state === 'playing' && speed === 46 && tier === 10, 'avoid ' + type);
+      check(state === 'playing' && speed === speedAt(elapsed) && tier === 10, 'avoid ' + type);
     }
     for (let i = 0; i < 250; i++) {
       reset();
@@ -2317,7 +2340,7 @@ function harness() {
       }
     }
     reset();
-    elapsed = 240;
+    elapsed = 320;
     place('block', 0, 3);
     steps(15);
     check(state === 'over', 'max-speed collision');
