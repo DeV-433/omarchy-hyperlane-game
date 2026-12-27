@@ -263,6 +263,101 @@ function harness() {
     check([score,dist,elapsed,visualTime,random.snapshot(),stats.runs].every((v,i) => v === frozen[i]),
       'wipeout changed the course or recorded a second run');
   }
+  function checkDirector() {
+    startRound();
+    nextRow = Infinity;
+    const aspect = camera.aspect;
+    const pose = () => [...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov];
+    const same = (a,b) => a.every((n,i)=>Math.abs(n-b[i]) < 1e-7);
+    const initial = prefs.camera;
+    check(initial === 'Directed','default camera');
+    openSettings();
+    selection = options.findIndex(([key])=>key==='camera');
+    changeOption(1);
+    if (motionPreference.matches) {
+      check(director.fixed && prefs.camera===initial,'system motion override');
+    } else {
+      check(prefs.camera==='Chase' && saved.get('camera','')==='Chase','save camera');
+      changeOption(1);
+      check(director.fixed && prefs.motion,'fixed camera changed world motion');
+      changeOption(1);
+      check(prefs.camera===initial,'cycle camera modes');
+    }
+    show('playing');
+    launch = 1;
+    const target = new THREE.Object3D();
+    target.position.set(1.5,1,-6);
+    const keys = [{at:1,side:1,lift:2,back:1,tilt:2,orbit:18,roll:6,fov:4,focus:.6}];
+    const cue = () => director.play(keys,{start:0,subject:target,returnTime:1});
+    const sample = t => { elapsed = t; draw(0); return pose(); };
+    const base = sample(0);
+    const streams = [random.snapshot(),effectRandom.snapshot(),shotRandom.snapshot()];
+    cue();
+    check(same(sample(0),base),'camera jumped at start');
+    const middle = sample(1);
+    check(same(middle,sample(1)),'shot fed back into chase');
+    check(reducedMotion.matches ? same(middle,base) : camera.fov===62,'FOV offset or reduced motion');
+    target.position.x = -2;
+    check(same(sample(1),middle) === reducedMotion.matches,'moving subject');
+    check(same(sample(2),base) && !director.shot,'failed to restore chase');
+    cue();
+    const interrupted = sample(.76);
+    director.release(.5);
+    check(same(interrupted,sample(.76)) && same(base,sample(1.26)),'early release snapped');
+    check(streams.every((seed,i)=>seed===[random,effectRandom,shotRandom][i].snapshot()),'cue changed RNG');
+
+    // Run the same cue on two cameras. The secondary can roll all the way
+    // through inversion without editing the primary or its timeline.
+    const second = new CameraDirector(camera.clone());
+    const pivot = new THREE.Vector3(0,.65,0), point = new THREE.Vector3();
+    for (const ratio of [.4,1,16/9,32/9]) {
+      second.view.aspect = ratio;
+      second.play([{at:1,roll:180,lift:3,side:2,tilt:4,orbit:22}],{start:0});
+      for (let i=0;i<=20;i++) {
+        second.chase(0,0,0);
+        second.compose(i/20,pivot);
+        const view = second.view;
+        view.updateProjectionMatrix();
+        view.updateMatrixWorld();
+        for (const x of [-3.9,3.9]) for (const z of [0,-24]) {
+          point.set(x,z ? 2.4 : 0,z).project(view);
+          check(Math.abs(point.x)<1 && Math.abs(point.y)<1 && Math.abs(point.z)<1,'rail outside roll');
+        }
+        if (i===20) check((view.matrixWorld.elements[5]<0)===!reducedMotion.matches,'half roll');
+      }
+    }
+    second.play([{at:1,orbit:180,focus:1}],{start:0,subject:pivot,protectRoad:false});
+    second.chase(0,0,0);
+    second.compose(1,pivot);
+    second.view.updateProjectionMatrix();
+    second.view.updateMatrixWorld();
+    point.copy(pivot).project(second.view);
+    check(reducedMotion.matches ? second.view.position.z>0 :
+      second.view.position.z<0 && Math.hypot(point.x,point.y)<1e-6,'frontal subject tracking');
+    check(!director.shot && same(base,pose()),'second view mutated the first');
+    camera.aspect = aspect;
+    prefs.camera = 'Chase';
+    cue();
+    check(same(base,sample(1)),'Chase applied scripted move');
+    prefs.camera = 'Fixed';
+    const fixed = sample(1);
+    px = LANE; py = 2; kick = .3;
+    draw(.1);
+    check(same(pose(),fixed) && edgeMotion.z===0,'fixed camera followed jump or shake');
+    power.rail = 5;
+    draw(.1);
+    check(camera.position.x===RAIL_X && camera.fov===58,'fixed camera lost train');
+    prefs.camera = initial;
+    startRound();
+    draw(0);
+    check(!director.shot && !director.x && camera.fov===58,'stale cue on restart');
+    cue();
+    const atImpact = sample(.9);
+    crash();
+    draw(0);
+    check(!director.shot && (reducedMotion.matches || same(atImpact,pose())),'crash did not take over cue');
+    startRound();
+  }
   function checkCrashShots() {
     const course = random.snapshot(), effects = effectRandom.snapshot();
     let previous = wreck.shot;
@@ -277,7 +372,7 @@ function harness() {
     for (const shot of crashShots) for (const side of [-1,1]) for (const ratio of [.4,1,16/9,32/9]) {
       camera.aspect = ratio;
       px = side*LANE;
-      camX = px*.55;
+      director.x = px*.55;
       wreck.shot = shot;
       wreck.side = side;
       for (const time of [.16,.6,FREEZE]) {
@@ -634,6 +729,8 @@ function harness() {
     check(FIXED_SEED && elapsed >= 224 && elapsed < 225 && tier === 9,'practice entry');
     steps(330);
     draw(1/60);
+    check(director.shot && (Math.abs(camera.position.x)>.1)===!reducedMotion.matches,'crossing camera');
+    const arc = director.shot.frames[1].orbit;
     check(!$('phase').hidden && $('warning').style.opacity === '1' &&
       eclipse.visible && !tunnel && !live.length,'warning and clear approach');
     steps(270);
@@ -647,9 +744,11 @@ function harness() {
     check((rotation === aperture.instanceMatrix.array[1]) === reducedMotion.matches,'gate motion');
     key('Escape');
     const frozen = elapsed, position = aperture.instanceMatrix.array[14];
+    const eye = camera.position.clone(), orientation = camera.quaternion.clone();
     tick(.25);
     check(state === 'paused' && elapsed === frozen && aperture.instanceMatrix.array[14] === position,
       'crossing moved on pause');
+    check(eye.equals(camera.position) && orientation.equals(camera.quaternion),'paused shot advanced');
     resume();
     key('ArrowLeft');
     key('Space',' ');
@@ -661,12 +760,14 @@ function harness() {
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
-      recorded > 240 && !live.length,'handoff to First Contact');
+      !director.shot && recorded > 240 && !live.length,'handoff to First Contact');
     checkFirstContact();
     startRound();
     draw(1/60);
     check(tier === 9 && !eclipse.visible && !aperture.visible && $('phase').hidden &&
       towers.every(({mesh})=>mesh.material.color.r === 1),'replay restored skyline');
+    steps(330);
+    check(director.shot.frames[1].orbit===arc,'practice replay changed camera path');
     check(JSON.stringify(localStorage) === savedBefore,'practice changed save');
   };
   function checkTunnels() {
@@ -1060,7 +1161,7 @@ function harness() {
     nextRow = Infinity;
     lane = 1;
     px = LANE;
-    camX = px * .55;
+    director.x = px * .55;
     score = 12345678;
     dist = 1234567;
     $('best').textContent = formatScore(score);
@@ -1169,16 +1270,17 @@ function harness() {
     steps(1);
     check(state === 'over' && live.length === 1 && live[0] === fatal && !magnet.mesh.visible,
       'pickup cleanup on the same tick as a crash');
-    camX = 1;
+    director.x = 1;
     const previousVoices = [...mixer.voices];
     startRound();
-    check(!camX && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
+    check(!director.x && waveT === 1 && previousVoices.every(voice => !mixer.voices.has(voice)) && !power.magnet && !power.double &&
       !$('banner').classList.contains('flash') && !$('score').getAnimations().length, 'round cleanup');
     checkVisor();
     checkScenery();
     checkTunnels();
     checkClearance();
     checkRares();
+    checkDirector();
     checkControls();
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');
@@ -1190,7 +1292,7 @@ function harness() {
     check(state === 'playing', 'resume');
     impulse(.25,.2);
     tick();
-    check(reducedMotion.matches ? camera.position.x === camX : camera.position.x !== camX,
+    check(reducedMotion.matches ? camera.position.x === director.x : camera.position.x !== director.x,
       'camera kick respects motion preference');
     const before = elapsed;
     tick(1);

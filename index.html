@@ -157,6 +157,7 @@
   #options button { display:flex; align-items:center; justify-content:space-between; width:100%;
     padding:clamp(7px,1.25vh,12px) 12px; font-size:clamp(13px,2vmin,17px); }
   #options b { color:var(--ice); }
+  #options [aria-disabled="true"] { opacity:.65; }
   #options .selected, #options button:is(:hover,:focus-visible) { background:#8bffff1f; box-shadow:inset 3px 0 var(--ice); }
   #settings p { margin:2.6vh 0 1.6vh; color:var(--subtle); font:bold clamp(11px,1.75vmin,16px)/1.2 monospace; letter-spacing:.1em; }
   #stats { display:grid; grid-template-columns:1fr 1fr; gap:1.6vh 1em; margin-bottom:2vh; }
@@ -178,6 +179,7 @@
     #options { grid-area:options; }
     #settings p { grid-area:lifetime; margin-top:1vh; }
     #stats { grid-area:stats; align-content:center; row-gap:4vh; }
+    #options button { padding-block:clamp(4px,1.6vh,7px); }
     #settings .actions { grid-area:back; }
   }
   @media(max-width:480px) {
@@ -922,7 +924,7 @@ const col = c => new THREE.Color(PALETTE[c] ?? c);
 const mix = (a, b, t) => col(a).lerp(col(b), t);
 const rise = THREE.MathUtils.smoothstep;
 
-let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
+let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
 let composer = null, bloom = null, idle = 0, visualTime = 0;
 const geo = {}, mat = {}, free = { shield: [], magnet: [], double: [], overdrive: [], rail: [] };
@@ -2151,7 +2153,7 @@ function drawSpeed(effects,surge) {
   u.force.value = drive;
   // Streaks are ordered by their first visible speed.
   wind.geometry.instanceCount = Math.ceil(drive*WIND_GROUPS)*4;
-  u.origin.value.set(-camX*.026,.22);
+  u.origin.value.set(-director.x*.026,.22);
   u.aspect.value = camera.aspect;
   runway.scale.y = .15 + steady*steady*2.3;
   runway.material.map.offset.y = (dist%16)/16;
@@ -3266,8 +3268,8 @@ function reset() {
     random = randomStream(courseSeed);
     tunnelRandom = randomStream(tunnelSeed);
   }
-  camX = 0;
-  camera.fov = 58;
+  director.reset();
+  if (FIXED_SEED) cameraRandom = randomStream(cameraSeed);
   wreck.group.visible = false;
   recordLine.visible = false;
   waveT = 1;
@@ -3576,13 +3578,181 @@ function drawWreck() {
   spill(px+side*.48,1.8,signals.runner,2.5,1.7);
 }
 
+// Camera cues are offsets from a continuously updated chase view. Sample
+// against simulation time so a pause, resize or skipped render can't advance
+// a cue. Distances are metres, angles are degrees, time is in seconds.
+const cameraChannels = ['side','lift','back','orbit','tilt','roll','fov','focus'];
+const worldUp = new THREE.Vector3(0,1,0);
+const cameraSeed = _seed ^ 0x53a2ec13;
+let cameraRandom = randomStream(cameraSeed);
+
+class CameraDirector {
+  constructor(view) {
+    this.view = view;
+    this.aim = new THREE.Vector3();
+    this.subject = new THREE.Vector3();
+    this.point = new THREE.Vector3();
+    this.offset = {};
+    this.reset();
+  }
+
+  reset() {
+    this.shot = null;
+    this.x = 0;
+    this.view.fov = this.chaseFov = 58;
+  }
+
+  get fixed() { return reducedMotion.matches || prefs.camera === 'Fixed'; }
+
+  // One timeline per view. The neutral endpoints automatically blend into
+  // and out of the live chase. Repeat a key's values to hold a composition.
+  play(keys,{start=elapsed,subject=null,returnTime=.7,protectRoad=true}={}) {
+    const frames = [{at:0}];
+    for (const key of keys) {
+      if (!Number.isFinite(key.at) || key.at <= frames.at(-1).at)
+        throw new Error('Camera key times must increase from zero');
+      frames.push({...key});
+    }
+    if (!(returnTime > 0)) throw new Error('Camera return time must be positive');
+    frames.push({at:frames.at(-1).at+returnTime});
+    this.shot = {frames,start,subject,protectRoad};
+  }
+
+  sample(time) {
+    const shot = this.shot;
+    if (!shot) return null;
+    const t = time-shot.start, frames = shot.frames;
+    if (t >= frames.at(-1).at) {
+      this.shot = null;
+      return null;
+    }
+    if (t < 0) return null;
+    let i = 1;
+    while (frames[i].at < t) i++;
+    const a = frames[i-1], b = frames[i];
+    const u = THREE.MathUtils.smootherstep(t,a.at,b.at);
+    for (const k of cameraChannels)
+      this.offset[k] = THREE.MathUtils.lerp(a[k] ?? 0,b[k] ?? 0,u);
+    return this.offset;
+  }
+
+  // Return from the current pose, even when a scripted event ends early.
+  release(seconds=.45) {
+    const current = this.sample(elapsed);
+    if (!current || seconds <= 0) this.shot = null;
+    else {
+      this.shot.start = elapsed;
+      this.shot.frames = [{...current,at:0},{at:seconds}];
+    }
+  }
+
+  // Chase state is separate from the composed pose. In particular, never
+  // damp from last frame's cinematic FOV or a cue will feed back on itself.
+  chase(dt,ride,surge) {
+    const view = this.view, fixed = this.fixed;
+    const pace = Math.min(1.25,(speed-14)/32);
+    const widen = THREE.MathUtils.clamp(view.aspect/1.25,.25,1);
+    const target = 58+widen*launch*(7+pace*14+surge*7);
+    this.chaseFov = fixed ? 58 : THREE.MathUtils.damp(this.chaseFov,target,12,dt);
+    view.fov = this.chaseFov;
+    this.x = fixed ? 0 : THREE.MathUtils.damp(this.x,power.rail ? 0 : px*.55,6,dt);
+
+    // Fit both rails in portrait. The essential transfer onto a train
+    // moves the reference surface even with a fixed camera.
+    const back = Math.max(fixed ? 7.5 : 9.8-2.3*launch,5.2/(Math.tan(29*Math.PI/180)*view.aspect));
+    const narrow = rise(back,9.8,22);
+    const follow = RAIL_X*ride;
+    const eyeHeight = 3+back*(.12+.26*narrow);
+    view.position.set(this.x+follow,eyeHeight+(fixed ? 0 : py*.25)+ROOF*ride,back);
+    this.aim.set(this.x*.6+follow,1+ROOF*ride,-12-narrow*back*.5);
+    view.lookAt(this.aim);
+  }
+
+  compose(time,anchor) {
+    const o = this.sample(time);
+    if (!o || this.fixed || prefs.camera !== 'Directed') return;
+    const view = this.view, eye = view.position;
+    const {subject,protectRoad} = this.shot;
+    const rad = Math.PI/180;
+    eye.x += o.side;
+    eye.y += o.lift;
+    eye.z += o.back;
+    if (o.orbit) {
+      eye.sub(anchor).applyAxisAngle(worldUp,o.orbit*rad).add(anchor);
+      this.aim.sub(anchor).applyAxisAngle(worldUp,o.orbit*rad).add(anchor);
+    }
+    if (subject && o.focus) {
+      if (subject.isObject3D) subject.getWorldPosition(this.subject);
+      else this.subject.copy(subject);
+      this.aim.lerp(this.subject,THREE.MathUtils.clamp(o.focus,0,1));
+    }
+    view.lookAt(this.aim);
+    view.rotateX(o.tilt*rad);
+    view.rotateZ(o.roll*rad);
+    view.fov = THREE.MathUtils.clamp(view.fov+o.fov,35,105);
+    this.fit(anchor,protectRoad);
+  }
+
+  // In camera space a point at depth d fits if |y| <= d*tan(fov/2).
+  // Back up along the optical axis only as far as the tightest edge needs.
+  clearance(x,y,z,radius,slope) {
+    const p = this.point.set(x,y,z).applyMatrix4(this.view.matrixWorldInverse);
+    const half = Math.max((Math.abs(p.x)+radius)/this.view.aspect,Math.abs(p.y)+radius);
+    return p.z+radius+half/slope;
+  }
+
+  fit(anchor,protectRoad) {
+    const view = this.view;
+    view.updateMatrixWorld();
+    const slope = Math.tan(view.fov*Math.PI/360)*.94;
+    let extra = this.clearance(anchor.x,anchor.y,anchor.z,.88,slope);
+    if (protectRoad) {
+      for (let x=-3.9;x<=3.9;x+=7.8) {
+        extra = Math.max(extra,this.clearance(x,0,0,0,slope),
+          this.clearance(x,2.4,-24,0,slope));
+      }
+    }
+    if (extra > 0) view.translateZ(extra);
+  }
+}
+
+const director = new CameraDirector(camera);
+
+// Only the cleared stretch before First Contact gets this pass. Pull out
+// toward the skyline, skim through the rings, then settle before the replay.
+function directCrossing() {
+  const side = cameraRandom() < .5 ? -1 : 1;
+  const arc = (10+cameraRandom()*6)*side;
+  director.play([
+    {at:1.85, orbit:arc, lift:1.8, back:1.5, roll:side*3, focus:.22, fov:3},
+    {at:4.25, lift:-1.22, back:-.72, tilt:2, fov:5},
+    {at:5.65, lift:.5, back:.78, focus:.08}
+  ],{start:ANOMALY_AT-4.5,subject:player,returnTime:1.4});
+}
+
+function directCamera(dt,ride,surge,wipedOut) {
+  const moving = !director.fixed;
+  director.chase(dt,ride,surge);
+  if (wipedOut) {
+    if (moving) crashCamera(director.aim.z);
+    else if (reducedMotion.matches) camera.lookAt(px,wreck.y+.65,1.4);
+  } else {
+    director.compose(elapsed,player.position);
+    if (moving && kick > 0) {
+      camera.position.x += kick*.38*Math.sin(elapsed*109);
+      camera.position.y += kick*.56*Math.sin(elapsed*84);
+      camera.rotateZ(kick*.065*Math.sin(elapsed*62));
+    }
+  }
+  camera.updateProjectionMatrix();
+  // Ease in over the opening seconds, then add .15 px per level up to six.
+  edgeMotion.z = moving && state === 'playing' ?
+    rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
+  edgeMotion.w = .5-director.x*.013;
+}
+
 function crashCamera(lookZ) {
   const {time,side,y,fov,shot,face} = wreck;
-  if (reducedMotion.matches) {
-    // One still, with the wreck above the results even in a wide window.
-    camera.lookAt(px,y+.65,1.4);
-    return;
-  }
   const focus = 1-(1-Math.min(1,time/FREEZE))**3;
   const recoil = (1-rise(time,0,.38))*Math.sin(time*62);
   // Back up on portrait screens. Keep the high shot below the gates.
@@ -3593,14 +3763,26 @@ function crashCamera(lookZ) {
   // Intersect the original sight line with the visor plane. Interpolating
   // from the distant vanishing point would lose the cube on the high shot.
   const atVisor = (eye.z-face.position.z)/(eye.z-lookZ);
-  const startX = lerp(eye.x,camX*.6,atVisor), startY = lerp(eye.y,1,atVisor);
+  const startX = lerp(eye.x,director.x*.6,atVisor), startY = lerp(eye.y,1,atVisor);
   eye.set(lerp(eye.x,px+side*shot.x,focus)+.11*recoil,
     lerp(eye.y,THREE.MathUtils.clamp(y+shot.lift,.4,4.76),focus)+.14*recoil,lerp(eye.z,reach,focus));
   camera.lookAt(lerp(startX,face.position.x-side*.16,focus),lerp(startY,face.position.y,focus),face.position.z);
   camera.rotateZ(side*(focus*shot.bank+recoil*.024));
+  if (wreck.fromCue) {
+    const blend = 1-rise(time,0,.38);
+    camera.position.lerp(impactEye,blend);
+    camera.quaternion.slerp(impactRotation,blend);
+  }
 }
 
+const impactEye = new THREE.Vector3(), impactRotation = new THREE.Quaternion();
 function crash(obstacle) {
+  wreck.fromCue = !!director.shot && !director.fixed && prefs.camera === 'Directed';
+  if (wreck.fromCue) {
+    impactEye.copy(camera.position);
+    impactRotation.copy(camera.quaternion);
+  }
+  director.shot = null;
   wreck.group.visible = true;
   wreck.time = 0;
   wreck.shot = chooseCrashShot(wreck.shot);
@@ -3622,7 +3804,10 @@ function railBlend() {
 function update(dt) {
   elapsed += dt;
   const crossing = elapsed-ANOMALY_AT;
-  if (crossing >= -4.5 && crossing-dt < -4.5) effect('expire',.68);
+  if (crossing >= -4.5 && crossing-dt < -4.5) {
+    directCrossing();
+    effect('expire',.68);
+  }
   if (crossing >= -1.75 && crossing-dt < -1.75) effect('magnet',.55);
   kick = Math.max(0,kick - dt);
   rush = Math.max(0,rush - dt*1.6);
@@ -4054,6 +4239,14 @@ function draw(dt) {
     }
   }
 
+  const crossing = elapsed-ANOMALY_AT;
+  const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
+    rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
+  directCamera(dt,ride,surge,wipedOut);
+  drawSpeed(playing && !still,surge);
+  if (elapsed >= ANOMALY_AT && elapsed < PHANTOM_END)
+    runway.material.opacity *= 1-.68*rise(crossing,3,4)*(1-rise(elapsed,PHANTOM_END-4,PHANTOM_END));
+  wind.material.uniforms.visibility.value = 1-.96*shade;
   drawTransit(vd,now,still);
   for (const mesh of batches) uploadInstances(mesh);
   spillColours.length = pools.count;
@@ -4075,45 +4268,7 @@ function draw(dt) {
   }
   if (running && pCount) updateParticles(dt);
 
-  // Ease forward from the title shot. In play, widen with speed and
-  // briefly punch out on a jump, slide, power pickup or level change.
-  const pace = Math.min(1.25,(speed-14)/32);
-  const crossing = elapsed-ANOMALY_AT;
-  const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
-    rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
-  const effects = playing && !still;
-  drawSpeed(effects,surge);
-  if (elapsed >= ANOMALY_AT && elapsed < PHANTOM_END)
-    runway.material.opacity *= 1-.68*rise(crossing,3,4)*(1-rise(elapsed,PHANTOM_END-4,PHANTOM_END));
-  wind.material.uniforms.visibility.value = 1-.96*shade;
-  if (effects) {
-    // Limit zoom-out when the narrow viewport already requires a long camera distance.
-    const widen = THREE.MathUtils.clamp(camera.aspect / 1.25, .25, 1);
-    const target = 58 + widen*launch*(7 + pace*14 + surge*7);
-    camera.fov = THREE.MathUtils.damp(camera.fov,target,12,dt);
-  } else if (running) camera.fov = 58;
-  // Fit both outside rails at the narrowest FOV (58 degrees). Raise the viewpoint as the camera retreats so
-  // portrait layouts still show depth between approaching obstacles.
-  const halfTan = Math.tan(THREE.MathUtils.degToRad(29));
-  const back = Math.max(9.8 - 2.3*launch, 5.2 / (halfTan * camera.aspect));
-  const narrow = rise(back,9.8,22);
-  camX = THREE.MathUtils.damp(camX, power.rail ? 0 : px*.55, 6, dt);
-  const follow = RAIL_X*ride;
-  // Ease in over the opening seconds, then add .15 px per level up to six.
-  edgeMotion.z = effects ? rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
-  edgeMotion.w = .5-camX*.013;
-  const eyeHeight = 3 + back*(.12 + .26*narrow);
-  camera.position.set(camX+follow,eyeHeight + py*.25 + ROOF*ride,back);
-  const lookZ = -12 - narrow*back*.5;
-  if (wipedOut) crashCamera(lookZ);
-  else camera.lookAt(camX*.6+follow,1+ROOF*ride,lookZ);
-  camera.updateProjectionMatrix();
-  if (effects && kick > 0) {
-    camera.position.x += kick*.38*Math.sin(elapsed*109);
-    camera.position.y += kick*.56*Math.sin(elapsed*84);
-    camera.rotateZ(kick*.065*Math.sin(elapsed*62));
-  }
-  drawTunnel(cy,wipedOut,eyeHeight);
+  drawTunnel(cy,wipedOut,camera.position.y);
   drawAnomaly(crossing,still);
 }
 
@@ -4122,15 +4277,17 @@ function draw(dt) {
 // =============================================================================
 $('best').textContent = best === null ? '—' : formatScore(best);
 
+const cameraModes = ['Directed','Chase','Fixed'];
 const qualityScale = {High:1, Medium:.8, Low:.6};
 const prefs = {
   music:saved.get('music',false), effects:saved.get('effects',true),
-  motion:saved.get('motion',true), bloom:saved.get('bloom',true),
+  motion:saved.get('motion',true), camera:saved.get('camera','Directed'), bloom:saved.get('bloom',true),
   oled:OLED, quality:saved.get('quality','High'),
 };
+if (!cameraModes.includes(prefs.camera)) prefs.camera = 'Directed';
 if (!Object.hasOwn(qualityScale,prefs.quality)) prefs.quality = 'High';
 const options = [
-  ['music','Music'], ['effects','Sound effects'], ['muted','Mute all'], ['motion','Camera motion'],
+  ['music','Music'], ['effects','Sound effects'], ['muted','Mute all'], ['camera','Camera'], ['motion','Motion effects'],
   ...(DARK ? [['bloom','Bloom'],['oled','OLED mode']] : []), ['quality','Graphics'],
 ];
 const stats = {runs:0,distance:0,shards:0,longest:0};
@@ -4160,7 +4317,9 @@ function refreshMenu() {
     const button = $('options').children[i];
     button.classList.toggle('selected',i === selection);
     const value = key === 'muted' ? _muted : prefs[key];
-    button.lastChild.textContent = key === 'motion' && motionPreference.matches ? 'System off' :
+    if (key === 'camera') button.setAttribute('aria-disabled',String(reducedMotion.matches));
+    button.lastChild.textContent = key === 'camera' && reducedMotion.matches ? 'Fixed' :
+      key === 'motion' && motionPreference.matches ? 'System off' :
       typeof value === 'boolean' ? (value ? 'On' : 'Off') : value;
   }
   $('settings').querySelector('h1').textContent = _muted ? 'SETTINGS · MUTED' : 'SETTINGS';
@@ -4176,7 +4335,10 @@ function toggleMute() {
 function changeOption(direction) {
   const [key] = options[selection];
   if (key === 'muted') return toggleMute();
-  if (key === 'quality') {
+  if (key === 'camera') {
+    if (reducedMotion.matches) return;
+    prefs.camera = cameraModes[(cameraModes.indexOf(prefs.camera)+direction+cameraModes.length)%cameraModes.length];
+  } else if (key === 'quality') {
     const levels = Object.keys(qualityScale);
     prefs.quality = levels[(levels.indexOf(prefs.quality)+direction+levels.length)%levels.length];
     resized();

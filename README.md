@@ -65,7 +65,21 @@ The game prepares shaders and textures on the title screen to reduce stutters wh
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
-Press <kbd>C</kbd> or choose **Settings** to change music, sound effects, camera motion and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+Press <kbd>C</kbd> or choose **Settings** to change music, sound effects, camera, motion effects and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
+
+### Camera
+
+Choose **Camera** in Settings with <kbd>C</kbd>. Use Left or Right to cycle views.
+
+| Mode | What you see |
+|---|---|
+| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. |
+| **Chase** | The familiar lane and jump tracking, speed zoom, impacts and crash shots. Skips scripted angles. |
+| **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows the transfer to and from the train so the playable surface stays visible. |
+
+**Fixed** keeps the world animated. Turning **Motion effects** off or enabling system reduced motion also disables scripted angles and selects a steady view. Your preferred camera mode returns when motion is enabled again.
+
+To compare views, open `index.html#seed=45&phase=anomaly`, press Space and watch the crossing. Seeded practice repeats the same camera path and leaves your saved settings alone.
 
 ## Sound
 
@@ -128,9 +142,9 @@ Watch for pairs of sentinels with one open lane, zig-zags, and rows with all thr
 - A chime plays and a banner shows every 1,000 points.
 - Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
 - Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
-- A fatal hit freezes the course. The cube’s armour breaks away in slow motion as sparks bounce across the road. Each crash randomly picks a three-quarter view, a low trackside shot, a high angle or a visor close-up. You never get the same angle twice in a row.
+- A fatal hit freezes the course. The cube’s armour breaks away in slow motion as sparks bounce across the road. With a moving camera, each crash randomly picks a three-quarter view, a low trackside shot, a high angle or a visor close-up. You never get the same angle twice in a row.
 - **WIPEOUT** shows your score, best, distance, shards and level along the bottom.
-- Press <kbd>Space</kbd> or tap to retry immediately, even during the crash. Turn off **Camera motion** or use your system’s reduced-motion setting to skip straight to the still frame.
+- Press <kbd>Space</kbd> or tap to retry immediately, even during the crash. Turn off **Motion effects** or use your system’s reduced-motion setting to skip straight to the still frame.
 
 ### Power-ups
 
@@ -170,7 +184,7 @@ Each level has its own colour. The rails, lane markings and gates shift to it, a
 
 Between levels, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
 
-A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at level 6. The centre and HUD stay sharp. Turning off camera motion or enabling reduced motion disables the blur.
+A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at level 6. The centre and HUD stay sharp. Fixed camera and reduced motion both disable the blur.
 
 Both outer lanes start glowing at level 4 and reach full brightness at level 5. The centre lane starts glowing gold at level 7 and brightens through turquoise and violet before reaching full brightness in warm white at level 10.
 
