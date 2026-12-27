@@ -941,13 +941,13 @@ const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
-const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30;
-const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END];
+const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
+const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END];
 const FINAL_TIER = LEVEL_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
-  mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72)
+  mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1713,7 +1713,6 @@ function drawPhantoms(still) {
 // Reversal. Heights, velocities and hit boxes always use distance from the
 // running surface. Only the renderer maps that space onto the upper deck.
 const CEILING = 12, ASCEND = 2, DESCEND = 22.8, FLIGHT = 1.8;
-const transfers = [ASCEND,DESCEND];
 const reversalRows = [
   [6.1,'low'], [8.35,'high'], [10.6,'lane'], [12.35,'low'], [13.9,'high'],
   [15.4,'lane'], [16.85,'lane'], [18.35,'high'], [19.75,'low'], [21.1,'lane'],
@@ -1725,33 +1724,50 @@ const gravityTunnel = new THREE.Group();
 let ribs, field, landing;
 
 function gravityBlend(t) {
-  return THREE.MathUtils.smootherstep(t,ASCEND,ASCEND+FLIGHT) -
-    THREE.MathUtils.smootherstep(t,DESCEND,DESCEND+FLIGHT);
+  if (t>=30) {
+    const u = t-30;
+    if (u>=BYPASS) return tripBlend(u,BYPASS,RETURN);
+    return tookCeiling ? tripBlend(u,FORK,JOIN) : 0;
+  }
+  return tripBlend(t,ASCEND,DESCEND);
+}
+
+function tripBlend(t,up,down) {
+  return THREE.MathUtils.smootherstep(t,up,up+FLIGHT) -
+    THREE.MathUtils.smootherstep(t,down,down+FLIGHT);
 }
 
 function startReversal() {
   nextMachine = guideLane = 0;
   reversalRandom = randomStream(_seed ^ 0x317f3cd);
-  director.play([{at:FLIGHT,roll:180},{at:DESCEND-ASCEND,roll:180}],
-    {start:PHANTOM_END+ASCEND,returnTime:FLIGHT});
+  rollToCeiling(PHANTOM_END+ASCEND,PHANTOM_END+DESCEND);
+}
+
+function transferEffects(t,dt,start,up) {
+  if (t >= start && t-dt < start) effect('magnet',up ? .8 : 1.3);
+  if (t >= start+FLIGHT && t-dt < start+FLIGHT) {
+    effect('land',.72);
+    emit(px,.08,0,tierCol,32,5,2,.48);
+    squash = .27;
+  }
 }
 
 function updateReversal(t,dt) {
   if (t < 0 || t >= 30) return;
-  for (const start of transfers) {
-    if (t >= start && t-dt < start) effect('magnet',start === ASCEND ? .8 : 1.3);
-    if (t >= start+FLIGHT && t-dt < start+FLIGHT) {
-      effect('land',.72);
-      emit(px,.08,0,tierCol,32,5,2,.48);
-      squash = .27;
-    }
-  }
+  transferEffects(t,dt,ASCEND,true);
+  transferEffects(t,dt,DESCEND,false);
   // Keep both flights free of machines and pickups. Even the longest
   // shard arc clears before the deck moves. No course RNG is consumed.
   const row = reversalRows[nextMachine];
   if (!row || t < row[0]-2) return;
   const [at,kind] = row, d = dist+(at-t)*speed;
   if (kind === 'lane') guideLane = guideLane ? 0 : reversalRandom()<.5 ? -1 : 1;
+  machineRow(kind,guideLane,d);
+  if (nextMachine === 1) place(reversalRandom()<.5 ? 'magnet' : 'double',guideLane,d+24,.95);
+  nextMachine++;
+}
+
+function machineRow(kind,guideLane,d) {
   for (let l=-1;l<=1;l++) {
     if (kind !== 'lane') place(kind,l,d);
     else if (l !== guideLane) place('block',l,d);
@@ -1761,8 +1777,167 @@ function updateReversal(t,dt) {
   } else {
     for (let i=-2;i<=2;i++) place('shard',guideLane,d+3*i,kind === 'high' ? .4 : .8);
   }
-  if (nextMachine === 1) place(reversalRandom()<.5 ? 'magnet' : 'double',guideLane,d+24,.95);
+}
+
+// Polarity. Resolve the fork once at the gate, then spawn only the chosen
+// route. The preview has no collision or pickup objects on either deck.
+const FORK = 4.6, JOIN = 13.65, BYPASS = 18.35, RETURN = 25.65;
+const floorRoute = [[8.7,'low'],[12,'high']];
+const upperRoute = [[8.7,'high'],[10.35,'lane'],[12,'low']];
+const bypassRows = [[22.45,'low'],[24.55,'high']];
+let forkLane, tookCeiling, upGates, flatGates;
+
+function startPolarity() {
+  forkLane = randomStream(_seed ^ 0x194a16)()<.5 ? -1 : 1;
+  tookCeiling = false;
+  nextMachine = 0;
+  director.play([{at:1.25,lift:1.3,back:1.1},{at:2.65,lift:1.3,back:1.1}],
+    {start:REVERSAL_END,returnTime:1});
+  const entry = dist-(elapsed-REVERSAL_END)*speed;
+  cuts.push({from:entry+19.6*speed,to:entry+25.65*speed,lane:null});
+}
+
+function rollToCeiling(at,back) {
+  director.play([{at:FLIGHT,roll:180},{at:back-at,roll:180}],
+    {start:at,returnTime:FLIGHT});
+}
+
+function updatePolarity(t,dt) {
+  if (t<0 || t>=30) return;
+  if (t>=FORK && t-dt<FORK) {
+    tookCeiling = lane===forkLane;
+    if (tookCeiling) rollToCeiling(REVERSAL_END+FORK,REVERSAL_END+JOIN);
+    else effect('bonus',.9);
+  }
+  if (t>=BYPASS && t-dt<BYPASS) {
+    nextMachine = 0;
+    rollToCeiling(REVERSAL_END+BYPASS,REVERSAL_END+RETURN);
+  }
+  const bypass = t>=BYPASS;
+  if (bypass || tookCeiling) {
+    transferEffects(t,dt,bypass ? BYPASS : FORK,true);
+    transferEffects(t,dt,bypass ? RETURN : JOIN,false);
+  }
+  const row = (bypass ? bypassRows : tookCeiling ? upperRoute : floorRoute)[nextMachine];
+  if (!row || t < row[0]-2) return;
+  const [at,kind] = row, d = dist+(at-t)*speed;
+  const route = bypass || !tookCeiling ? 0 : nextMachine===0 ? forkLane : 0;
+  machineRow(kind,route,d);
   nextMachine++;
+}
+
+function buildFork() {
+  // An open arch and rising arrows mark a transfer. Flat gates have
+  // horizontal amber bands. Both frames clear a full jump.
+  const gateShape = up => assembly((plate,add) => {
+    const tint = up ? signals.runner : amber;
+    for (const s of [-1,1]) {
+      plate(s*1.14,2.1,0,.12,4.2,.38,iron);
+      plate(s*1.14,2.1,.21,.072,4.08,.04,tint,0,2.1);
+      plate(s*.94,.025,3,.07,.04,6,tint,0,1.8);
+      for (let i=0;i<3;i++) {
+        add(new THREE.BoxGeometry(.86,.06,.48).rotateY(-s*.59)
+          .translate(s*.37,.045,1.25+1.7*i),tint,1.8);
+      }
+    }
+    plate(0,4.28,0,2.38,.84,.42,iron,.13);
+    plate(0,4.28,.24,2.18,.71,.09,rubber,.11);
+    if (up) {
+      for (let i=0;i<2;i++) for (const s of [-1,1])
+        add(new THREE.BoxGeometry(.68,.105,.12).rotateZ(-s*.4)
+          .translate(s*.29,4.12+i*.32,.34),tint,3);
+    } else plate(0,4.28,.34,1.38,.15,.12,tint,0,2);
+  });
+  upGates = dynamicInstances(gateShape(true),painted,3);
+  flatGates = dynamicInstances(gateShape(false),painted,2);
+  gravityTunnel.add(upGates,flatGates);
+}
+
+function drawFork(t,blend) {
+  upGates.count = flatGates.count = 0;
+  const at = t<FORK+.2 ? FORK : BYPASS;
+  if (t>at-3.5 && t<at+.15) {
+    for (let l=-1;l<=1;l++)
+      placeInstance(at===BYPASS || l===forkLane ? upGates : flatGates,l*LANE,0,(t-at)*46);
+  }
+  uploadInstances(upGates);
+  uploadInstances(flatGates);
+  if (t<FORK) {
+    const side = forkLane<0 ? 'LEFT' : 'RIGHT';
+    gravityHint('14  /  POLARITY',side+' ↑  CEILING +5  ·  — FLOOR',false);
+  } else if (t<FORK+2) {
+    gravityHint(tookCeiling ? 'CEILING' : 'FLOOR',tookCeiling ? 'EXTRA SHARDS' : 'STANDARD ROUTE',false);
+  } else if (t>JOIN-.6 && t<JOIN+FLIGHT && tookCeiling) {
+    gravityHint('REJOIN','RETURN TO FLOOR',blend>.5);
+  } else if (t>BYPASS-2.6 && t<BYPASS+FLIGHT) {
+    gravityHint('DECK OUT','ALL LANES ↑  AUTO TRANSFER',blend>.5);
+  } else if (t>RETURN-.6 && t<RETURN+FLIGHT) {
+    gravityHint('DECK CLEAR','RETURN TO FLOOR',blend>.5);
+  }
+}
+
+function gravityHint(title,hint,above) {
+  if (wreck.group.visible) return;
+  const hud = $('gravity');
+  hud.hidden = false;
+  hud.classList.toggle('below',above && (director.fixed || prefs.camera!=='Directed'));
+  if ($('gravity-title').textContent!==title) $('gravity-title').textContent = title;
+  if ($('gravity-hint').textContent!==hint) $('gravity-hint').textContent = hint;
+}
+
+// The continuous road, rails and ground would bridge a missing section.
+// Switch to short, independently supported panels in the broken corridor.
+// Cuts are ordered, in absolute course metres. A null lane spans the road.
+const cuts = [];
+let ground, rails, panels, lips;
+function buildPanels() {
+  const tile = assembly(plate => {
+    plate(0,-.39,0,LANE,.58,1,iron);
+    plate(0,-.08,0,LANE-.06,.11,.985,steel);
+    plate(0,-.02,0,LANE-.19,.04,.95,DARK ? iron : alloy);
+    for (const s of [-1,1]) {
+      plate(s*1.12,.012,0,.04,.022,.95,signals.runner,0,1.24);
+      plate(s*.94,.014,.35,.14,.024,.085,enamel,0,1.1);
+    }
+  });
+  panels = dynamicInstances(tile,painted,216);
+  lips = dynamicInstances(assembly(plate => {
+    plate(0,-.31,0,LANE,.72,.32,rubber);
+    plate(0,.06,0,LANE-.06,.06,.28,amber,0,2.2);
+    for (let i=-3;i<=3;i++) plate(i*.31,-.22,.17,.18,.16,.04,amber,0,1.8);
+  }),painted,24);
+  scene.add(panels,lips);
+}
+
+function panelStrip(l,from,to) {
+  const end = Math.min(to,dist+210);
+  for (let d=Math.max(from,dist-DECK_BACK);d<end;) {
+    const next = Math.min(end,(Math.floor(d/4)+1)*4);
+    panels.setMatrixAt(panels.count++,_m.makeScale(1,1,next-d).setPosition(l*LANE,0,dist-(d+next)/2));
+    d = next;
+  }
+}
+
+function drawPanels() {
+  const broken = cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
+  track.visible = rails.visible = dashes.visible = !broken;
+  ground.position.y = broken ? -28 : -.02;
+  panels.visible = lips.visible = broken;
+  if (!broken) return;
+  runway.visible = false;
+  panels.count = lips.count = 0;
+  for (let l=-1;l<=1;l++) {
+    let from = dist-DECK_BACK;
+    for (const cut of cuts) {
+      if (cut.lane!==null && cut.lane!==l || cut.to<=from || cut.from>=dist+210) continue;
+      panelStrip(l,from,cut.from);
+      for (const d of [cut.from,cut.to]) placeInstance(lips,l*LANE,0,dist-d);
+      from = cut.to;
+    }
+    panelStrip(l,from,dist+210);
+  }
+  uploadInstances(panels);
+  uploadInstances(lips);
 }
 
 function buildReversal() {
@@ -1826,31 +2001,31 @@ function positionSurface(blend,cy) {
 }
 
 function drawReversal(t,cy,blend) {
-  const roll = prefs.camera === 'Directed' && !director.fixed;
   const flying = blend>0 && blend<1;
-  const near = (t-.5)*46, far = near-111*12;
+  const near = (t-.5)*46, far = near-226*12;
   gravityTunnel.visible = near > -180 && far < 36;
-  const hud = $('gravity');
-  const teach = !wreck.group.visible && t>=0 &&
-    (t<8.5 || (t>=10 && t<12) || (t>=DESCEND-1 && t<DESCEND+FLIGHT+1));
-  if (hud.hidden === teach) hud.hidden = !teach;
+  $('gravity').hidden = true;
   if (!gravityTunnel.visible) return;
-  if (!hud.hidden) {
+  if (t>=30) drawFork(t-30,blend);
+  else if (t>=0 && (t<8.5 || (t>=10 && t<12) || (t>=DESCEND-1 && t<DESCEND+FLIGHT+1))) {
     const title = t<ASCEND+FLIGHT ? '13  /  REVERSAL' : t<DESCEND ? 'CEILING' : 'FLOOR';
     const hint = t<ASCEND+FLIGHT || (t>=DESCEND-1 && t<DESCEND+FLIGHT) ? 'AUTO TRANSFER' :
       t<6.2 ? 'JUMP AWAY FROM DECK' : t<8.45 ? 'SLIDE ALONG DECK' : 'FOLLOW THE GOLD';
-    hud.classList.toggle('below',!roll && blend>.5);
-    if ($('gravity-title').textContent!==title) $('gravity-title').textContent = title;
-    if ($('gravity-hint').textContent!==hint) $('gravity-hint').textContent = hint;
+    gravityHint(title,hint,blend>.5);
   }
   ribs.count = field.count = 0;
   for (let z=near-6-Math.max(0,Math.floor((near-36)/12))*12;z>far && z>-190;z-=12)
     placeInstance(ribs,0,0,z);
   uploadInstances(ribs);
-  const start = t < ASCEND+FLIGHT+1 ? ASCEND : DESCEND;
+  let start = t < ASCEND+FLIGHT+1 ? ASCEND : DESCEND;
+  if (t>=30) {
+    const u = t-30;
+    start = 30+(u<JOIN+FLIGHT+.2 && tookCeiling ? (u<FORK+FLIGHT+.2 ? FORK : JOIN) :
+      u<BYPASS+FLIGHT+.2 ? BYPASS : RETURN);
+  }
   landing.visible = t >= start-1.7 && t < start+FLIGHT+.2;
   if (landing.visible) {
-    landing.position.set(0,start===ASCEND ? CEILING-.055 : .055,(t-start-FLIGHT)*46);
+    landing.position.set(0,(start===ASCEND || start===30+FORK || start===30+BYPASS) ? CEILING-.055 : .055,(t-start-FLIGHT)*46);
     for (let i=1;i<=27;i++) {
       const u = start + FLIGHT*i/28;
       if (t >= u) continue;
@@ -2495,7 +2670,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < REVERSAL_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < POLARITY_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -2508,7 +2683,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   if (gateLights.visible) uploadPrefix(gateLights.instanceColor,gateLights.count);
   // Muffle a pass as the walls close in. On exit trainPass seeks into
   // the same moving train while its sound rises through the opening.
-  const openness = elapsed>=PHANTOM_END && elapsed<REVERSAL_END ? 0 :
+  const openness = elapsed>=PHANTOM_END && elapsed<POLARITY_END ? 0 :
     tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
   trains.visible = !still && openness > 0;
   if (!trains.visible) {
@@ -2549,15 +2724,15 @@ let tunnel = null, nextTunnel = Infinity;
 // Position anchors both fades across pauses, slow frames and changes of pace.
 function tunnelDepth() {
   const t = elapsed-PHANTOM_END;
-  if (t>=0 && t<30) return rise(t,.38,1.43)*(1-rise(t,28.53,29.58));
+  if (t>=0 && t<60) return rise(t,.38,1.43)*(1-rise(t,58.53,59.58));
   if (!tunnel) return 0;
   return rise((dist-tunnel.entry)/speed,-.12,.93) *
     (1-rise((dist-tunnel.exit)/speed,-.93,.12));
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < REVERSAL_END) {
-    if (tier === FINAL_TIER) nextTunnel = REVERSAL_END;
+  if (elapsed >= ANOMALY_AT && elapsed < POLARITY_END) {
+    if (tier === FINAL_TIER) nextTunnel = POLARITY_END;
     return null;
   }
   if (railPickup) {
@@ -3045,7 +3220,7 @@ function build() {
   grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
   grid.repeat.set(100,100);
   groundMat.map = grid;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), groundMat);
+  ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   scene.add(ground);
@@ -3088,7 +3263,7 @@ function build() {
 
   railMat = new THREE.MeshBasicMaterial({ color: col('accent').multiplyScalar(DARK ? 1.15 : 1) });
   railMat.onBeforeCompile = shadeMarkings;
-  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.16,DECK_LENGTH),railMat,2);
+  rails = new THREE.InstancedMesh(new THREE.BoxGeometry(.16,.16,DECK_LENGTH),railMat,2);
   for (let i=0;i<2;i++) rails.setMatrixAt(i,_m.makeTranslation((2*i-1)*(LANE*1.5+.3),.08,track.position.z));
   scene.add(rails);
 
@@ -3193,6 +3368,8 @@ function build() {
   scene.add(particles);
 
   buildReversal();
+  buildFork();
+  buildPanels();
   if (DARK) {
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
@@ -3379,8 +3556,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < REVERSAL_END-.2) {
-    nextRow = dist + (REVERSAL_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < POLARITY_END-.2) {
+    nextRow = dist + (POLARITY_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -3396,7 +3573,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= REVERSAL_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= POLARITY_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -3431,7 +3608,10 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
-  nextMachine = 0;
+  nextMachine = Infinity; // Practice may start in the previous level's exit.
+  cuts.length = 0;
+  tookCeiling = false;
+  upGates.visible = flatGates.visible = false;
   $('gravity').hidden = true;
   tunnel = null;
   nextTunnel = Infinity;
@@ -3523,6 +3703,7 @@ function grabPower(type, x, y) {
 function levelUp(next) {
   tier = next;
   if (LEVEL_START[next] === PHANTOM_END) startReversal();
+  if (LEVEL_START[next] === REVERSAL_END) startPolarity();
   if (LEVEL_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -3923,11 +4104,11 @@ function directCamera(dt,ride,surge,wipedOut,blend) {
     }
   } else {
     const t = elapsed-PHANTOM_END;
-    if (t>0 && t<30) {
+    if (t>0 && t<60) {
       // Keep portrait cameras inside the vault. Follow the surface even
       // when the player has opted out of the director's roll.
       const eye = camera.position, aim = director.aim;
-      const limit = rise(t,0,1)*(1-rise(t,28.5,29.5));
+      const limit = rise(t,0,1)*(1-rise(t,58.5,59.5));
       eye.y = THREE.MathUtils.lerp(eye.y,Math.min(eye.y,5.4),limit);
       const side = moving && prefs.camera === 'Directed' ? Math.cos(Math.PI*blend) : 1;
       for (const point of [eye,aim]) {
@@ -4097,6 +4278,7 @@ function update(dt) {
 
   updatePhantoms();
   updateReversal(elapsed-PHANTOM_END,dt);
+  updatePolarity(elapsed-REVERSAL_END,dt);
   while (nextRow - dist < SPAWN_AHEAD) spawnPattern(nextRow);
 
   // Only the magnet reaches beyond one metre. Skip distant hit tests and
@@ -4180,7 +4362,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= REVERSAL_END) {
+    if (crossing < -5.65 || elapsed >= POLARITY_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -4469,6 +4651,7 @@ function draw(dt) {
   drawTunnel(cy,wipedOut,camera.position.y);
   drawAnomaly(crossing,still);
   drawReversal(elapsed-PHANTOM_END,cy,gravity);
+  drawPanels();
 }
 
 // =============================================================================
@@ -4711,8 +4894,9 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  if (FIXED_SEED && (phase === 'anomaly' || phase === 'echo' || phase === 'reversal')) {
-    tier = phase === 'reversal' ? MAX_HEAT+2 : phase === 'echo' ? MAX_HEAT+1 : MAX_HEAT;
+  const practice = ['anomaly','echo','reversal','polarity'].indexOf(phase);
+  if (FIXED_SEED && practice>=0) {
+    tier = MAX_HEAT+practice;
     elapsed = LEVEL_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
     heat = MAX_HEAT;
     tierCol.copy(tierColors[tier]);

@@ -813,12 +813,76 @@ function harness() {
       reach(29.75);
       draw(1/60);
       check(state==='playing' && $('gravity').hidden && shards>=50 &&
-        live.some(o=>HIT[o.type] && o.d>dist+8),'missing endless road');
+        !live.some(o=>HIT[o.type]),'blocked approach to Polarity');
+      reach(30.5);
+      draw(1/60);
+      check(tier===13 && !$('gravity').hidden && !tunnel && !live.length,'Polarity handoff');
       const result = JSON.stringify([script,score,shards,dist]);
       replay ??= result;
       check(replay===result,'camera mode changed the course or score');
     }
     check(savedBefore===JSON.stringify(localStorage),'reversal practice changed saves');
+  };
+  window.checkPolarity = () => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((REVERSAL_END+t-elapsed)/STEP));
+    const act = (t,action) => { reach(t); press(action); };
+    let finish;
+    for (const mode of cameraModes) for (const upper of [false,true]) {
+      prefs.camera = mode;
+      startRound();
+      draw(0);
+      check(elapsed===318 && !tookCeiling && !cuts.length && !panels.visible,'Polarity restart');
+      reach(3.8);
+      draw(1/60);
+      check(tier===13 && upGates.count===1 && flatGates.count===2 && !live.length &&
+        Math.abs(forkLane)===1 && gravityTunnel.visible && !tunnel,'fork preview');
+      if (upper) press(forkLane===1 ? 'ArrowRight' : 'ArrowLeft');
+      reach(5.55);
+      draw(1/60);
+      check(tookCeiling===upper && landing.visible===upper && !live.length,'fork selection');
+      if (upper && mode==='Directed') {
+        key('Escape'); resume();
+        check(tookCeiling && director.shot,'lost fork on pause');
+      }
+      reach(7.8);
+      draw(1/60);
+      check((runnerWorld.y>6)===upper && live.filter(o=>HIT[o.type]).length===3 &&
+        live.every(o=>!HIT[o.type] || o.type===(upper?'high':'low')),'inactive deck leaked');
+      if (upper) {
+        act(8.4,'ArrowDown');
+        act(9.85,forkLane===1 ? 'ArrowLeft' : 'ArrowRight');
+        act(11.65,'Space');
+      } else {
+        act(8.35,'Space');
+        act(11.7,'ArrowDown');
+      }
+      reach(16);
+      draw(1/60);
+      check(state==='playing' && grounded && !director.shot && runnerWorld.y<1 &&
+        !live.length && shards===(upper?15:10),'branch recovery '+mode+' '+upper+' '+shards);
+      reach(18);
+      draw(1/60);
+      check(upGates.count===3 && !flatGates.count && landing.visible,'missing compulsory gate');
+      if (mode==='Directed') renderScene();
+      reach(21.9);
+      draw(1/60);
+      check(runnerWorld.y>11 && !track.visible && panels.visible && !rails.visible &&
+        !runway.visible && !dashes.visible && cuts[0].from<dist && cuts[0].to>dist,'floor bypass');
+      act(22.1,'Space');
+      act(24.25,'ArrowDown');
+      reach(29.75);
+      draw(1/60);
+      check(state==='playing' && !director.shot && !panels.visible && track.visible &&
+        runnerWorld.y<1 && shards===(upper?25:20) && live.some(o=>HIT[o.type]),'Polarity exit');
+      const result = JSON.stringify([elapsed,dist,speed,Math.floor(score)-shards*25]);
+      finish ??= result;
+      check(finish===result,'route timing or points differed');
+    }
+    startRound();
+    reach(9);
+    check(state==='over' && !tookCeiling,'missed floor roller');
+    check(before===JSON.stringify(localStorage),'Polarity changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -880,11 +944,11 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320];
     check(tierColors.length === starts.length,'missing level colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 390) {
+    while (elapsed < 420) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       const level = tier, before = tunnel;
       update(STEP);
@@ -892,7 +956,7 @@ function harness() {
         check(!before, 'tunnel still present at level change');
         check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<REVERSAL_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<POLARITY_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -901,9 +965,9 @@ function harness() {
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
-      if (tier === 12) repeats++;
+      if (tier === FINAL_TIER) repeats++;
     }
-    check(visited === 0b1001111111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === (1<<FINAL_TIER | 0b1111111100) && repeats >= 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -1590,6 +1654,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=reversal');
       await page.reload();
       await page.evaluate(() => window.checkReversal());
+      await page.goto(url + '&seed=45&phase=polarity');
+      await page.reload();
+      await page.evaluate(() => window.checkPolarity());
       await page.close();
     }
     assert.deepEqual(errors, []);
