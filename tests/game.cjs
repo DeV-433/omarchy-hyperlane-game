@@ -596,7 +596,7 @@ function harness() {
     const first = live.find(o=>o.shift);
     check(first && first.x===LANE && first.shift.to===0,'unexpected first switch');
     check(!first.switched && !switched.block.count,'colour gave away the switch');
-    advance(5.33);
+    advance(5.22);
     draw(1/60);
     renderScene();
     check(first.x>0 && first.x<LANE && first.d-dist>20,'switch did not slide');
@@ -627,19 +627,22 @@ function harness() {
     startRound();
     advance(3.2);
     const course = random.snapshot(), seen = new Set();
-    let changes = 0, trails = 0, frameIndex = 0;
+    let changes = 0, trails = 0, frameIndex = 0, machines = 0;
     while (state==='playing' && elapsed<ANOMALY_AT+58.2) {
       const hazards = live.filter(o=>HIT[o.type]);
       for (const o of hazards) {
         if (seen.has(o.d)) continue;
         seen.add(o.d);
         const row = hazards.filter(m=>m.d===o.d);
+        machines += row.length;
         const moves = row.filter(m=>m.shift);
         check(row.length<=2 && moves.length<=1 && row.every(m=>obstacles[m.type]),'invalid machine row');
-        for (const {shift} of moves) {
+        for (const {shift,type} of moves) {
           changes++;
+          const impact = o.d-HIT[type][1]-.4;
+          const lead = (impact-shift.start)/speed;
           check(Math.abs(shift.from-shift.to)===LANE && !row.some(m=>m.x===shift.to) &&
-            (o.d-shift.start)/speed<.68 && (o.d-shift.end)/speed>.28,'unsafe lane switch');
+            lead>=.55 && lead<=.75+STEP && (impact-shift.end)/speed>=.37,'unsafe lane switch');
         }
         const gold = live.filter(m=>m.type==='shard' && Math.abs(m.d-o.d)<7);
         if (gold.length) trails++;
@@ -647,7 +650,7 @@ function harness() {
           'gold overlaps machine or destination');
       }
       if (!(frameIndex++%12)) {
-        const near = hazards.filter(o=>o.d>dist && o.d-dist<speed*.8);
+        const near = hazards.filter(o=>o.d>dist && o.d-dist<speed*.54);
         if (near.length) {
           const target = [lane,0,-1,1].find(l=>near.every(o=>Math.abs(l*LANE-o.x)>=1.45));
           if (target!==undefined && target!==lane) press(target>lane?'ArrowRight':'ArrowLeft');
@@ -658,9 +661,11 @@ function harness() {
         draw(1/60);
         check(cameraPose()===view && !director.shot && $('echo').hidden &&
           phantoms.every(g=>!g.body.visible && !g.panel),'camera or Phantom in First Contact');
+        check($('gravity').hidden===(elapsed>=ANOMALY_AT+15),'First Contact hint duration');
       }
       check(speed>=speedAt(140) && speed<=speedAt(160),'outside stage seven speeds');
     }
+    check(seen.size>=82 && seen.size<=89 && machines>=145 && machines<=175,'First Contact density');
     check(state==='playing' && changes>12 && changes<seen.size-10 && trails>4 &&
       live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
       'First Contact replay, exit or course RNG at '+elapsed);
@@ -842,7 +847,7 @@ function harness() {
       }
       reach(59.75);
       draw(1/60);
-      check(state==='playing' && $('gravity-title').textContent.includes('POLARITY') && shards>=110 &&
+      check(state==='playing' && $('gravity').hidden && shards>=110 &&
         !live.some(o=>HIT[o.type]),'blocked approach to Polarity');
       reach(60.5);
       draw(1/60);
@@ -1016,7 +1021,9 @@ function harness() {
         if (kind==='edge' || kind==='sides') {
           reach(at+.4);
           draw(1/60);
-          check(faults[nextFault]===event && $('gravity-title').textContent==='HOLD LANE','unsafe early lane cue');
+          check(faults[nextFault]===event && (at+.4<15 ?
+            !$('gravity').hidden && $('gravity-title').textContent==='HOLD LANE' : $('gravity').hidden),
+            'incorrect lane cue at '+at);
         }
       }
       reach(69.45);
@@ -1381,7 +1388,7 @@ function harness() {
       if (salvos[i][2]) {
         reach(at+1.2);
         draw(1/60);
-        check($('gravity-title').textContent.includes('NOW'),'missing follow-up cue');
+        check($('gravity').hidden && live.some(o=>o.type===salvos[i][2]),'late hint or missing follow-up');
         press(salvos[i][2]==='low' ? 'Space' : 'ArrowDown');
       }
     };
@@ -1581,6 +1588,7 @@ function harness() {
       const start = INFINITY_AT+(stage-21)*LOOP_TIME;
       reach(start+.1);
       draw(.1);
+      if (stage>21) check(!$('gravity').hidden,'missing Infinity entry hint '+stage);
       check(state==='playing' && tier===stage-1 && player.geometry===geo.solar && dawn.visible &&
         !$('telemetry').textContent.includes('undefined') && tierCol.isColor && Number.isFinite(tierCol.r) &&
         !cuts.some(c=>c.to<dist) && !rescueEnd && !falling,'stale stage '+stage);
@@ -1602,6 +1610,10 @@ function harness() {
       for (const [half,kind] of remix.sequence.entries()) {
         const at = start+half*15;
         reach(at+.1);
+        if (half) {
+          draw(1/60);
+          check($('gravity').hidden && $('echo').hidden,'mid-stage hint reset '+stage);
+        }
         check(remix.kind===kind && !hunter.attack && !phantoms[0].panel,'encounter cleanup '+stage);
         if (kind==='express') move(0);
         const {rows} = remix;
@@ -1709,6 +1721,11 @@ function harness() {
       const stage = tier, previous = dist;
       update(STEP);
       check(state==='playing' && !invuln && !rescueEnd,'course interrupted at '+elapsed);
+      const age = elapsed-STAGE_START[tier];
+      if (tier>=10 && tier<20 && age>=15 && age<15+STEP) {
+        draw(1/60);
+        check($('gravity').hidden && $('echo').hidden,'late stage help '+(tier+1));
+      }
       if (stage!==tier) {
         draw(1/60);
         check(tier===stage+1 && Math.abs(dist-previous-speedAt(elapsed)*STEP)<.0001,'stage travel '+tier);
@@ -1762,7 +1779,8 @@ function harness() {
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
-      !director.shot && recorded > 240 && !live.length,'handoff to First Contact');
+      !director.shot && recorded > 240 && live.some(o=>o.d-dist>140 && HIT[o.type]) &&
+      live.every(o=>o.d-dist>95),'handoff to First Contact');
     checkFirstContact();
     startRound();
     draw(1/60);

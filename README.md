@@ -193,7 +193,7 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you slow down through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
-From here, a trail of gold leads across each stage boundary. Watch for the next rule above the road. **Pause to read the current stage’s instructions** at your own pace. After a wipeout, look below the title for a tip about the obstacle that caught you.
+From here, a trail of gold leads across each stage boundary. Hints above the road appear only during the first 15 seconds of each stage, including Infinity. The jump cue and markings on the road stay active throughout. **Pause to read the current stage’s instructions** during stages 11–20. After a wipeout, look below the title for a tip about the obstacle that caught you.
 
 | Stage | Starts at | Duration | First move |
 |---|---:|---:|---|
@@ -209,9 +209,9 @@ From here, a trail of gold leads across each stage boundary. Watch for the next 
 | 20 · Last Stand | 13:50 | 120 s | Dodge the Hunter and charge your counterattack. |
 | 21 · Infinity | 15:50 | 30 s each | Follow the gold beneath the ∞ gate. |
 
-**First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. About half a second before you reach a row, one machine may slide into the next lane. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
+**First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. One machine may start sliding into the next lane 0.55–0.75 seconds before impact. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
 
-**Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. The pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When you see **Dodge then slide**, get to gold first and slide under the press that follows.
+**Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. During the first 15 seconds, the pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When a press follows a plate, get to gold first and slide under the press.
 
 **Reversal** — The cube makes two trips to the ceiling. Jump pushes you away from the deck. Slide keeps you close to it. Left and right always follow the screen. Watch for walls flanking the rollers and presses on the second trip. Directed mode rolls with you. Chase, Fixed and reduced motion keep the horizon steady.
 

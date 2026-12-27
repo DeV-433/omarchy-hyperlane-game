@@ -990,6 +990,7 @@ const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+60, MAX_HEAT = 9;
+const HINT_SECONDS = 15;
 const PHANTOM_END = ECHO_AT+60, REVERSAL_END = PHANTOM_END+60, POLARITY_END = REVERSAL_END+60;
 const FAULT_END = POLARITY_END+70, FREEFALL_END = FAULT_END+70, REFLECTION_END = FREEFALL_END+70;
 const PARADOX_END = REFLECTION_END+70, PURSUIT_END = PARADOX_END+80;
@@ -1608,19 +1609,22 @@ function casing(w,h,d,r) {
 const contactSeed = _seed ^ 0x417bc5;
 let nextContact, contactRandom = randomStream(contactSeed);
 function updateFirstContact(t) {
-  if (t<nextContact) return;
+  if (nextContact===Infinity) return; // Echo Chamber practice starts in the exit.
   if (t>=58 && t-STEP<58) {
     place(power.shield ? 'double' : 'shield',0,dist+60,.95);
     effect('bonus',.85);
   }
-  if (t>=55) return;
-  const pressure = rise(t,4,52);
-  const paired = contactRandom()<.57+.22*pressure;
+  // Schedule by crossing time so the full sightline doesn't move the first
+  // dodge into the ring sequence or the last one into the exit trail.
+  const ahead = (nextContact-t)*speed;
+  if (ahead>SPAWN_AHEAD || nextContact>57.5) return;
+  const pressure = rise(nextContact,6,54);
+  const paired = contactRandom()<.79+.13*pressure;
   const pick = Math.floor(contactRandom()*3)-1;
   const neighbour = pick ? 0 : contactRandom()<.5 ? -1 : 1;
   const from = paired ? neighbour : pick, to = paired ? pick : neighbour;
   const spare = -from-to;
-  const d = dist+speed*2.5;
+  const d = dist+ahead;
   const kind = contactRandom();
   const machine = place(kind<.7 ? 'block' : kind<.85 ? 'low' : 'high',from,d);
   if (paired) place('block',spare,d);
@@ -1628,10 +1632,14 @@ function updateFirstContact(t) {
     for (let i=-2;i<=2;i++) place('shard',spare,d+i*3,.8);
   }
   if (contactRandom()<.42+.18*pressure) {
-    const lead = .58-.11*pressure+.09*contactRandom();
-    machine.shift = {from:machine.x,to:to*LANE,start:d-speed*lead,end:d-speed*(lead-.18)};
+    // Measure the warning from first contact with the machine's front edge.
+    const lead = .65-.10*pressure+.10*contactRandom();
+    const impact = d-HIT[machine.type][1]-.4;
+    const pace = speedAt(ANOMALY_AT+nextContact);
+    const start = impact-pace*lead;
+    machine.shift = {from:machine.x,to:to*LANE,start,end:start+pace*.18};
   }
-  nextContact = t+1.04-.29*pressure+.12*contactRandom();
+  nextContact += .62-.06*pressure+.04*contactRandom();
 }
 
 // Echo Chamber. Store simulation poses, independent of render rate and camera
@@ -1827,7 +1835,7 @@ function drawPhantoms(still) {
     return;
   }
   const t = elapsed-ECHO_AT;
-  const active = t >= 0 && t < 58.2;
+  const active = tier===11 && stageHintsActive();
   for (const ghost of phantoms) drawPhantom(ghost,t,true,still);
   const hud = $('echo');
   if (hud.hidden === active) hud.hidden = !active;
@@ -2079,7 +2087,13 @@ function drawFork(t,blend) {
   }
 }
 
-// The same short rule appears as a preview, then expands on pause.
+// All top prompts share one timer per stage, including both halves of an
+// Infinity stage. Pausing freezes elapsed and keeps the full lesson available.
+function stageHintsActive() {
+  const start = tier>=INFINITY_TIER ? remix.start : STAGE_START[tier];
+  return tier>=10 && elapsed<start+HINT_SECONDS;
+}
+
 const lessons = [
   ['First Contact','Machines can switch lanes','One machine may shift one lane just before you reach it. Watch the gap and be ready to dodge again. Gold stays clear.'],
   ['Echo Chamber','Dodge two plates at once','Two Phantoms replay your moves. Gold marks a route. Jump a high arc or slide under a press on the low line.'],
@@ -2107,17 +2121,9 @@ function beat(hud,left=0,ready=false) {
 
 function drawLesson(blend) {
   const t = elapsed-STAGE_START[tier];
-  const left = (STAGE_START[tier+1] ?? INFINITY_AT)-elapsed;
   const hud = $('gravity');
-  if (tier<19 && left>0 && left<=(tier===13 ? .82 : 1.8)) {
-    const [name,rule] = lessons[tier-9];
-    $('echo').hidden = true;
-    gravityHint('NEXT  /  '+name.toUpperCase(),rule,false);
-    beat(hud,left);
-    return;
-  }
-  if (tier===10 && t>=2.85 && t<5.1) gravityHint('11  /  FIRST CONTACT',lessons[0][1],false);
-  if (tier<12 || (tier===19 && t>=FIRE)) return;
+  if (tier===10 && t>=2.85) gravityHint('11  /  FIRST CONTACT',lessons[0][1],false);
+  if (tier<12) return;
   const above = blend>.5;
   const [name,rule] = lessons[tier-10];
   if (t<3.15 && tier!==13) {
@@ -2179,22 +2185,21 @@ function drawLesson(blend) {
       gravityHint(high ? 'SLIDING' : 'IN FLIGHT',split ? 'Both cubes clear together' : 'Hold your lane',above);
       return;
     }
-    const first = t<15 && !blocked;
     gravityHint(inWall ? 'SWITCH LANES  /  '+move : ready ? move+' NOW' : 'GET READY TO '+move,
       ready ? actionKey(kind) : split ? 'Check both roads' : plate ? 'Clear the glowing plate' :
-      first ? (high ? 'Hug the deck' : 'Push away from the deck') : 'Follow the gold',above);
+      !blocked ? (high ? 'Hug the deck' : 'Push away from the deck') : 'Follow the gold',above);
     beat(hud,lead,ready);
     return;
   } else if (blocked) {
     const path = !(blocked&1) ? 'LEFT' : !(blocked&2) ? 'CENTRE' : 'RIGHT';
-    gravityHint(split && t>15 ? 'FIND THE SHARED LANE' : 'GO '+path,
+    gravityHint('GO '+path,
       split ? 'Avoid walls on both roads' : 'Follow the gold',above);
   }
   beat(hud,lead);
 }
 
 function gravityHint(title,hint,above) {
-  if (wreck.group.visible) return;
+  if (wreck.group.visible || !stageHintsActive()) return;
   const hud = $('gravity');
   hud.hidden = false;
   hud.classList.toggle('below',above && (director.fixed || prefs.camera!=='Directed'));
@@ -5495,7 +5500,7 @@ function stageUp(next) {
   flashWave(stageTint(tier));
   impulse(.23,1); chargeFlash = .6;
   if (STAGE_START[next] === ANOMALY_AT) {
-    nextContact = 3.4;
+    nextContact = 5.9;
     effect('smash',.65);
     effect('level',.82);
   } else effect('level');
@@ -6525,7 +6530,7 @@ function draw(dt) {
     const paradox = elapsed-REFLECTION_END;
     if (paradox>=TURN_DOWN && paradox<TURN_DOWN+2.4) gravityHint('REJOIN','GRAVITY RESTORED',false);
   }
-  if (!wipedOut && tier>=10 && tier<INFINITY_TIER) drawLesson(gravity);
+  if (!wipedOut && tier<INFINITY_TIER && stageHintsActive()) drawLesson(gravity);
 }
 
 // =============================================================================
