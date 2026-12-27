@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
-From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 11.
+From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals after the Level 12 encounter.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -107,7 +107,7 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score.
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score. Use `index.html#seed=45&phase=echo` to start two seconds before Level 12.
 
 ### Obstacles
 
@@ -156,13 +156,15 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Levels
 
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s |
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
-**Level 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Ordinary endless play resumes after the 30-second encounter.
+**Level 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Follow the trail for a Shield, or ×2 Score if you already have one.
+
+**Level 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. After 30 seconds the regular endless course resumes under the eclipse.
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

@@ -42,6 +42,9 @@
   #echo-lanes .locked { background:#681735; }
   #echo-lanes .locked::before { content:""; display:block; height:100%; background:#ff3765;
     transform:scaleX(var(--left)); transform-origin:left; }
+  #echo-lanes .locked.violet { background:#382078; }
+  #echo-lanes .locked.violet::before { background:#c698ff; }
+  #echo-lanes .locked.merged::before { background:linear-gradient(90deg,#ff3765 50%,#c698ff 50%); }
   #echo-lanes .here::after { content:""; position:absolute; top:115%; left:50%; translate:-50%;
     border:solid transparent; border-width:0 .41em .42em; border-bottom-color:#8bffff; }
   #phase { position:fixed; top:13%; left:50%; translate:-50%; text-align:center;
@@ -931,13 +934,13 @@ const RAIL_JUMPS = [1.6,3.05,4.5,5.95];
 const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
-const ANOMALY_AT = 230, MAX_HEAT = 9;
-const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT];
+const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
+const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT];
 const FINAL_TIER = LEVEL_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
-  mix('red','#ff2966',.78)
+  mix('red','#ff2966',.78), mix('magenta','#995aff',.78)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1499,7 +1502,7 @@ function casing(w,h,d,r) {
 
 // First Contact. Store simulation poses, independent of render rate and camera
 // animation. A delay reads an earlier tick, never the current steering target.
-const PHANTOM_END = ANOMALY_AT + 30;
+const PHANTOM_END = ECHO_AT + 30;
 const poses = Array.from({length:480},() => ({}));
 const phantoms = [];
 const phantomSeed = _seed ^ 0xb739119;
@@ -1516,14 +1519,16 @@ function resetPhantoms() {
   $('echo').hidden = true;
 }
 
-function makePhantom(chassis,delay,colour) {
+function makePhantom(chassis,delay,colour,second=false) {
   const body = new THREE.Mesh(chassis('#0c0b21','#18132f',colour,colour,false),painted);
   const face = assembly((plate,add) => {
     for (const s of [-1,1]) {
-      const slash = (w,h,z,tint,k) => add(new THREE.BoxGeometry(w,h,.024)
-        .rotateZ(s*.3).translate(s*.216,.01,z),tint,k);
-      slash(.412,.118,.51,colour,4);
-      slash(.353,.032,.53,enamel,2.5);
+      for (const y of second ? [-.105,.105] : [0]) {
+        const slash = (w,h,z,tint,k) => add(new THREE.BoxGeometry(w,h,.024)
+          .rotateZ(s*.3).translate(s*.216,y,z),tint,k);
+        slash(.412,.118,.51,colour,4);
+        slash(.353,.032,.53,enamel,2.5);
+      }
       plate(.468*s,.23,.483,.055,.34,.04,colour,0,2);
     }
     plate(0,.493,.46,.72,.018,.035,colour,0,2);
@@ -1541,7 +1546,7 @@ function makePhantom(chassis,delay,colour) {
       plate(s*.98,.14,0,.103,.09,3.53,colour,0,3);
       for (let i=-2;i<=2;i++) plate(s*.84,.18,.66*i,.2,.24,.26,colour,0,2);
       plate(0,.14,1.71*s,2,.05,.075,colour,0,3);
-      for (let i=0;i<2;i++) add(new THREE.BoxGeometry(.94,.03,.14)
+      for (let i=0;i<(second ? 2 : 1);i++) add(new THREE.BoxGeometry(.94,.03,.14)
         .rotateY(-s*.48).translate(.41*s,.14,1.25-i*.51),colour,2);
     }
     const arc = (a,b,z) => {
@@ -1559,36 +1564,49 @@ function makePhantom(chassis,delay,colour) {
   const bolt = new THREE.Mesh(new THREE.OctahedronGeometry(.23),glowMat(colour,4));
   body.visible = tile.visible = bolt.visible = false;
   scene.add(body,tile,bolt);
-  phantoms.push({body,tile,bolt,colour,delay,pose:null,panel:null});
+  phantoms.push({body,tile,bolt,colour,delay,second,pose:null,panel:null,
+    lift:second ? 3.55 : 1.54, z:second ? -11 : -7});
 }
 
-function chargeLane(ghost,training) {
+function chargeLane(ghost,training=false) {
   const target = ghost.pose.lane;
-  const panel = place('charge',target,dist+speed*1.35);
-  panel.training = training;
-  panel.start = elapsed;
-  panel.origin = ghost.pose.x;
-  panel.height = ghost.pose.y+1.22;
-  ghost.panel = panel;
-  effect('tick',training ? .75 : 1.23,target*.65);
+  const other = phantoms[ghost.second ? 0 : 1].panel;
+  // Paired bolts can land together. Share one collision and one reward row.
+  if (other && other.start === elapsed && other.x === target*LANE) {
+    ghost.panel = other;
+    other.merged = true;
+  } else {
+    const panel = place('charge',target,dist+speed*1.35);
+    panel.training = training;
+    panel.start = elapsed;
+    ghost.panel = panel;
+  }
+  ghost.origin = ghost.pose.x;
+  ghost.height = ghost.pose.y + ghost.lift;
+  effect('tick',training ? .75 : ghost.second ? 1.65 : 1.23,target*.65);
   return target;
 }
 
-function discharge() {
-  const target = chargeLane(phantoms[0],false);
+function discharge(t,twins) {
+  const lead = phantoms[twins ? pulseCount%2 : 0];
+  const target = chargeLane(lead);
+  const paired = twins && t >= 11;
+  let other = target;
+  if (paired) other = chargeLane(phantoms[1-pulseCount%2]);
   // Reserve the whole row. Even with a late sentinel, one lane is
   // completely clear and jumping the marked lane is always possible.
-  const freeLanes = [-1,0,1].filter(l => l !== target);
+  const freeLanes = [-1,0,1].filter(l => l !== target && l !== other);
   if (phantomRandom() < .5) freeLanes.reverse();
-  const d = phantoms[0].panel.d;
-  if (pulseCount >= 3 && phantomRandom() < .68) place('block',freeLanes[1],d);
+  const d = lead.panel.d;
+  if (!paired && pulseCount >= 3 && phantomRandom() < .68) place('block',freeLanes[1],d);
   for (let i=-1;i<=1;i++) place('shard',freeLanes[0],d+3*i,.82);
   pulseCount++;
 }
 
 function updatePhantoms() {
   if (elapsed < ANOMALY_AT || elapsed >= PHANTOM_END) return;
-  const t = elapsed-ANOMALY_AT;
+  const twins = elapsed >= ECHO_AT;
+  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
   const pose = poses[recorded%poses.length];
   pose.x = px; pose.lane = lane; pose.y = py; pose.slide = slideTimer > 0;
   for (const ghost of phantoms) {
@@ -1596,68 +1614,94 @@ function updatePhantoms() {
     if (ghost.panel && (ghost.panel.gone || dist > ghost.panel.d+3)) ghost.panel = null;
   }
   recorded++;
-  if (t >= 6.2 && t-STEP < 6.2 && phantoms[0].pose) chargeLane(phantoms[0],true);
-  if (t >= nextPulse && t < 24.5 && phantoms[0].pose) {
-    discharge();
-    nextPulse = t + 1.74 + phantomRandom()*.46;
+  if (!twins && t >= 6.2 && t-STEP < 6.2 && phantoms[0].pose) chargeLane(phantoms[0],true);
+  if (t >= nextPulse && t < 24.5 && phantoms[twins ? 1 : 0].pose) {
+    discharge(t,twins);
+    // Two fast cycles fit inside the longer replay, so a recent dodge
+    // and the lane it left can both become targets on the same wave.
+    nextPulse = t + (twins ? 1.48 + phantomRandom()*.13 : 1.74 + phantomRandom()*.46);
   }
-  if (t >= 26 && t-STEP < 26) {
-    const ghost = phantoms[0];
-    if (!ghost.pose) return;
-    emit(ghost.pose.x,ghost.pose.y+2.2,-7,ghost.colour,64,7,2,.65);
-    for (let i=0;i<9;i++) place('shard',ghost.pose.lane,dist+29+i*3,.8);
+  if (t >= 26 && t-STEP < 26 && phantoms[0].pose) {
+    for (const ghost of phantoms) {
+      if (!ghost.pose || (ghost.second && !twins)) continue;
+      emit(ghost.pose.x,ghost.pose.y+ghost.lift+.7,ghost.z,ghost.colour,64,7,2,.65);
+    }
+    const exitLane = phantoms[0].pose.lane;
+    for (let i=0;i<9;i++) place('shard',exitLane,dist+29+i*3,.8);
+    if (!twins) place(power.shield ? 'double' : 'shield',exitLane,dist+95,.95);
     effect('bonus',.85);
   }
 }
 
-function drawPhantoms(still) {
-  const t = elapsed-ANOMALY_AT;
-  const active = t >= 4 && t < 26;
-  const ghost = phantoms[0];
-  const {pose,body,tile,bolt,panel,colour} = ghost;
-  body.visible = !!pose && active;
+function drawPhantom(ghost,t,twins,still) {
+  const {pose,body,tile,bolt,panel,colour,second} = ghost;
+  const start = twins ? (second ? 1.3 : .35) : 4;
+  body.visible = !!pose && (!second || twins) && t >= start && t < 26;
   if (body.visible) {
-    const entry = still ? 1 : rise(t,4,5.3);
+    const entry = still ? 1 : rise(t,start,start+1.3);
     const scale = 1.26*(still ? 1 : 1-rise(t,25.75,26));
     const height = scale*(pose.slide ? SLIDE_H : STAND_H);
-    body.position.set(THREE.MathUtils.lerp(-5.6,pose.x,entry),
-      1.54+pose.y+height/2,-2-5*entry);
+    body.position.set(THREE.MathUtils.lerp(second ? 5.6 : -5.6,pose.x,entry),
+      ghost.lift+pose.y+height/2,THREE.MathUtils.lerp(-2,ghost.z,entry));
     body.scale.set(scale,height,scale);
     shadow(body.position.x,body.position.z,1.8,2.2);
     spill(body.position.x,body.position.z,colour,4,1.86);
   }
-  tile.visible = !!panel && !panel.gone && dist < panel.d+3;
+  const charged = panel && !panel.gone && dist < panel.d+3;
+  tile.visible = !!charged && !(panel.merged && second);
   bolt.visible = false;
-  if (tile.visible) {
+  if (charged) {
     const z = dist-panel.d;
-    tile.position.set(panel.x,0,z);
-    spill(panel.x,z,colour,6);
+    if (tile.visible) {
+      tile.position.set(panel.x,0,z);
+      spill(panel.x,z,colour,6);
+    }
     const u = (elapsed-panel.start)/.4;
     if (!still && u < 1) {
       bolt.visible = true;
-      bolt.position.set(THREE.MathUtils.lerp(panel.origin,panel.x,u),
-        (panel.height+1)*(1-u)+5*u*(1-u),THREE.MathUtils.lerp(-7,z,u));
+      bolt.position.set(THREE.MathUtils.lerp(ghost.origin,panel.x,u),
+        (ghost.height+.7)*(1-u)+5*u*(1-u),THREE.MathUtils.lerp(ghost.z,z,u));
       bolt.scale.z = 4;
     }
   }
+}
+
+function drawPhantoms(still) {
+  const twins = elapsed >= ECHO_AT;
+  const t = elapsed-(twins ? ECHO_AT : ANOMALY_AT);
+  const active = t >= (twins ? .2 : 4) && t < 26;
+  for (const ghost of phantoms) drawPhantom(ghost,t,twins,still);
   const hud = $('echo');
   if (hud.hidden === active) hud.hidden = !active;
   if (hud.hidden) return;
-  const imminent = tile.visible && !panel.training && lane*LANE === panel.x &&
-    panel.d-dist < speed*.45 && panel.d-dist > speed*.12 && grounded;
-  const title = t < 6.2 ? 'FIRST CONTACT' : t < 8 ? 'PRACTICE PULSE' :
-    imminent ? 'JUMP' : 'DODGE OR JUMP';
-  const hint = t < 6.2 ? 'The Phantom copies you after 2 seconds' :
-    t < 8 ? 'This first charge is harmless' : imminent ? 'Clear the charged plate' : 'Follow the gold shards';
-  if ($('echo-title').textContent !== title) $('echo-title').textContent = title;
-  if ($('echo-hint').textContent !== hint) $('echo-hint').textContent = hint;
+  let imminent = false;
   for (let i=0;i<3;i++) {
     const cell = $('echo-lanes').children[i];
-    const locked = tile.visible && panel.x === (i-1)*LANE;
-    cell.classList.toggle('locked',locked);
+    const ghost = phantoms.find(g => g.tile.visible && g.panel.x === (i-1)*LANE);
+    cell.classList.toggle('locked',!!ghost);
     cell.classList.toggle('here',lane === i-1);
-    if (locked) cell.style.setProperty('--left',Math.max(0,(panel.d-dist)/(speed*1.35)));
+    if (!ghost) continue;
+    const {panel,second} = ghost;
+    const remaining = (panel.d-dist)/speed;
+    cell.classList.toggle('violet',second);
+    cell.classList.toggle('merged',!!panel.merged);
+    cell.style.setProperty('--left',Math.max(0,remaining/1.35));
+    if (lane === i-1 && !panel.training && remaining < .45 && remaining > .12 && grounded)
+      imminent = true;
   }
+  let title = imminent ? 'JUMP' : 'DODGE OR JUMP';
+  let hint = imminent ? 'Clear the charged plate' : 'Follow the gold shards';
+  if (twins && t < 4) {
+    title = 'ECHO CHAMBER';
+    hint = 'Two Phantoms · 2 s and 3.25 s behind';
+  } else if (!twins && t < 8) {
+    title = t < 6.2 ? 'FIRST CONTACT' : 'PRACTICE PULSE';
+    hint = t < 6.2 ? 'The Phantom copies you after 2 seconds' : 'This first charge is harmless';
+  } else if (twins && !imminent && phantoms[0].panel && phantoms[1].panel) {
+    title = phantoms[0].panel.merged ? 'MERGED CHARGE' : 'TWIN CHARGE';
+  }
+  if ($('echo-title').textContent !== title) $('echo-title').textContent = title;
+  if ($('echo-hint').textContent !== hint) $('echo-hint').textContent = hint;
 }
 
 function buildRunner() {
@@ -1693,6 +1737,7 @@ function buildRunner() {
   geo.runner = chassis(enamel,amber,iron,signals.runner,false);
   geo.warrior = chassis('#ed321a','#d91c14',enamel,goldLight,true);
   makePhantom(chassis,240,signals.charge);
+  makePhantom(chassis,390,mix('magenta','#a648ff',.86),true);
   player = new THREE.Mesh(geo.runner,painted);
   visor = new THREE.Mesh(new THREE.PlaneGeometry(.843,.563),visorMaterial());
   visor.position.set(0,.009,.499);
@@ -3304,6 +3349,13 @@ function grabPower(type, x, y) {
 
 function levelUp(next) {
   tier = next;
+  if (LEVEL_START[next] === ECHO_AT) {
+    // Keep the history across the handoff, but give the new attack pattern
+    // its own stream so direct practice uses the same timing as a full run.
+    phantomRandom = randomStream(phantomSeed ^ 12);
+    pulseCount = 0;
+    nextPulse = 4;
+  }
   flashWave(tierColors[tier]);
   impulse(.23,1); chargeFlash = .6;
   if (LEVEL_START[next] === ANOMALY_AT) {
@@ -4297,9 +4349,11 @@ function show(next) {
 function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
-  if (FIXED_SEED && launchParams.get('phase') === 'anomaly') {
-    elapsed = ANOMALY_AT-6;
-    tier = heat = MAX_HEAT;
+  const phase = launchParams.get('phase');
+  if (FIXED_SEED && (phase === 'anomaly' || phase === 'echo')) {
+    elapsed = phase === 'echo' ? ECHO_AT-2 : ANOMALY_AT-6;
+    tier = phase === 'echo' ? MAX_HEAT+1 : MAX_HEAT;
+    heat = MAX_HEAT;
     tierCol.copy(tierColors[tier]);
     speed = speedAt(elapsed);
     launch = 1;

@@ -538,8 +538,96 @@ function harness() {
       live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
       'First Contact exit or course RNG');
     advance(28);
-    check(live.some(o=>HIT[o.type] && o.d>dist+60),'ordinary road did not resume');
+    check(live.some(o=>o.type==='shield') && !tunnel,'missing recovery pickup');
+    advance(32);
+    draw(1/60);
+    check(tier===11 && phantoms.every(g=>g.body.visible) && !tunnel,'handoff to Echo Chamber');
   }
+  window.checkEchoChamber = () => {
+    const [red,violet] = phantoms;
+    const reach = t => steps(Math.round((ECHO_AT+t-elapsed)/STEP));
+    const before = JSON.stringify(localStorage);
+    key('Space',' ');
+    check(tier===10 && elapsed>=258 && elapsed<259,'Echo practice entry');
+    reach(.5);
+    const past = [];
+    for (let i=0;i<690;i++) {
+      if (i===12 || i===185) press('ArrowLeft');
+      if (i===48 || i===260) press('ArrowRight');
+      if (i===65 || i===192) press('Space');
+      if (i===164) press('ArrowDown');
+      steps(1);
+      past.push({x:px,y:py,slide:slideTimer>0});
+      if (i>=390) {
+        const sample = past[i-390];
+        check(violet.pose.x===sample.x && violet.pose.y===sample.y &&
+          violet.pose.slide===sample.slide,'second replay drift');
+      }
+      if (i===450) {
+        draw(1/60);
+        renderScene();
+        check(tier===11 && red.body.visible && violet.body.visible && red.panel && !violet.panel,
+          'first attack or twin rendering');
+        power.shield = true;
+      }
+    }
+    check(!red.panel && violet.panel,'second attack did not alternate');
+
+    // Test either firing order with identical and distinct historical lanes.
+    for (const merged of [false,true]) for (const order of [0,1]) {
+      startRound();
+      reach(3.75);
+      pulseCount = order;
+      red.pose.lane = 0;
+      violet.pose.lane = merged ? 0 : 1;
+      nextPulse = Infinity;
+      discharge(13,true);
+      draw(1/60);
+      const panels = live.filter(o=>o.type==='charge');
+      check(panels.length===(merged?1:2) && (red.panel===violet.panel)===merged &&
+        red.tile.visible && violet.tile.visible===!merged && live.filter(o=>o.type==='shard').length===3,
+        'duplicate tile, warning or rewards');
+      check($('echo-lanes').querySelectorAll('.locked').length===panels.length,'wrong lane map');
+      power.shield = true;
+      steps(180);
+      check(!power.shield && state==='playing' && invuln>0,'stacked charge hit');
+    }
+
+    startRound();
+    const script = [];
+    let pairs = 0, merges = 0, last = 0;
+    while (state==='playing' && elapsed < ECHO_AT+26) {
+      const p = live.find(o=>o.type==='charge' && o.d > dist+1);
+      let key = '';
+      if (p) {
+        const shard = live.find(o=>o.type==='shard' && o.d===p.d);
+        check(shard && !live.some(o=>HIT[o.type] && o.d===p.d && o.x===shard.x),'unreachable Echo row');
+        const delta = Math.sign(shard.x/LANE-lane);
+        if (delta) key = delta<0?'ArrowLeft':'ArrowRight';
+        if (last!==p.d && red.panel && violet.panel) {
+          last = p.d;
+          if (p.merged) merges++;
+          else pairs++;
+        }
+      }
+      script.push(key);
+      if (key) press(key);
+      steps(1);
+    }
+    draw(0);
+    check(pairs && merges && state==='playing' && !red.body.visible && !violet.body.visible &&
+      !red.panel && !violet.panel && live.filter(o=>o.type==='shard').length===9,'Echo exit');
+    const result = [score,dist,shards,pulseCount];
+    startRound();
+    for (const key of script) {
+      if (key) press(key);
+      steps(1);
+    }
+    check(JSON.stringify(result)===JSON.stringify([score,dist,shards,pulseCount]),'Echo replay changed');
+    reach(28);
+    check(live.some(o=>HIT[o.type] && o.d>dist+60),'missing ordinary road after Echo');
+    check(before===JSON.stringify(localStorage),'Echo practice changed saves');
+  };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
     key('Space',' ');
@@ -594,7 +682,7 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260];
     check(tierColors.length === starts.length,'missing level colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
@@ -615,9 +703,9 @@ function harness() {
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
-      if (tier === 10) repeats++;
+      if (tier === 11) repeats++;
     }
-    check(visited === 0b11111111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === 0b101111111100 && repeats >= 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -1297,6 +1385,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=anomaly');
       await page.reload();
       await page.evaluate(() => window.checkAnomaly());
+      await page.goto(url + '&seed=45&phase=echo');
+      await page.reload();
+      await page.evaluate(() => window.checkEchoChamber());
       await page.close();
     }
     assert.deepEqual(errors, []);
