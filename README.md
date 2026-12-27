@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.7.0
+# Hyperlane v1.8.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -156,7 +156,7 @@ Watch for pairs of sentinels with one open lane, zig-zags, and rows with all thr
 
 - You earn points for the distance you run, and faster running earns them faster.
 - Each **shard** (a spinning yellow crystal) is worth **25 points**. Shards often mark the safe lane, or follow the arc of a good jump.
-- A chime plays and a banner shows every 1,000 points.
+- A chime and banner mark each 1,000 points outside the Anomaly. During Stages 11–20 the road prompts take priority.
 - Your best score is saved and shown in the top right. A checkered BEST stripe marks where your highest-scoring run ended. Existing saves need a new record before a distance is available.
 - Settings shows lifetime runs, distance, shards and longest survival. Restarted runs count toward totals. Only a completed run sets a score record.
 - A fatal hit freezes the course. The cube’s armour breaks away in slow motion as sparks bounce across the road. With a moving camera, each crash randomly picks a three-quarter view, a low trackside shot, a high angle or a visor close-up. You never get the same angle twice in a row.
@@ -187,35 +187,47 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Stages
 
-| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s | 420 s | 455 s | 490 s | 530 s |
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s |
 
-**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
+**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
-**Stage 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Follow the trail for a Shield, or ×2 Score if you already have one.
+From here, a trail of gold leads across each stage boundary. Watch for the next rule above the road. **Pause to read the current stage’s instructions** at your own pace. After a wipeout, look below the title for a tip about the obstacle that caught you.
 
-**Stage 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. The Phantoms dissolve before the next tunnel.
+| Stage | Starts at | Duration | First move |
+|---|---:|---:|---|
+| 11 · First Contact | 3:50 | 60 s | Leave the glowing lane during the harmless practice pulse. |
+| 12 · Echo Chamber | 4:50 | 60 s | Watch both colours on the three-lane display. |
+| 13 · Reversal | 5:50 | 60 s | Let the road flip, then jump the roller. |
+| 14 · Polarity | 6:50 | 60 s | Choose a gate before you reach it. |
+| 15 · Fault Line | 7:50 | 70 s | Leave the cracked centre lane. |
+| 16 · Freefall | 9:00 | 70 s | Jump at the arrows, then steer in the air. |
+| 17 · Reflection | 10:10 | 70 s | Jump both cubes with one press. |
+| 18 · Paradox | 11:20 | 70 s | Jump away from both roads at once. |
+| 19 · Pursuit | 12:30 | 80 s | Wait for red, then move to cyan. |
+| 20 · Last Stand | 13:50 | 120 s | Dodge the Hunter and charge your counterattack. |
+| 21 · Infinity | 15:50 | 30 s each | Follow the gold beneath the ∞ gate. |
 
-**Stage 13 · Reversal** — At 4 minutes 50 seconds, two arcs of light guide you from the floor to the ceiling. The transfer is automatic. Left and right still follow the screen. Jump away from the deck to clear orange rollers and slide against it to pass the violet presses. Follow the gold shards through the red machines. A Magnet or ×2 Score appears after the first slide.
+**First Contact and Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. The pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When you see **Dodge then slide**, get to gold first and slide under the press that follows.
 
-In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep the horizon steady, so you'll see the cube hanging upside down. The cube returns to the floor for one last jump and slide.
+**Reversal** — The cube makes two trips to the ceiling. Jump pushes you away from the deck. Slide keeps you close to it. Left and right always follow the screen. Watch for walls flanking the rollers and presses on the second trip. Directed mode rolls with you. Chase, Fixed and reduced motion keep the horizon steady.
 
-**Stage 14 · Polarity** — At 5 minutes 20 seconds the tunnel splits into two routes. Steer through the cyan double arrow for the ceiling route and five extra shards. The amber bars keep you on the floor. The cyan gate can appear on either side. Both routes rejoin before three cyan gates automatically lift you over a broken section of road.
+**Polarity** — Follow the cyan arrows to the ceiling for bonus gold when you rejoin, or use a flat amber gate to stay on the floor. The ceiling gate changes sides on the second fork. Three cyan gates lift you automatically over a broken section of road.
 
-**Stage 15 · Fault Line** — At 5 minutes 50 seconds a stretch of road flashes red, cracks and falls away. Move onto a solid lane by following the gold shards. When all three lanes break, jump at the cyan arrows. The gaps get wider as you go. A Shield can carry you across one missed gap and lands you beyond its far edge.
+**Fault Line** — Follow the gold onto solid tiles and hold that lane until the break ends. When all three lanes fall away, jump as the arrows reach your cube. The gaps widen and the time between them shrinks. A Shield can rescue you from one fall.
 
-**Stage 16 · Freefall** — At 6 minutes 25 seconds the road rises above the city. Three chains of moving platforms lead back to the highway. Jump at the cyan arrows, then steer in the air towards the white landing frame. It predicts where the platform will be when you land. The gold arrow shows which way to move. The Directed camera swings out for the first jump in each chain.
+**Freefall** — Six chains of moving platforms lead back to the highway. The white frame predicts where the platform will be when you land. Jump before steering off a narrow platform. For a two-lane crossing, tap twice in the same direction while airborne.
 
-**Stage 17 · Reflection** — At 7 minutes the road splits into two views. One set of controls moves both cubes. Find the lane that’s clear on both tracks. At later forks the gold shards appear only after you pass the blockers. Each shard counts once, and one Shield protects both cubes if they collide at the same time.
+**Reflection** — One set of controls moves both cubes. A wall on either track rules that lane out for both cubes. Later rows ask you to change lanes and jump or slide in the same move. Each shard counts once, and one Shield protects both cubes if they collide at the same time.
 
-**Stage 18 · Paradox** — At 7 minutes 35 seconds the amber road turns overhead. Jump to push both cubes away from their own road, or slide to hug both surfaces. At a fork the centre is blocked. Pick the side with the low hurdle and jump, or the side with the hanging press and slide. Return to the centre between forks. The roads reunite.
+**Paradox** — The amber road rolls overhead. At a fork, the centre is blocked. Jump on the roller side or slide on the press side, then return to the centre. Later, either road can carry the roller. Check both before picking a side.
 
-**Stage 19 · Pursuit** — At 8 minutes 10 seconds the Hunter catches up. The amber sight follows your lane. Once it turns red, switch lanes and hold your new line until the shot or hammer lands. Jump both breaks in the road. Every eight cyan shards fire a counterattack at one of the Hunter’s joints. Gold shards and score multipliers leave the charge meter unchanged.
+**Pursuit** — The amber sight follows your lane. When it turns red, dodge into the cyan shards. Every eight fire a counterattack automatically. A double lock leaves only one escape lane. Later strikes send a roller or press down the road after the shot. Gold shards and score multipliers leave the charge meter unchanged.
 
-**Stage 20 · Last Stand** — At 8 minutes 50 seconds the Phantom rejoins the Hunter. Dodge the laser, jump the charged plate and follow the cyan shards through their combined attack. The highway breaks away below you. Ride the ceiling across the gap, then go after the exposed core. Damage and charge carry over from Pursuit. Each counterattack here earns 500 bonus points.
+**Last Stand** — Damage and charge carry over from Pursuit. Escape the Hunter and the Phantom together, ride the ceiling across the break and weave through the machines guarding the exposed core. Each counterattack here earns 500 bonus points.
 
-Survive the last volley and the core feeds your final shot automatically. Each surplus charge is worth 100 points. Defeating the Hunter awards 5,000 points and the gold Solar chassis for the rest of this run. Sunrise marks the start of Infinity at 9 minutes 50 seconds.
+Survive the last volley and the core feeds your final shot automatically. Each surplus charge is worth 100 points. Defeating the Hunter awards 5,000 points and the gold Solar chassis for the rest of this run. Sunrise marks the start of Infinity at 15 minutes 50 seconds.
 
 **Stage 21 onward · Infinity** — Pass beneath the glowing ∞ and follow the gold. Your score carries on. Each stage lasts 30 seconds. Most pair two different challenges, with a short breather when the rules change halfway through. Follow the gold in Slipstream, dodge Phantom plates in Afterimage, jump the broken deck in Fracture or find the shared lane in Reflection.
 
@@ -230,7 +242,7 @@ A slight outward motion blur fades in along the bottom and sides during the firs
 
 Both outer lanes start glowing at stage 4 and reach full brightness at stage 5. The centre lane starts glowing gold at stage 7 and brightens through turquoise and violet before reaching full brightness in warm white at stage 10.
 
-The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from stage 2, and a spinning wireframe shell appears from stage 3. A ring sweeps across the track at each stage-up.
+The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from stage 2, and a spinning wireframe shell appears from stage 3. A ring sweeps across the track as you enter the early stages. From Echo Chamber through sunrise the view stays steady at stage changes.
 
 The title rolls straight into the run. The camera widens as you accelerate. A single cyan strip tracks your turns and flashes amber as you collect shards. It splits into a narrow glare during slides, close calls and power-ups. Collect three shards in a row to trigger the same reaction.
 
@@ -266,6 +278,6 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. A continuous input replay crosses the Anomaly, plays through all ten stages and reaches sunrise without consuming a Shield. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
 
 Game versions use major.minor.patch in the page metadata.

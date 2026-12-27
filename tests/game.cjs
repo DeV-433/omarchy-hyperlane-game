@@ -563,6 +563,19 @@ function harness() {
     draw(0);
     check(edgeMotion.z === 0,'blur ignored camera motion setting');
   };
+  function followUp() {
+    return live.some(o=>o.type==='high' && Math.abs((o.d-dist)/speed-.35)<STEP/2) ? 'ArrowDown' : '';
+  }
+  function goldInput(panel) {
+    const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-panel.d)<.01);
+    check(shard,'missing gold route');
+    const machine = live.find(o=>HIT[o.type] && o.d===panel.d && o.x===shard.x);
+    check(!machine || ['low','high'].includes(machine.type),'blocked gold route');
+    if (lane*LANE!==shard.x) return lane*LANE<shard.x ? 'ArrowRight' : 'ArrowLeft';
+    if (machine && Math.abs((panel.d-dist)/speed-.35)<STEP/2)
+      return machine.type==='low' ? 'Space' : 'ArrowDown';
+    return '';
+  }
   function checkFirstContact() {
     const ghost = phantoms[0];
     const advance = t => steps(Math.round((ANOMALY_AT+t-elapsed)/STEP));
@@ -579,6 +592,7 @@ function harness() {
         key('Escape');
         tick(.5);
         check(recorded === before,'paused history advanced');
+        check(!$('brief').hidden && $('brief-tip').textContent.includes('two seconds'),'missing pause lesson');
         resume();
       }
       steps(1);
@@ -608,7 +622,7 @@ function harness() {
     advance(11.55);
     check(!power.shield && invuln>0 && state==='playing','single shield hit');
     advance(14);
-    check(state==='over','unshielded standing hit');
+    check(state==='over' && $('lesson').textContent.includes('plate') && !$('lesson').hidden,'unshielded standing hit');
     startRound();
     draw(0);
     check(!recorded && !ghost.pose && !ghost.panel && !ghost.tile.visible &&
@@ -617,24 +631,21 @@ function harness() {
     // Replay a full encounter using the marked route. Never grant invulnerability.
     advance(9.9);
     const course = random.snapshot();
-    while (state === 'playing' && elapsed < ANOMALY_AT+26) {
+    while (state === 'playing' && elapsed < ANOMALY_AT+58.2) {
       const panel = ghost.panel;
       if (panel && panel.d > dist+1) {
-        const shard = live.find(o => o.type==='shard' && o.d===panel.d);
-        check(shard && !live.some(o=>HIT[o.type] && o.d===panel.d && o.x===shard.x),
-          'no open shard lane');
-        const delta = Math.sign(shard.x/LANE-lane);
-        if (delta) press(delta<0?'ArrowLeft':'ArrowRight');
-      }
+        const key = goldInput(panel);
+        if (key) press(key);
+      } else if (followUp()) press('ArrowDown');
       steps(1);
     }
     draw(1/60);
-    check(state==='playing' && !ghost.body.visible && !ghost.panel && pulseCount>=7 &&
+    check(state==='playing' && ghost.body.visible && !ghost.panel && pulseCount>=24 &&
       live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
       'First Contact exit or course RNG');
-    advance(28);
+    advance(58.5);
     check(live.some(o=>o.type==='shield') && !tunnel,'missing recovery pickup');
-    advance(32);
+    advance(62);
     draw(1/60);
     check(tier===11 && phantoms.every(g=>g.body.visible) && !tunnel,'handoff to Echo Chamber');
   }
@@ -643,7 +654,7 @@ function harness() {
     const reach = t => steps(Math.round((ECHO_AT+t-elapsed)/STEP));
     const before = JSON.stringify(localStorage);
     key('Space',' ');
-    check(tier===10 && elapsed>=258 && elapsed<259,'Echo practice entry');
+    check(tier===10 && elapsed>=ECHO_AT-2 && elapsed<ECHO_AT-1,'Echo practice entry');
     reach(.5);
     const past = [];
     for (let i=0;i<690;i++) {
@@ -691,20 +702,18 @@ function harness() {
     startRound();
     const script = [];
     let pairs = 0, merges = 0, last = 0;
-    while (state==='playing' && elapsed < ECHO_AT+26) {
+    while (state==='playing' && elapsed < ECHO_AT+58.2) {
       const p = live.find(o=>o.type==='charge' && o.d > dist+1);
       let key = '';
       if (p) {
-        const shard = live.find(o=>o.type==='shard' && o.d===p.d);
-        check(shard && !live.some(o=>HIT[o.type] && o.d===p.d && o.x===shard.x),'unreachable Echo row');
-        const delta = Math.sign(shard.x/LANE-lane);
-        if (delta) key = delta<0?'ArrowLeft':'ArrowRight';
+        key = goldInput(p);
         if (last!==p.d && red.panel && violet.panel) {
           last = p.d;
           if (p.merged) merges++;
           else pairs++;
         }
       }
+      if (!p) key = followUp();
       script.push(key);
       if (key) press(key);
       steps(1);
@@ -719,9 +728,9 @@ function harness() {
       steps(1);
     }
     check(JSON.stringify(result)===JSON.stringify([score,dist,shards,pulseCount]),'Echo replay changed');
-    reach(28);
+    reach(59);
     check(!live.some(o=>HIT[o.type]),'blocked approach to Reversal');
-    reach(30.5);
+    reach(60.5);
     draw(1/60);
     check(tier===12 && !tunnel && gravityTunnel.visible && $('echo').hidden && !$('gravity').hidden,
       'missing handoff to Reversal');
@@ -735,7 +744,7 @@ function harness() {
       return point.clone().project(camera);
     };
     startRound();
-    check(tier===11 && elapsed===288,'reversal practice entry');
+    check(tier===11 && elapsed===PHANTOM_END-2,'reversal practice entry');
     reach(2.9);
     draw(1/60);
     const during = elapsed;
@@ -799,7 +808,7 @@ function harness() {
         reach(at);
         draw(1/60);
         check(state==='playing' && !power.shield && !invuln,'failed '+kind+' at '+at);
-        if (kind==='low') check(py>1.9 && (at<22 ? runnerWorld.y<CEILING-2 : runnerWorld.y>2),'jump direction');
+        if (kind==='low') check(py>1.9 && (gravityBlend(at)===1 ? runnerWorld.y<CEILING-2 : runnerWorld.y>2),'jump direction');
         if (kind==='high') check(slideTimer>0,'missed slide');
         if (at===21.1) {
           reach(23.7);
@@ -810,13 +819,13 @@ function harness() {
           check(!director.shot && surface.position.y===0 && runnerWorld.y<1,'floor recovery');
         }
       }
-      reach(29.75);
+      reach(59.75);
       draw(1/60);
-      check(state==='playing' && $('gravity').hidden && shards>=50 &&
+      check(state==='playing' && $('gravity-title').textContent.includes('POLARITY') && shards>=110 &&
         !live.some(o=>HIT[o.type]),'blocked approach to Polarity');
-      reach(30.5);
+      reach(60.5);
       draw(1/60);
-      check(tier===13 && !$('gravity').hidden && !tunnel && !live.length,'Polarity handoff');
+      check(tier===13 && !$('gravity').hidden && !tunnel && live.some(o=>o.type==='shard'),'Polarity handoff');
       const result = JSON.stringify([script,score,shards,dist]);
       replay ??= result;
       check(replay===result,'camera mode changed the course or score');
@@ -832,7 +841,7 @@ function harness() {
       prefs.camera = mode;
       startRound();
       draw(0);
-      check(elapsed===318 && !tookCeiling && !cuts.length && !panels.visible,'Polarity restart');
+      check(elapsed===REVERSAL_END-2 && !tookCeiling && !cuts.length && !panels.visible,'Polarity restart');
       reach(3.8);
       draw(1/60);
       check(tier===13 && upGates.count===1 && flatGates.count===2 && !live.length &&
@@ -856,11 +865,12 @@ function harness() {
       } else {
         act(8.35,'Space');
         act(11.7,'ArrowDown');
+        act(15.25,'Space');
       }
-      reach(16);
+      reach(16.95);
       draw(1/60);
       check(state==='playing' && grounded && !director.shot && runnerWorld.y<1 &&
-        !live.length && shards===(upper?15:10),'branch recovery '+mode+' '+upper+' '+shards);
+        !live.length && shards===(upper?30:20),'branch recovery '+mode+' '+upper+' '+shards);
       reach(18);
       draw(1/60);
       check(upGates.count===3 && !flatGates.count && landing.visible,'missing compulsory gate');
@@ -871,11 +881,23 @@ function harness() {
         !runway.visible && !dashes.visible && cuts[0].from<dist && cuts[0].to>dist,'floor bypass');
       act(22.1,'Space');
       act(24.25,'ArrowDown');
-      reach(29.75);
+      const firstGate = forkLane;
+      reach(31);
+      check(forkLane===-firstGate && !tookCeiling,'gate did not switch');
+      if (upper) press(forkLane===1 ? 'ArrowRight' : 'ArrowLeft');
+      for (const [at,kind] of [...(upper ? sprintUpper : sprintFloor),...sprintBypass]) {
+        reach(30+at-.35);
+        const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-dist-.35*speed)<.01);
+        check(shard && tookCeiling===upper,'sprint route '+at);
+        if (shard.x!==lane*LANE) press(shard.x>lane*LANE ? 'ArrowRight' : 'ArrowLeft');
+        if (kind==='high') press('ArrowDown');
+        if (kind==='low') press('Space');
+      }
+      reach(59.75);
       draw(1/60);
-      check(state==='playing' && !director.shot && !panels.visible && track.visible &&
-        runnerWorld.y<1 && shards===(upper?25:20) && !live.some(o=>HIT[o.type]),'Polarity exit');
-      reach(30.5);
+      check(state==='playing' && !director.shot && panels.visible && track.visible && tiledSpan.x>0 &&
+        runnerWorld.y<1 && shards>=(upper?100:80) && !live.some(o=>HIT[o.type]),'Polarity exit');
+      reach(60.5);
       draw(1/60);
       check(tier===14 && panels.visible && !tunnel && !gravityTunnel.visible,'Fault Line handoff');
       const result = JSON.stringify([elapsed,dist,speed,Math.floor(score)-shards*25]);
@@ -893,9 +915,9 @@ function harness() {
     const begin = () => {
       startRound();
       draw(0);
-      check(elapsed===348 && !falling && !rescueEnd && !cuts.length && !panels.visible,'Fault Line restart');
+      check(elapsed===POLARITY_END-2 && !falling && !rescueEnd && !cuts.length && track.visible && tiledSpan.x>0,'Fault Line restart');
       reach(.25);
-      check(tier===14 && speed===46 && !tunnel && faults.length===12,'Fault Line entry');
+      check(tier===14 && speed===46 && !tunnel && faults.length===33,'Fault Line entry');
     };
     const point = new THREE.Vector3();
     begin();
@@ -970,14 +992,19 @@ function harness() {
         check(panels.count<=panels.instanceMatrix.count && fractures.count<=fractures.instanceMatrix.count,
           'panel pool overflow');
         if (i===5) check(rng===random.snapshot(),'faults changed course RNG');
+        if (kind==='edge' || kind==='sides') {
+          reach(at+.4);
+          draw(1/60);
+          check(faults[nextFault]===event && $('gravity-title').textContent==='HOLD LANE','unsafe early lane cue');
+        }
       }
-      reach(34.8);
+      reach(69.45);
       check(state==='playing' && grounded && !live.some(o=>HIT[o.type]) &&
-        (timing!=='middle' || shards===80),'missing exit road or shards '+shards);
+        (timing!=='middle' || shards===221),'missing exit road or shards '+shards);
       invuln = 1;
-      reach(35.2);
+      reach(70.2);
       draw(1/60);
-      check(tier===15 && panels.visible && !pylons.visible && flights.length===12,'Freefall handoff');
+      check(tier===15 && panels.visible && !pylons.visible && flights.length===30,'Freefall handoff');
     }
     check(savedBefore===JSON.stringify(localStorage),'Fault Line changed saves');
   };
@@ -987,9 +1014,9 @@ function harness() {
     const begin = () => {
       startRound();
       draw(0);
-      check(elapsed===383 && !flights.length && !rescueEnd && !landingFrame.visible,'Freefall restart');
+      check(elapsed===FAULT_END-2 && !flights.length && !rescueEnd && !landingFrame.visible,'Freefall restart');
       reach(1);
-      check(tier===15 && flights.length===12 && !tunnel,'Freefall entry');
+      check(tier===15 && flights.length===30 && !tunnel,'Freefall entry');
     };
     if (DARK) {
       // At this aspect a thin wind streak could poison the entire bloom pass.
@@ -1044,7 +1071,7 @@ function harness() {
           const p = marker.clone().project(camera);
           check(Math.abs(p.x)<1 && Math.abs(p.y)<1 && Math.abs(p.z)<1,'flight framing '+mode+' '+i);
         }
-        if (lane!==f.path) press(lane<f.path?'ArrowRight':'ArrowLeft');
+        for (let j=0;j<Math.abs(lane-f.path);j++) press(lane<f.path?'ArrowRight':'ArrowLeft');
         const predicted = dist-airTarget.z, x = airTarget.x;
         for (let j=0;j<90 && !grounded && state==='playing';j++) steps(1);
         check(state==='playing' && grounded && !missingDeck(px,dist) && !rescueEnd &&
@@ -1057,11 +1084,11 @@ function harness() {
             ferryTiles.count<=ferryTiles.instanceMatrix.count,'drifting off platform');
         }
       }
-      reach(34.8);
+      reach(69.45);
       draw(1/60);
-      check(state==='playing' && nextFlight===12 && !director.shot && !ferryTiles.visible &&
-        (lead!==.35 || shards===60) && !live.some(o=>HIT[o.type]),'Freefall exit '+shards);
-      reach(37);
+      check(state==='playing' && nextFlight===30 && !director.shot && !ferryTiles.visible &&
+        (lead!==.35 || shards===150) && !live.some(o=>HIT[o.type]),'Freefall exit '+shards);
+      reach(72);
       draw(1/60);
       check(splitSize && tier===16 && track.visible && !flights.length && !cuts.length,'Reflection handoff');
     }
@@ -1073,7 +1100,7 @@ function harness() {
     const begin = () => {
       startRound();
       draw(0);
-      check(elapsed===418 && !splitSize && $('divider').hidden && camera.layers.mask===1 &&
+      check(elapsed===FREEFALL_END-2 && !splitSize && $('divider').hidden && camera.layers.mask===1 &&
         !hitTrack && !live.length,'Reflection restart');
       reach(2);
       draw(1/60);
@@ -1136,10 +1163,10 @@ function harness() {
       begin();
       const path = [];
       for (const [i,[at,kind]] of reflectionPattern.entries()) {
-        reach(at-.35);
+        reach(at-.6);
         draw(1/60);
         const row = live.filter(o=>o.track);
-        check(row.length && row.every(o=>Math.abs(o.d-dist-.35*speed)<.01),'row timing '+at);
+        check(row.length && row.every(o=>Math.abs(o.d-dist-.6*speed)<.01),'row timing '+at);
         const safe = [-1,0,1].filter(l=>!row.some(o=>o.type==='block' && o.x===l*LANE));
         check(safe.length===(i<2?3:1),'ambiguous route '+at);
         const target = i<2 ? 0 : safe[0];
@@ -1160,17 +1187,18 @@ function harness() {
         }
         path.push(target);
         if (lane!==target) press(target>lane?'ArrowRight':'ArrowLeft');
+        reach(at-.35);
         if (kind==='low') press('Space');
         if (kind==='high') press('ArrowDown');
         reach(at+.6);
         check(state==='playing' && shards===5*(i+1) && !invuln &&
           Math.abs(score-dist-shards*25)<.001,'duplicate reward or unreachable pair '+at);
       }
-      reach(34.7);
+      reach(69.7);
       draw(1/60);
       renderScene();
       check(splitSize && !live.some(o=>HIT[o.type]) && !tunnel,'early rejoin');
-      reach(35.5);
+      reach(70.5);
       draw(1/60);
       check(tier===17 && splitSize && secondDirector.shot && !nextPair,'Paradox handoff');
       const result = JSON.stringify([path,dist,shards,score]);
@@ -1185,7 +1213,7 @@ function harness() {
     const begin = () => {
       startRound();
       draw(0);
-      check(elapsed===453 && !twinGravity && !hitTrack && !secondDirector.shot,'Paradox restart');
+      check(elapsed===REFLECTION_END-2 && !twinGravity && !hitTrack && !secondDirector.shot,'Paradox restart');
       reach(1.9);
       draw(1/60);
       check(splitSize && tier===17 && Math.abs(twinGravity-.5)<.01 && !live.length,'turn clearance');
@@ -1224,7 +1252,7 @@ function harness() {
         if (kind==='fork') {
           const choice = row.find(o=>o.type===option);
           check(choice && row.filter(o=>o.x===0 && o.type==='block').length===2 &&
-            !shardBatch.visible && gantries.layers.mask===4,'fork or press frame');
+            !shardBatch.visible && gantries.layers.mask===(1<<row.find(o=>o.type==='high').track),'fork or press frame');
           target = choice.x/LANE;
           move = option;
         }
@@ -1249,24 +1277,24 @@ function harness() {
       }
       power.shield = true;
       press('ArrowRight');
-      reach(33);
+      reach(68);
       draw(1/60);
       if (mode==='Directed') renderScene();
       check(splitSize && !twinGravity && !secondDirector.shot && !live.some(o=>o.track),'convergence');
-      const join = director.fixed ? 33.5 : 34;
+      const join = director.fixed ? 68.5 : 69;
       reach(join-.15);
       press('Space');
       reach(join+.15);
       draw(1/60);
       check(!splitSize && !grounded && Math.abs(vy-(JUMP_V-GRAVITY*.3))<.001,'merge interrupted jump');
-      reach(34.7);
+      reach(69.7);
       draw(1/60);
       renderScene();
       check(!splitSize && camera.layers.mask===1 && $('divider').hidden &&
         camera.aspect===innerWidth/innerHeight && reflectionTracks.every(r=>!r.edges.visible) &&
         state==='playing' && power.shield && lane===1 && grounded && speed===46 &&
         !live.some(o=>HIT[o.type]),'Paradox merge');
-      reach(36);
+      reach(71);
       draw(1/60);
       check(tier===18 && lane===1 && power.shield && drone.group.visible && !hunter.attack,'Pursuit handoff');
     }
@@ -1279,12 +1307,12 @@ function harness() {
     const begin = () => {
       startRound();
       draw(0);
-      check(elapsed===488 && !hunter.attack && !hunter.charge && !hunter.hits && !hunter.pending &&
+      check(elapsed===PARADOX_END-2 && !hunter.attack && !hunter.charge && !hunter.hits && !hunter.pending &&
         !drone.group.visible && $('counter').hidden && !cuts.length,'Hunter restart');
       reach(1.4);
       draw(1/60);
       check(tier===18 && !splitSize && !tunnel && drone.group.visible && !$('counter').hidden &&
-        !hunter.attack && !live.length && faults.length===2,'Hunter reveal');
+        !hunter.attack && !live.length && faults.length===5,'Hunter reveal');
       reach(4);
       draw(1/60);
       check(!director.shot && !hunter.attack.locked && drone.marker.visible &&
@@ -1327,12 +1355,18 @@ function harness() {
       draw(1/60);
       check(state==='playing' && !invuln && a.target===target && a.fired && lane===safe &&
         drone.marker.position.x===target*LANE && drone.hammer.visible===(kind==='arm') &&
-        drone.laser.visible===(kind==='laser'),'dodge after lock '+at);
+        drone.laser.visible===(kind!=='arm') && drone.extraMark.visible===(kind==='twin'),'dodge after lock '+at);
       reach(at+.45);
+      if (salvos[i][2]) {
+        reach(at+1.2);
+        draw(1/60);
+        check($('gravity-title').textContent.includes('NOW'),'missing follow-up cue');
+        press(salvos[i][2]==='low' ? 'Space' : 'ArrowDown');
+      }
     };
     const jumpGaps = () => {
       move(0);
-      for (const [at] of pursuitBreaks) {
+      for (const [at] of pursuitBreaks.slice(0,2)) {
         reach(at-.35);
         draw(1/60);
         check(!$('jump-cue').hidden && panels.visible && !drone.hammer.visible && !hunter.attack,'gap cue');
@@ -1355,15 +1389,22 @@ function harness() {
       reach(38);
       draw(1/60);
       check(state==='playing' && !hunter.attack && hunter.hits===2 && hunter.charge===5 &&
-        shards===31 && Math.abs(score-dist-shards*25)<.001 && !cuts.length &&
+        shards===31 && Math.abs(score-dist-shards*25)<.001 && cuts.length===12 &&
         drone.joints.every(j=>!j.visible) && !drone.hammer.visible,'Hunter damage or score');
-      reach(39.85);
+      for (let i=6;i<10;i++) dodge(i,lead);
+      move(0);
+      for (const [at,kind] of pursuitBreaks.slice(2)) {
+        reach(at-.35);
+        press(kind==='high' ? 'ArrowDown' : 'Space');
+      }
+      for (let i=10;i<salvos.length;i++) dodge(i,lead);
+      reach(79.85);
       draw(1/60);
       check(!director.shot && !live.some(o=>HIT[o.type]),'Pursuit exit');
       invuln = 1;
-      reach(40.1);
+      reach(80.1);
       draw(1/60);
-      check(tier===19 && drone.group.visible && !$('counter').hidden && hunter.charge===5 && hunter.hits===2,
+      check(tier===19 && drone.group.visible && !$('counter').hidden && hunter.charge===0 && hunter.hits===6,
         'Last Stand lost Hunter progress');
     }
     begin();
@@ -1397,7 +1438,7 @@ function harness() {
     function begin() {
       startRound();
       draw(0);
-      check(elapsed===528 && !hunter.attack && !finale.won && !finale.fired && !dawn.visible &&
+      check(elapsed===PURSUIT_END-2 && !hunter.attack && !finale.won && !finale.fired && !dawn.visible &&
         !rearDeck.visible && !lance.visible && player.geometry===geo.runner &&
         $('resolution').hidden && !document.body.classList.contains('cinema'),'finale reset');
       reach(2.15);
@@ -1412,14 +1453,18 @@ function harness() {
       const panel = phantoms[0].panel;
       check(a?.locked && a.target===lane && (i!==1 || (panel && phantoms[0].tile.visible &&
         panel.x!==a.escape*LANE)),'combined lock');
-      const safe = perfect ? a.escape : [-1,0,1].find(l=>l!==a.escape && l!==a.target);
+      const safe = perfect || a.extra!==undefined ? a.escape : [-1,0,1].find(l=>l!==a.escape && l!==a.target);
       move(safe);
-      if (panel && panel.x===safe*LANE) {
-        reach(at-.35);
+      if ((panel && panel.x===safe*LANE) || (!perfect && a.extra!==undefined)) {
+        reach(at-.19);
         press('Space');
       }
       reach(at+.75);
       check(state==='playing' && !invuln && !hunter.attack,'final volley '+i);
+      if (standSalvos[i][2]) {
+        reach(at+1.2);
+        press(standSalvos[i][2]==='low' ? 'Space' : 'ArrowDown');
+      }
     }
     begin();
     reach(5.2);
@@ -1437,24 +1482,31 @@ function harness() {
       draw(1/60);
       check(gravityTunnel.visible && !drone.group.visible && !live.length &&
         !phantoms[0].pose && !phantoms[0].panel && !hunter.attack,'vault not clear');
-      for (const [at,kind] of standRows) {
-        reach(at-.35);
-        draw(1/60);
-        check(runnerWorld.y>10 && !track.visible && cuts.length===1,'ceiling bypass');
-        if (kind==='low') press('Space');
-        if (kind==='high') press('ArrowDown');
+      function machines(vault) {
+        for (const [at,kind,path] of standRows.filter(row=>inVault(row[0])===vault)) {
+          reach(at-.35);
+          draw(1/60);
+          check((runnerWorld.y>10)===vault && track.visible!==vault && cuts.length===+vault,'ceiling bypass');
+          move(path);
+          if (kind==='low') press('Space');
+          if (kind==='high') press('ArrowDown');
+        }
       }
-      reach(36.8);
+      machines(true);
+      reach(53.8);
       draw(1/60);
       check(state==='playing' && core.visible && track.visible && !cuts.length &&
         !director.shot && !surface.position.y,'core reveal');
-      for (let i=2;i<5;i++) evade(i,perfect);
-      reach(48.6);
-      check(perfect ? hunter.hits===4 && hunter.charge===4 : !hunter.hits && !hunter.charge,
+      for (let i=2;i<standSalvos.length;i++) {
+        if (i===9) machines(false);
+        evade(i,perfect);
+      }
+      reach(108.6);
+      check(perfect ? hunter.hits===8 && hunter.charge===2 : !hunter.hits && !hunter.charge,
         'earned charge '+[hunter.hits,hunter.charge]);
-      reach(51.85);
+      reach(111.85);
       check(hunter.charge===CAPACITY && !finale.fired && !live.length,'guaranteed charge');
-      reach(52.7);
+      reach(112.7);
       draw(1/60);
       check(lance.visible && finale.fired && !finale.won && !hunter.charge,'final discharge');
       const points = score-dist;
@@ -1465,12 +1517,12 @@ function harness() {
         check(state==='paused' && !finale.won && camera.position.distanceTo(pose)<.001,'paused shot');
         resume();
       }
-      reach(54.5);
+      reach(114.5);
       draw(1/60);
       check(finale.won && !drone.group.visible && !$('resolution').hidden &&
         player.geometry===geo.solar && Math.abs(score-dist-points-5000)<.001,'victory award');
       for (let i=0;i<=50;i++) {
-        reach(54.8+i*.1);
+        reach(114.8+i*.1);
         draw(.1);
         camera.updateMatrixWorld();
         const p = runnerWorld.clone().project(camera);
@@ -1482,11 +1534,11 @@ function harness() {
           if (perfect) renderScene();
         }
       }
-      reach(60.3);
+      reach(120.3);
       draw(1/60);
       check(tier===20 && !director.shot && !rearDeck.visible && camera.position.z>0 && !player.rotation.y &&
         !live.length && Math.abs(score-dist-points-5000)<.001,'duplicate victory or bad return');
-      reach(64.4);
+      reach(124.4);
       draw(1/60);
       check(!loops.visible && $('resolution').hidden && !document.body.classList.contains('cinema') &&
         live.some(o=>HIT[o.type]) && state==='playing' && player.geometry===geo.solar,'endless handoff');
@@ -1586,6 +1638,70 @@ function harness() {
       player.geometry===geo.runner && !splitSize && !cuts.length,'Infinity leaked into ordinary run');
     return {first,last,peak,bosses,seen:[...seen]};
   };
+  // Run the real course without skipping to a practice entry between
+  // stages. Sample the next visible decision every 100 ms. No state
+  // overrides, shields consumed or camera resets are allowed.
+  window.checkContinuity = () => {
+    startRound();
+    const steer = target => {
+      for (let i=0;i<Math.abs(target-lane);i++) press(target>lane ? 'ArrowRight' : 'ArrowLeft');
+    };
+    const jump = lead => { if (lead<.4 && lead>.25 && grounded) press('Space'); };
+    function react() {
+      const f = flights[nextFlight], gap = faults[nextFault];
+      if (f?.lit) {
+        const lead = (f.centre-dist)/speed;
+        jump(lead);
+        if (lead<.18) steer(f.path);
+        return;
+      }
+      if (gap && gap.kind!=='high' && (gap.centre-dist)/speed<1.12) {
+        steer(gap.path);
+        if (gap.kind==='jump') jump((gap.centre-dist)/speed);
+        return;
+      }
+      if (hunter.attack?.locked && !hunter.attack.fired) return steer(hunter.attack.escape);
+      if (tier===13 && (elapsed-REVERSAL_END)%30>2 && (elapsed-REVERSAL_END)%30<FORK)
+        return steer(forkLane);
+      const threats = live.filter(o=>HIT[o.type] && o.d>dist-3 && !o.training);
+      const d = Math.min(...threats.map(o=>o.d)), lead = (d-dist)/speed;
+      if (lead>.2 && lead<1.02) {
+        const row = threats.filter(o=>o.d===d);
+        const gold = live.find(o=>o.type==='shard' && Math.abs(o.d-d)<.1);
+        const fork = row.some(o=>o.type==='high') && row.find(o=>o.type==='low');
+        const target = gold ? gold.x/LANE : fork ? fork.x/LANE :
+          [0,-1,1].find(l=>!row.some(o=>o.type==='block' && o.x===l*LANE));
+        steer(target);
+        const kind = row.find(o=>o.x===target*LANE)?.type;
+        if (kind==='low' || kind==='charge') jump(lead);
+        if (kind==='high' && lead<.4 && !slideTimer) press('ArrowDown');
+      } else if (!threats.length) {
+        const crossing = elapsed>STAGE_START[tier+1]-1.8 || elapsed<STAGE_START[tier]+2;
+        const trail = live.find(o=>o.d>=dist && o.d<dist+30 && (o.unstable || (crossing && o.type==='shard')));
+        if (trail) steer(trail.x/LANE);
+      }
+    }
+    let boundaries = 0;
+    for (let tick=1;elapsed<INFINITY_AT+3;tick++) {
+      if (!(tick%12)) react();
+      const stage = tier, previous = dist;
+      update(STEP);
+      check(state==='playing' && !invuln && !rescueEnd,'course interrupted at '+elapsed);
+      if (stage!==tier) {
+        draw(1/60);
+        check(tier===stage+1 && Math.abs(dist-previous-46*STEP)<.0001,'stage travel '+tier);
+        if (tier>10 && tier<20) {
+          check(live.some(o=>o.type==='shard' && o.d>dist) && !live.some(o=>HIT[o.type]),
+            'missing clear link at '+tier);
+          check(!$('gravity').hidden || !$('echo').hidden,'missing entry lesson '+tier);
+          check(kick<.1,'stage camera kick '+tier);
+        }
+        boundaries++;
+      }
+    }
+    check(boundaries===11 && finale.won && tier===20,'sunrise handoff');
+  };
+
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
     key('Space',' ');
@@ -1646,8 +1762,9 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455,490,530];
-    check(tierColors.length === starts.length,'missing stage colours');
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,290,350,410,470,540,610,680,750,830];
+    check(tierColors.length===starts.length && INFINITY_AT===950 &&
+      starts.every((at,i)=>STAGE_START[i]===at),'stage lengths or colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
     while (elapsed < INFINITY_AT+8*LOOP_TIME) {
@@ -2351,6 +2468,7 @@ function harness() {
       await page.goto(url + '&seed=45&phase=anomaly');
       await page.reload();
       await page.evaluate(() => window.checkAnomaly());
+      await page.evaluate(() => window.checkContinuity());
       await page.goto(url + '&seed=45&phase=echo');
       await page.reload();
       await page.evaluate(() => window.checkEchoChamber());
