@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hyperlane</title>
-<meta name="version" content="1.5.5">
+<meta name="version" content="1.6.0">
 <meta name="description" content="Race the neon lanes: dodge, jump, slide">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
   body > canvas { display: block; width:100%; height:100%; touch-action:none; }
   :root { --bright:#f2f5ff; --ice:#8bffff; --subtle:#c3c9df; --ink:#080c21;
-    --shield:#80f2ff; --magnet:#96efac; --double:#ffcf71; }
+    --shield:#80f2ff; --magnet:#96efac; --double:#ffcf71; --overdrive:#ff9560; --rail:#daacff; }
   /* The shade spans the viewport. Only the readouts follow the track and
      the OLED pixel shift, so neither edge of the shade can move on screen. */
   #hud { position:fixed; inset:0 0 auto; padding:16px 20px 30px; pointer-events:none;
@@ -28,7 +28,7 @@
     clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
   #hud.underground { --background:#050814; --yellow:#ffe49b; color:var(--bright); }
   body:has(#title.show, #help.show, #settings.show, #over.show) #hud,
-  body:has(.screen.show) :is(#powers,#banner) { visibility:hidden; }
+  body:has(.screen.show) :is(#powers,#banner,#jump-cue) { visibility:hidden; }
   #score { display: inline-block; color: var(--accent); transform-origin:left center; }
   #banner { position:fixed; left:50%; translate:-50%; top:21%; white-space:nowrap;
     color:var(--double); font:italic 900 clamp(20px,5vmin,52px)/1 sans-serif; letter-spacing:-.025em;
@@ -40,6 +40,9 @@
     16%,55% { opacity:1; transform:none; }
     to { opacity:0; transform:translateY(-.6em); }
   }
+  #jump-cue { position:fixed; top:52%; left:50%; translate:-50%; pointer-events:none;
+    padding:.3em .75em; color:white; background:#46126ddd; border-bottom:2px solid var(--rail);
+    font:italic 900 clamp(12px,2.4vmin,24px)/1 sans-serif; letter-spacing:.08em; }
   #powers { position:fixed; bottom:3.5vh; width:100%; display:flex; justify-content:center;
     font:bold clamp(11px,1.65vmin,16px)/1 monospace; gap:.55em; pointer-events:none; }
   #powers > div { display:flex; align-items:center; justify-content:center; gap:.5em;
@@ -57,6 +60,8 @@
   .shield { color:var(--shield); }
   .magnet { color:var(--magnet); }
   .double { color:var(--double); }
+  .overdrive { color:var(--overdrive); }
+  .rail { color:var(--rail); }
 
   /* Menus share type, action keys and a dark backdrop over the live track. */
   .screen { position:fixed; inset:0; display:none; place-items:center; text-align:center; pointer-events:none;
@@ -250,6 +255,7 @@
 </div></div>
 
 <div id="banner"></div>
+<div id="jump-cue" hidden>JUMP</div>
 <div id="powers">
   <div id="p-shield" class="shield" hidden>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 1 18 4V9Q18 15 10 19Q2 15 2 9V4ZM10 4 5 6V9Q5 13 10 16Z"/></svg>
@@ -262,6 +268,14 @@
   <div id="p-double" class="double" hidden>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3H6L11 10L6 17H1L6 10ZM9 3H14L19 10L14 17H9L14 10Z"/></svg>
     ×2 SCORE <small></small><b><i></i></b>
+  </div>
+  <div id="p-overdrive" class="overdrive" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 1H17L11 8H17L5 20L8 12H3Z"/></svg>
+    OVERDRIVE <small></small><b><i></i></b>
+  </div>
+  <div id="p-rail" class="rail" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M4 1H16V14H14L18 19H14L12 16H8L6 19H2L6 14H4ZM6 4V9H14V4ZM6 11V13H8V11ZM12 11V13H14V11Z"/></svg>
+    RAIL RIDER <small></small><b><i></i></b>
   </div>
 </div>
 
@@ -847,17 +861,22 @@ const rise = THREE.MathUtils.smoothstep;
 let player, lane, px, py, vy, grounded, slideTimer, slideQueued, squash, playerH = STAND_H, camX = 0;
 let dist, speed, elapsed, shards, nextRow, lastKind, combo, comboTimer, milestone;
 let composer = null, bloom = null, idle = 0, visualTime = 0;
-const geo = {}, mat = {}, free = { shield: [], magnet: [], double: [] };
+const geo = {}, mat = {}, free = { shield: [], magnet: [], double: [], overdrive: [], rail: [] };
 const obstacles = {}, batches = [];
-const POWERS = ['shield', 'magnet', 'double'], POWER_TIME = { magnet: 9, double: 10 };
-const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow' };
+const COMMON_POWERS = ['shield', 'magnet', 'double'];
+const POWER_TIME = { magnet: 9, double: 10, overdrive: 6, rail: 8 };
+const TIMED = Object.keys(POWER_TIME);
+const RAIL_JUMPS = [1.6,3.05,4.5,5.95];
+const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
+let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
+const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const LEVEL_START = [0,20,40,60,80,100,140,160,180,200];
 const FINAL_TIER = LEVEL_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54)
 ];
-let power = { shield: false, magnet: 0, double: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
+let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
 const tierCol = new THREE.Color(), _c = new THREE.Color();
 let railMat, dashMat, alternateGateColor, groundMat, shieldMesh, magnetRing, shell, satellites, wave, waveT = 1;
@@ -1142,8 +1161,8 @@ function buildSpill(footprint) {
   pools.renderOrder = -1;
 }
 
-function shadow(x,z,width,length) {
-  shadows.setMatrixAt(shadows.count++,_m.makeScale(width,1,length).setPosition(x,.005,z));
+function shadow(x,z,width,length,y=0) {
+  shadows.setMatrixAt(shadows.count++,_m.makeScale(width,1,length).setPosition(x,y+.005,z));
 }
 
 // Spill colours come from the fixed signal palette. The same row keeps
@@ -1416,27 +1435,38 @@ function casing(w,h,d,r) {
 }
 
 function buildRunner() {
-  const chassis = assembly((plate,add) => {
-    add(casing(.96,.945,.86,.16).translate(0,.02,-.047),enamel);
-    add(casing(.98,.34,.91,.12).translate(0,.325,-.035),amber);
-    add(casing(.998,.796,.239,.115).translate(0,-.017,.365),enamel);
+  const chassis = (body,roof,stripe,jet,armoured) => assembly((plate,add) => {
+    add(casing(.96,.945,.86,.16).translate(0,.02,-.047),body);
+    add(casing(.98,.34,.91,.12).translate(0,.325,-.035),roof);
+    add(casing(.998,.796,.239,.115).translate(0,-.017,.365),body);
     add(casing(.868,.602,.149,.07).translate(0,.005,.422),rubber);
     for (const x of [.13,.246]) {
-      plate(x,.496,-.025,.078,.008,.683,iron);
-      plate(x,.428,.421,.078,.059,.005,iron);
+      plate(x,.496,-.025,.078,.008,.683,stripe);
+      plate(x,.428,.421,.078,.059,.005,stripe);
     }
     for (const sign of [-1,1]) {
       const x = sign*.35;
-      plate(x,-.353,.23,.265,.27,.52,enamel,.064);
+      plate(x,-.353,.23,.265,.27,.52,body,.064);
       plate(x,-.382,.461,.217,.147,.072,iron,.035);
-      plate(x,-.382,.498,.151,.068,.004,signals.runner,.02,2.5);
+      plate(x,-.382,.498,.151,.068,.004,jet,.02,2.5);
       plate(sign*.47,-.036,-.029,.043,.47,.52,iron);
       for (let j=0;j<3;j++) plate(sign*.49,-.135+j*.093,-.028,.02,.036,.35,alloy);
     }
     plate(0,-.425,.443,.41,.133,.094,iron,.038);
-    plate(0,-.429,.493,.22,.036,.009,signals.runner,0,1.8);
+    plate(0,-.429,.493,.22,.036,.009,jet,0,1.8);
+    if (!armoured) return;
+    // Extra plates fit inside the same cube, clear of the visor and stripes.
+    for (const s of [-1,1]) {
+      plate(.425*s,.28,.025,.15,.44,.93,iron,.065);
+      plate(.425*s,.31,.049,.146,.36,.902,enamel,.055,1.35);
+      plate(.428*s,.31,.502,.085,.215,.012,amber,.022,3);
+      plate(.4*s,-.366,.495,.195,.048,.016,enamel,.012,2);
+      add(new THREE.BoxGeometry(.32,.056,.048).rotateZ(s*.26).translate(s*.271,.307,.49),amber,2);
+    }
   });
-  player = new THREE.Mesh(chassis,painted);
+  geo.runner = chassis(enamel,amber,iron,signals.runner,false);
+  geo.warrior = chassis('#ed321a','#d91c14',enamel,goldLight,true);
+  player = new THREE.Mesh(geo.runner,painted);
   visor = new THREE.Mesh(new THREE.PlaneGeometry(.843,.563),visorMaterial());
   visor.position.set(0,.009,.499);
   player.add(visor);
@@ -1524,13 +1554,15 @@ function animateVisor(dt,now,idleHover,still,wipedOut) {
   const u = visor.material.uniforms;
   const hit = wipedOut || invuln > .76;
   const charge = chargeFlash > 0;
-  let gaze = THREE.MathUtils.clamp((lane*LANE-px)*2,-1,1);
+  let gaze = power.rail ? 0 : THREE.MathUtils.clamp((lane*LANE-px)*2,-1,1);
   let {y,z:open,w:slant} = restLens;
   let split = false;
   if (wipedOut) {
     open = 6; slant = .45; gaze = 0;
   } else if (hit) {
     open = 4; slant = .47; gaze = 0; split = true;
+  } else if (power.overdrive > 0) {
+    y = 5; open = 8; slant = .48; split = true;
   } else if (slideTimer > 0 || slideQueued) {
     y = 6; open = 8; slant = .47; split = true;
   } else if (!grounded) {
@@ -1550,7 +1582,7 @@ function animateVisor(dt,now,idleHover,still,wipedOut) {
   targetLens.set(gaze*24,y,open,slant);
   const ease = still || wipedOut ? 1 : 1-Math.exp(-dt*(open < 6 ? 36 : 19));
   lens.lerp(targetLens,ease);
-  visorGlow.lerp(hit ? alarm : charge ? goldLight : ice,ease);
+  visorGlow.lerp(hit ? alarm : charge || power.overdrive > 0 ? goldLight : ice,ease);
   const spread = still || wipedOut ? 1 : 1-Math.exp(-dt*(split ? 14 : 9));
   u.split.value += (Number(split)-u.split.value)*spread;
 }
@@ -1969,10 +2001,17 @@ function buildTransit() {
     }
   });
   scene.add(new THREE.Mesh(tracks,painted));
-  const carriage = assembly(plate => {
+  const carriage = expressRoof => assembly(plate => {
     plate(0,0,0,1.62,1.35,7.36,steel,.24);
     plate(0,.07,0,1.66,.66,7.38,rubber,.15);
-    plate(0,.545,0,1.43,.3,7.26,alloy,.12);
+    plate(0,.545,0,1.43,.3,7.26,expressRoof ? iron : alloy,.12);
+    if (expressRoof) {
+      for (const s of [-1,1]) {
+        plate(.61*s,.701,0,.063,.012,7.1,'#c861ff',0,2.5);
+        plate(0,.701,s*3.42,1.12,.012,.074,enamel,0,1.3);
+      }
+      for (let i=-2;i<=2;i++) plate(0,.7,i*1.29,.85,.009,1.19,steel);
+    }
     for (const s of [-1,1]) {
       plate(.84*s,-.22,0,.032,.076,7.19,signals.runner,0,1.6);
       plate(.51*s,-.33,3.7,.35,.081,.04,enamel,0,2.5);
@@ -1982,11 +2021,17 @@ function buildTransit() {
       }
     }
   });
-  trains = dynamicInstances(carriage,painted,8);
+  trains = dynamicInstances(carriage(false),painted,8);
   scene.add(trains);
+  express = batch(carriage(true),18);
+  mat.gem = glowMat('#cb4aff',2.3);
+  gems = batch(new THREE.OctahedronGeometry(.43),32,mat.gem);
 }
 
 function gate(z,colour) {
+  // Leave room to cross the support posts on takeoff and landing.
+  if (power.rail > 0 && z > -speed*1.2 && z < 32 &&
+      (power.rail > POWER_TIME.rail-1.2 || power.rail < 2.3)) return;
   const i = gantries.count;
   placeInstance(gantries,0,0,z);
   if (tunnel && dist-z >= tunnel.entry && dist-z <= tunnel.exit)
@@ -1995,6 +2040,17 @@ function gate(z,colour) {
 }
 
 function drawTransit(vd,now,still = reducedMotion.matches) {
+  // The express and its shard trails share one speed relative to the cube.
+  // Show the tail coming alongside as the pickup approaches.
+  const passing = railPickup || elapsed-expressExit < 3;
+  if (passing) {
+    const tail = !railPickup ? (POWER_TIME.rail+elapsed-expressExit)*ROOF_SPEED :
+      power.rail > 0 ? (POWER_TIME.rail-power.rail)*ROOF_SPEED : (dist-railPickup.d)*ROOF_SPEED/speed;
+    for (let i=0;i<18;i++) {
+      const z = tail-i*7.65;
+      if (z < 32 && z > -180) placeInstance(express,RAIL_X,2.02,z);
+    }
+  }
   const presses = gantries.count;
   for (let i=0;i<11;i++) {
     const z = 17-i*24+vd%48;
@@ -2025,7 +2081,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   const left = (now*22)%340-142;
   if (state === 'playing' && mixer) {
     mixer.trainPass(1,right,speed+19,openness);
-    mixer.trainPass(-1,left,22,openness);
+    if (!passing) mixer.trainPass(-1,left,22,openness);
   }
   trains.count = 0;
   for (let i=0;i<4;i++) {
@@ -2033,7 +2089,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const departing = -left+(1.5-i)*7.65;
     if (approaching > -181 && approaching < Math.max(24,camera.position.z+5))
       trains.setMatrixAt(trains.count++,_m.makeTranslation(8.25,2.02,approaching));
-    if (departing > -181 && departing < Math.max(24,camera.position.z+5))
+    if (!passing && departing > -181 && departing < Math.max(24,camera.position.z+5))
       trains.setMatrixAt(trains.count++,_m.makeRotationY(Math.PI).setPosition(-8.25,2.02,departing));
   }
   if (trains.count) uploadPrefix(trains.instanceMatrix,trains.count);
@@ -2056,6 +2112,10 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
+  if (railPickup) {
+    if (tier === FINAL_TIER) nextTunnel = elapsed+2;
+    return null;
+  }
   const endless = tier === FINAL_TIER;
   if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
   const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
@@ -2498,8 +2558,19 @@ function build() {
   geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
+  // A bolt and a pair of rails stay face-on inside the rare pickup rings.
+  const bolt = new THREE.Shape();
+  bolt.moveTo(-.06,.53);
+  for (const [x,y] of [[.34,.53],[.06,.1],[.31,.1],[-.23,-.54],[-.08,-.08],[-.36,-.08]])
+    bolt.lineTo(x,y);
+  geo.overdrive = new THREE.ExtrudeGeometry(bolt,{depth:.11,bevelEnabled:false}).center();
+  geo.rail = assembly(plate => {
+    for (const s of [-1,1]) plate(s*.245,0,0,.1,.94,.12,enamel);
+    for (const y of [-.3,0,.3]) plate(0,y,0,.8,.085,.09,enamel);
+  });
+  geo.rail.computeVertexNormals();
   geo.halo = new THREE.TorusGeometry(0.72, 0.045, 8, 40);
-  for (const p of POWERS) { mat[p] = glowMat(POWER_COLOR[p], 2.0, { roughness: 0.25 }); mat[p + 'Halo'] = new THREE.MeshBasicMaterial({ color: col(POWER_COLOR[p]) }); }
+  for (const p of Object.keys(POWER_COLOR)) { mat[p] = glowMat(POWER_COLOR[p], 2.0, { roughness: 0.25 }); mat[p + 'Halo'] = new THREE.MeshBasicMaterial({ color: col(POWER_COLOR[p]) }); }
 
   buildWind();
   buildRunway();
@@ -2524,6 +2595,12 @@ function build() {
     jet.rotation.x = -Math.PI/2; jet.position.set(side*.35,0,1.86);
     jets.add(jet);
   }
+  // Two short, jagged filaments follow the existing exhaust nozzles.
+  const bolts = new THREE.BufferGeometry();
+  bolts.setAttribute('position',new THREE.BufferAttribute(new Float32Array(2*12*6),3));
+  arcs = new THREE.LineSegments(bolts,new THREE.LineBasicMaterial({color:col(amber).multiplyScalar(3)}));
+  arcs.frustumCulled = false;
+  jets.add(arcs);
   scene.add(jets);
 
   // What the cube wears: power-up gear, and more as the levels climb.
@@ -2662,6 +2739,7 @@ function place(type, laneIdx, d, y = 0) {
   const mesh = free[type] ? free[type].pop() ?? makePickup(type) : null;
   if (mesh) mesh.visible = true;
   const o = { type, d, x, y, mesh, born:visualTime, gone:false };
+  if (type === 'rail') railPickup = o;
   live.push(o);
   return o;
 }
@@ -2697,7 +2775,32 @@ function trail(laneIdx, from, n, step, yAt = () => 0.8) {
 
 const otherLane = not => { let l; do l = Math.floor(random() * 3) - 1; while (l === not); return l; };
 
+function choosePower(at,time,distance) {
+  // Roll once per pickup so rare powers don't reshuffle the seeded course.
+  // Test eligibility when the pickup comes within reach, not when it spawns.
+  while (at-distance >= 1) {
+    time += STEP;
+    distance += speedAt(time)*STEP;
+  }
+  let roll = random();
+  if (time >= nextRare) {
+    if (roll < .08) {
+      nextRare = time+90;
+      return roll < .04 && (!tunnel || at > tunnel.exit+48) ? 'rail' : 'overdrive';
+    }
+    roll = (roll-.08)/.92;
+  }
+  const choices = COMMON_POWERS.filter(p => p !== 'shield' || !power.shield);
+  return choices[Math.floor(roll*choices.length)];
+}
+
 function spawnPattern(d) {
+  // Reserve clear road for the return flight and the first second on foot.
+  // Include the second row of a possible jump-slide pair in the margin.
+  if (power.rail > 0 && d >= railLanding-1.8*speed && d < railLanding+1.1*speed) {
+    nextRow = railLanding+1.1*speed;
+    return;
+  }
   // Project to the original 95 m decision point, using the same fixed
   // ticks as update(). A longer view must not shorten gaps or delay tiers.
   let time = elapsed, distance = dist, pace = speed;
@@ -2724,8 +2827,7 @@ function spawnPattern(d) {
     if (kind === 'one') place('block', L, d);
     else for (const l of [-1, 0, 1]) if (l !== L) place('block', l, d);
     if (givePower) {
-      const choices = POWERS.filter(p => p !== 'shield' || !power.shield);
-      place(choices[Math.floor(random() * choices.length)], open, d - 9, 0.95);
+      place(choosePower(d-9,time,distance),open,d-9,.95);
     } else trail(open, d - 10, 5, 2.5);
   } else if (kind === 'low') {
     for (const l of [-1, 0, 1]) place('low', l, d);
@@ -2773,7 +2875,10 @@ function reset() {
   dist = 0; speed = 14; elapsed = 0; shards = 0; combo = 0; comboTimer = 0; milestone = 1000; lastKind = null;
   nextRow = 55;
   nextPowerD = 260;
-  power = { shield: false, magnet: 0, double: 0 }; invuln = 0;
+  nextRare = LEVEL_START[2];
+  expressExit = -Infinity;
+  railPickup = null;
+  power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }; invuln = 0;
   tier = 0; heat = 0; tierCol.set(PALETTE.accent);
   score = 0;
   player.visible = true;
@@ -2812,8 +2917,29 @@ function grabPower(type, x, y) {
   emit(x, y, 0, POWER_COLOR[type], 40, 6, 1.5, 0.7);
   flashWave(POWER_COLOR[type]);
   impulse(.14,1); chargeFlash = .6;
-  banner({ shield: 'SHIELD', magnet: 'MAGNET', double: 'DOUBLE SCORE' }[type],type);
-  effect(type);
+  banner({ shield:'SHIELD', magnet:'MAGNET', double:'DOUBLE SCORE',
+    overdrive:'OVERDRIVE', rail:'RAIL RIDER' }[type],type);
+  if (type === 'rail') {
+    launchX = px;
+    railLanding = dist + POWER_TIME.rail*(speed+speedAt(elapsed+POWER_TIME.rail))/2;
+    lane = py = vy = slideTimer = jumpBuffer = 0;
+    grounded = true;
+    slideQueued = false;
+    // Four identical ballistic arcs, spaced far enough apart to land
+    // and take the next jump. Ground-level gems mark the takeoff points.
+    const flight = 2*JUMP_V/GRAVITY-STEP;
+    for (const takeoff of RAIL_JUMPS) for (let j=0;j<=4;j++) {
+      const t = j*flight/4;
+      const gem = place('shard',0,dist,STAND_H/2 + GRAVITY*t*(flight-t)/2);
+      gem.x = RAIL_X;
+      gem.railTime = takeoff+t;
+    }
+    effect('jump',.78,-.55);
+    effect('magnet',1.38,-.45);
+  } else if (type === 'overdrive') {
+    effect('smash',.74);
+    effect('double',1.32);
+  } else effect(type);
 }
 
 function levelUp(next) {
@@ -3074,23 +3200,37 @@ function crash(obstacle) {
   effect('crash');
 }
 
+function railBlend() {
+  return rise(Math.min(power.rail,POWER_TIME.rail-power.rail),0,TRANSFER);
+}
+
 function update(dt) {
   elapsed += dt;
   kick = Math.max(0,kick - dt);
   rush = Math.max(0,rush - dt*1.6);
   chargeFlash = Math.max(0,chargeFlash - dt);
   glareTime = Math.max(0,glareTime - dt);
-  speed = speedAt(elapsed);
+  speed = speedAt(elapsed) * (1 + .5*rise(power.overdrive,0,1));
   dist += speed * dt;
   const mult = power.double > 0 ? 2 : 1;
   score += speed * dt * mult;
   invuln = Math.max(0, invuln - dt);
-  for (const p of ['magnet', 'double']) if (power[p] > 0) {
+  for (const p of TIMED) if (power[p] > 0) {
     const seconds = Math.ceil(power[p]);
     power[p] = Math.max(0, power[p] - dt);
     if (seconds > 1 && seconds <= 3 && Math.ceil(power[p]) < seconds)
       effect('tick',seconds === 3 ? 1 : .82);
-    if (power[p] === 0) effect('expire');
+    if (power[p] < 1e-8) {
+      power[p] = 0;
+      effect('expire');
+      if (p === 'rail') {
+        railPickup = null;
+        expressExit = elapsed;
+        px = 0;
+        effect('land');
+      }
+      if (p === 'overdrive') invuln = 1;
+    }
   }
   let newTier = tier;
   while (newTier < FINAL_TIER && elapsed >= LEVEL_START[newTier+1]) newTier++;
@@ -3101,17 +3241,20 @@ function update(dt) {
     tunnel = null;
     if (tier === FINAL_TIER) nextTunnel = elapsed + 6 + tunnelRandom()*12;
   } else if (elapsed >= nextTunnel) {
-    tunnel = planTunnel();
     nextTunnel = Infinity;
+    tunnel = planTunnel();
   }
 
   const move = Math.sign(laneBuffer);
   laneBuffer -= move;
-  if (move && Math.abs(lane + move) <= 1) {
+  if (!power.rail && move && Math.abs(lane + move) <= 1) {
     lane += move;
     impulse(.06,.24);
     effect('lane',1 + .08*move,.55*move);
   }
+  const riding = power.rail > 0;
+  if (riding && (power.rail < TRANSFER+.71 || power.rail > POWER_TIME.rail-TRANSFER))
+    verticalMove = null;
   const down = verticalMove === 'down';
   if (verticalMove) jumpBuffer = down ? 0 : .12;
   verticalMove = null;
@@ -3134,7 +3277,10 @@ function update(dt) {
     } else { slideTimer = SLIDE_TIME; effect('slide'); }
   }
 
-  px = THREE.MathUtils.damp(px, lane * LANE, 20, dt);
+  if (riding) {
+    const origin = power.rail > TRANSFER ? launchX : 0;
+    px = THREE.MathUtils.lerp(origin,RAIL_X,railBlend());
+  } else px = THREE.MathUtils.damp(px, lane * LANE, 20, dt);
   if (!grounded) {
     vy -= GRAVITY * dt;
     py += vy * dt;
@@ -3142,7 +3288,7 @@ function update(dt) {
       impulse(slideQueued ? .22 : .155,.32);
       py = 0; grounded = true; squash = 0.35;
       effect('land',slideQueued ? .8 : 1);
-      emit(px, 0.05, 0.4, 'accent', 10, 3, 1, 0.35);
+      emit(px, (riding ? ROOF : 0)+.05, 0.4, 'accent', 10, 3, 1, 0.35);
       if (slideQueued) { slideTimer = SLIDE_TIME; slideQueued = false; effect('slide'); }
     }
   }
@@ -3159,12 +3305,14 @@ function update(dt) {
   let pull = 0;
   let dirty = false;
   for (const o of live) {
+    if (o.railTime) o.d = dist + (o.railTime-POWER_TIME.rail+power.rail)*ROOF_SPEED;
     const z = dist - o.d;
+    if (o === railPickup && z >= 1 && !power.rail) railPickup = null;
     if (z >= 10) {
       o.gone = dirty = true;
       continue;
     }
-    if (z >= 1 || z <= -22) continue;
+    if (z >= 1 || z <= -22 || !!o.railTime !== (power.rail > 0)) continue;
     if (o.type === 'shard') {
       if (power.magnet > 0) {
         pull ||= 1-Math.exp(-9*dt);
@@ -3176,9 +3324,9 @@ function update(dt) {
         chargeFlash = Math.max(chargeFlash,.28);
         shards++; combo++; comboTimer = 0.7;
         if (combo === 3) glareTime = .32;
-        score += 25 * mult;
-        effect('shard',1 + .065*Math.min(combo-1,9),.22*o.x/LANE);
-        emit(o.x, o.y, 0, 'yellow', 14, 4, 1, 0.45);
+        score += (o.railTime ? 75 : 25) * mult;
+        effect('shard',1 + .065*Math.min(combo-1,9),o.railTime ? 0 : .22*o.x/LANE);
+        emit(o.x, o.y + (o.railTime ? ROOF : 0), 0, o.railTime ? 'magenta' : 'yellow', 14, 4, 1, 0.45);
         if (!reducedMotion.matches) {
           scorePulse?.cancel();
           scorePulse = $('score').animate([{transform:'scale(1.25)'},{transform:'scale(1)'}],220);
@@ -3200,6 +3348,15 @@ function update(dt) {
     const dx = Math.abs(o.x - px);
     if (z >= 0 && z < speed*dt && dx >= hx + .4 && dx < hx + .88) glareTime = .32;
     if (invuln === 0 && dx < hx + 0.4 && Math.abs(z) < hz + 0.4 && py < top - 0.05 && py + h > bottom + 0.05) {
+      if (power.overdrive > 0) {
+        o.gone = dirty = true;
+        score += 100;
+        emit(o.x,o.y,z,o.type,36,8,2,.55);
+        emit(px,py+h/2,0,'orange',18,6,1,.38);
+        impulse(.15,.8);
+        effect('smash',1.23);
+        continue;
+      }
       if (!power.shield) {
         crash(o);
         break;
@@ -3228,7 +3385,7 @@ function update(dt) {
   }
 }
 
-const timedPowers = ['magnet','double'].map(type => {
+const timedPowers = TIMED.map(type => {
   const chip = $('p-' + type);
   return {type, chip, timer:chip.querySelector('small'), bar:chip.querySelector('i')};
 });
@@ -3260,7 +3417,10 @@ function draw(dt) {
   const sx = 1 + Math.max(squash * .7, slideTimer > 0 ? .25 : 0);
   player.scale.set(sx, sy, sx);
   const idleHover = state === 'title' && !still;
-  const bank = idleHover ? .046*Math.sin(visualTime*2.3) : (lane*LANE-px)*-.18;
+  const ride = power.rail ? railBlend() : 0;
+  const steer = power.rail ? 0 : lane*LANE-px;
+  const lift = ROOF*ride + 5*ride*(1-ride);
+  const bank = idleHover ? .046*Math.sin(visualTime*2.3) : steer*-.18;
   player.rotation.z = THREE.MathUtils.damp(player.rotation.z,bank,14,dt);
   const flip = THREE.MathUtils.clamp((JUMP_V - vy) / (2*JUMP_V),0,1);
   player.rotation.x = grounded ? 0 : -flip * Math.PI * 2;
@@ -3273,7 +3433,7 @@ function draw(dt) {
   player.updateMatrix();
   const basis = player.matrix.elements;
   const halfHeight = (Math.abs(basis[1])+Math.abs(basis[5])+Math.abs(basis[9]))/2;
-  const base = py + .035 + (idleHover ? .06 + .055*Math.sin(visualTime*3.3) : 0);
+  const base = py + lift + .035 + (idleHover ? .06 + .055*Math.sin(visualTime*3.3) : 0);
   player.position.set(px, base + halfHeight, 0);
   visualTime += dt;
   const now = visualTime;
@@ -3285,12 +3445,34 @@ function draw(dt) {
   player.visible = wipedOut ? wreck.time <= HOLD : invuln === 0 || Math.floor(now * 14) % 2 === 0;
   const cy = player.position.y;
 
+  const boosted = power.overdrive > 0;
+  player.geometry = boosted ? geo.warrior : geo.runner;
   jets.visible = !wipedOut;
   jets.position.set(px,base+.12*sy,0);
   jets.scale.set(sx,1,1 + .045*heat + .12*rush + .035*pulse);
-  jets.rotation.y = (px - lane*LANE)*.12;
+  jets.rotation.y = -steer*.12;
   jets.rotation.z = player.rotation.z*.6;
   jets.children[0].material.color.copy(signals.runner).lerp(tierCol,Math.min(1,.13*heat)).multiplyScalar(DARK ? 1.65 : 1);
+
+  arcs.visible = boosted && !still;
+  if (boosted) {
+    jets.children[0].material.color.copy(goldLight).multiplyScalar(2);
+    jets.scale.z *= still ? 1 : 1.55;
+    if (arcs.visible) {
+      const points = arcs.geometry.attributes.position;
+      let i = 0;
+      for (const side of [-1,1]) {
+        let x = side*.35, y = 0;
+        for (let j=1;j<=12;j++) {
+          points.setXYZ(i++,x,y,.45+(j-1)*.25);
+          x = side*(.35 + Math.sin(j*53+Math.floor(now*24))*.17);
+          y = .08 + .1*Math.cos(j*41+Math.floor(now*24));
+          points.setXYZ(i++,x,y,.45+j*.25);
+        }
+      }
+      points.needsUpdate = true;
+    }
+  }
 
   // Build transforms once per frame, even when several physics steps ran.
   for (const mesh of batches) mesh.count = 0;
@@ -3315,7 +3497,7 @@ function draw(dt) {
   }
 
   // Level gear: a spinning shell from level 3, orbiting satellites from level 2.
-  shell.visible = !wipedOut && heat > 1 && !power.shield;
+  shell.visible = !wipedOut && heat > 1 && !power.shield && !boosted;
   if (shell.visible) {
     shell.material.opacity = Math.min(heat-1,1)*.85;
     shell.material.color.copy(tierCol);
@@ -3324,7 +3506,7 @@ function draw(dt) {
     shell.rotation.y = now * .9;
     shell.scale.set(shellWidth, (halfHeight + .05) / .775, shellWidth);
   }
-  if (!wipedOut && heat > .5) {
+  if (!wipedOut && heat > .5 && !boosted) {
     const orbit = Math.max(1.15, width + .25);
     // Clear the raised rail and magnet even at the cube's maximum diagonal.
     const floor = base + .16 + Math.sqrt(3)*.12;
@@ -3371,7 +3553,7 @@ function draw(dt) {
   wave.visible = waveT < 1;
   if (wave.visible) {
     waveT = Math.min(1, waveT + dt / 0.6);
-    wave.position.x = px;
+    wave.position.set(px,lift+.06,0);
     wave.scale.setScalar(1 + waveT * 13);
     wave.material.opacity = (1 - waveT) * 0.8;
   }
@@ -3379,10 +3561,17 @@ function draw(dt) {
   const readout = `LV ${tier+1}   /   ${Math.floor(dist)} M`;
   if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
 
+  // Give a short lead so the first gem meets the cube at takeoff.
+  const cueJump = playing && grounded && ride === 1 && RAIL_JUMPS.some(t => {
+    const until = t - (POWER_TIME.rail-power.rail);
+    return until > -.08 && until < .26;
+  });
+  if ($('jump-cue').hidden === cueJump) $('jump-cue').hidden = !cueJump;
+
   // HUD chips for active power-ups.
   if ($('p-shield').hidden === power.shield) $('p-shield').hidden = !power.shield;
   for (const {type,chip,timer,bar} of timedPowers) {
-    const left = power[type];
+    const left = power[type] || 0;
     if (chip.hidden !== (left <= 0)) chip.hidden = left <= 0;
     if (chip.hidden) continue;
     const label = Math.ceil(left)+'s';
@@ -3395,12 +3584,15 @@ function draw(dt) {
 
   let lastPress = null, lastTrail = -1;
   if (!wipedOut) {
-    shadow(px-.15,0,1.68*sx+.18*py,1.86*sx+.18*py);
-    spill(px,-.18,signals.runner,2.55,2.12);
+    if (ride === 1) shadow(px,0,1.35,1.8,ROOF);
+    if (!ride) {
+      shadow(px-.15,0,1.68*sx+.18*py,1.86*sx+.18*py);
+      spill(px,-.18,signals.runner,2.55,2.12);
+    }
   } else drawWreck();
   for (const o of live) {
     const z = dist - o.d;
-    if (z > -48) {
+    if (!o.railTime && z > -48) {
       if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12);
       else shadow(o.x-.16,z-.22,.85,.82);
     }
@@ -3420,14 +3612,20 @@ function draw(dt) {
       }
       // Leave room for the .38 tip even on slide trails and magnet pulls.
       const y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
-      shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
+      if (o.railTime) gems.setMatrixAt(gems.count++,shardTransform.setPosition(o.x,ROOF+y,z));
+      else shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
     } else {
       const scale = 1 + .15 * Math.sin(now * 8);
       const haloRadius = (.72 + .045) * scale;
       const y = Math.max(haloRadius + .05, o.y + Math.sin(now * 3) * .15);
       o.mesh.position.set(o.x,y,z);
-      o.mesh.children[0].rotation.set(now * 1.5, now * 2, 0);
-      o.mesh.children[1].rotation.set(Math.PI / 2 + Math.sin(now) * 0.4, now * 2.5, 0);
+      if (o.type === 'rail' || o.type === 'overdrive') {
+        o.mesh.children[0].rotation.y = still ? 0 : .44*Math.sin(now*3);
+        o.mesh.children[1].material.color.setHSL(still ? .54 : (now*.52)%1,.94,.7);
+      } else {
+        o.mesh.children[0].rotation.set(now * 1.5, now * 2, 0);
+        o.mesh.children[1].rotation.set(Math.PI / 2 + Math.sin(now) * 0.4, now * 2.5, 0);
+      }
       o.mesh.children[1].scale.setScalar(scale);
     }
   }
@@ -3447,15 +3645,15 @@ function draw(dt) {
     trailTimer -= dt;
     if (trailTimer <= 0) {
       trailTimer = 0.02 / (1 + heat * 0.4);
-      const trailCol = power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? tierColors[tier] : 'runner';
-      emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, py + .12, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
+      const trailCol = boosted ? 'orange' : power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? tierColors[tier] : 'runner';
+      emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, base + .085, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
     }
   }
   if (running && pCount) updateParticles(dt);
 
   // Ease forward from the title shot. In play, widen with speed and
   // briefly punch out on a jump, slide, power pickup or level change.
-  const pace = (speed-14)/32;
+  const pace = Math.min(1.25,(speed-14)/32);
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
   const effects = playing && !still;
   drawSpeed(effects,surge);
@@ -3471,15 +3669,16 @@ function draw(dt) {
   const halfTan = Math.tan(THREE.MathUtils.degToRad(29));
   const back = Math.max(9.8 - 2.3*launch, 5.2 / (halfTan * camera.aspect));
   const narrow = rise(back,9.8,22);
-  camX = THREE.MathUtils.damp(camX, px * .55, 6, dt);
+  camX = THREE.MathUtils.damp(camX, power.rail ? 0 : px*.55, 6, dt);
+  const follow = RAIL_X*ride;
   // Ease in over the opening seconds, then add .15 px per level up to six.
   edgeMotion.z = effects ? rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/LEVEL_START[5])) : 0;
   edgeMotion.w = .5-camX*.013;
   const eyeHeight = 3 + back*(.12 + .26*narrow);
-  camera.position.set(camX,eyeHeight + py*.25,back);
+  camera.position.set(camX+follow,eyeHeight + py*.25 + ROOF*ride,back);
   const lookZ = -12 - narrow*back*.5;
   if (wipedOut) crashCamera(lookZ);
-  else camera.lookAt(camX*.6,1,lookZ);
+  else camera.lookAt(camX*.6+follow,1+ROOF*ride,lookZ);
   camera.updateProjectionMatrix();
   if (effects && kick > 0) {
     camera.position.x += kick*.38*Math.sin(elapsed*109);

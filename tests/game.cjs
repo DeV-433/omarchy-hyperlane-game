@@ -29,6 +29,78 @@ function harness() {
     check(state === 'playing','resume');
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  function checkRares() {
+    startRound();
+    nextRow = Infinity;
+    const original = random;
+    random = () => .02;
+    check(choosePower(0,39,0) === 'shield' && choosePower(0,40,0) === 'rail' &&
+      choosePower(0,129,0) === 'shield','rare unlock and shared cooldown');
+    tunnel = {entry:50,exit:250};
+    check(choosePower(100,131,100) === 'overdrive','no rail ride inside a tunnel');
+    random = original;
+    tunnel = null;
+    power.shield = true;
+    const bolt = place('overdrive',0,dist,.95);
+    steps(1);
+    for (const type of ['block','high','low']) place(type,0,dist);
+    steps(1);
+    draw(1/60);
+    check(!bolt.mesh.visible && power.shield && !live.length &&
+      Math.abs(score-dist-300)<.001,'overdrive destroys each machine once and saves shield');
+    check(speed === speedAt(elapsed)*1.5 && player.geometry === geo.warrior &&
+      arcs.visible !== reducedMotion.matches && !$('p-overdrive').hidden,'overdrive gear and speed');
+    steps(659);
+    check(speed > speedAt(elapsed) && speed < speedAt(elapsed)*1.5,'overdrive deceleration');
+    steps(61);
+    draw(1/60);
+    check(!power.overdrive && invuln > 0 && speed === speedAt(elapsed) &&
+      player.geometry === geo.runner && $('p-overdrive').hidden,'overdrive exit');
+    for (const level of [2,5,9]) {
+      startRound();
+      tier = level;
+      elapsed = LEVEL_START[tier]+16;
+      lane = 1;
+      px = LANE;
+      nextPowerD = Infinity;
+      power.shield = true;
+      place('rail',1,dist,.95);
+      steps(1);
+      check(railPickup && power.rail === 8 && !planTunnel(),'rail reservation');
+      for (let i=0;i<960;i++) {
+        if (i === 132) {
+          draw(1/60);
+          renderScene();
+          check(express.visible && gems.count === 20 && px === RAIL_X &&
+            player.position.y > ROOF && !$('p-rail').hidden,'express roof and gem trail');
+          press('ArrowRight');
+        }
+        if (i === 170) {
+          draw(1/60);
+          check(!$('jump-cue').hidden,'jump timing hint');
+        }
+        if ([192,366,540,714].includes(i)) press('Space');
+        steps(1);
+      }
+      draw(1/60);
+      check(state === 'playing' && power.shield && !power.rail && !railPickup &&
+        express.visible && !gems.visible && !lane && !px && grounded,'safe rail return');
+      check(shards === 20 && Math.abs(score-dist-1500)<.001,'all four jump arcs collectible');
+      steps(115);
+      check(power.shield && state === 'playing','clear landing zone');
+    }
+    startRound();
+    nextRow = Infinity;
+    place('rail',1,dist,.95);
+    steps(16);
+    check(!railPickup && !power.rail,'missed rail pickup');
+    place('rail',0,dist,.95);
+    steps(30);
+    startRound();
+    draw(0);
+    check(!railPickup && !power.rail && !express.visible && !gems.visible &&
+      !live.length && $('p-rail').hidden,'reset mid-transfer');
+  }
   function checkControls() {
     for (const hz of [30,60,90,120,144,165,240]) {
       startRound();
@@ -781,7 +853,7 @@ function harness() {
     dist = 1234567;
     $('best').textContent = formatScore(score);
     $('shards').textContent = '12345 shards';
-    power = { shield:true, magnet:1.8, double:10 };
+    Object.assign(power,{ shield:true, magnet:1.8, double:10 });
     tick();
     const canvas = renderer.domElement;
     check(canvas.width * canvas.height <= 3686400, 'GPU pixel budget');
@@ -803,10 +875,10 @@ function harness() {
     const fields = [...$('readouts').children].filter(el => el.offsetWidth).map(rect).sort((a,b) => a.left-b.left);
     for (let i = 1; i < fields.length; i++)
       check(fields[i-1].right <= fields[i].left, 'HUD overlap at ' + innerWidth);
-    for (const el of [...$('readouts').children,...$('powers').children]) inside(el);
+    for (const el of [...$('readouts').children,...$('powers').querySelectorAll('div:not([hidden])')]) inside(el);
     check($('p-double').querySelector('small').textContent === '10s' &&
       $('p-magnet').querySelector('small').textContent === '2s','power countdowns');
-    const chips = [...$('powers').children].map(rect);
+    const chips = [...$('powers').querySelectorAll('div:not([hidden])')].map(rect);
     check(chips.every(r => r.height === chips[0].height && r.top === chips[0].top), 'power chip alignment');
     for (const mesh of [...Object.values(obstacles),scanner,rollers,pistons,shardBatch,satellites])
       check(!mesh.visible && mesh.count === 0,'clear hazards and pickups on restart');
@@ -894,6 +966,7 @@ function harness() {
     checkScenery();
     checkTunnels();
     checkClearance();
+    checkRares();
     checkControls();
     // The physical A key produces P on this simulated layout.
     key('KeyA', 'P');

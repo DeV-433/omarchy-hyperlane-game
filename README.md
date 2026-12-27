@@ -1,6 +1,6 @@
 <p align="center"><img src="icon.svg" width="128" alt="Hyperlane icon"></p>
 
-# Hyperlane v1.5.5
+# Hyperlane v1.6.0
 
 A neon endless runner for [Omarchy](https://omarchy.org)'s **Game Vibes**. Pilot a little armoured cube along a three-lane expressway between two elevated train lines. Dodge the sentinels, jump the rollers, slide under the presses and collect shards as the city speeds past.
 
@@ -71,7 +71,7 @@ Press <kbd>C</kbd> or choose **Settings** to change music, sound effects, camera
 
 Lane changes pan toward the direction you move. Wind builds as you accelerate and changes when you jump or slide. Each power-up has its own cue, and the pitch of shard pickups rises as you collect a chain. A sharp glass break means your shield took the hit. A heavier crash ends the run.
 
-Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences the trains.
+Each train has one continuous pass-by sound. The rumble builds on the side of its track, peaks as the carriages rush past, then fades into the distance. The pitch and timing follow the train’s speed relative to the cube. Reduced motion hides and silences passing trains. The train you board during Rail Rider stays visible.
 
 Press <kbd>C</kbd> and turn on **Music** for a 30-second synthwave loop. The music dips for power-ups, shield breaks and level changes. It resumes where you paused and starts over on a new run. **Sound effects** controls the wind, trains and action cues together.
 
@@ -81,7 +81,7 @@ The game embeds 19 effects and two stereo loops as Ogg Opus clips. They play off
 
 ## How to play
 
-Run as far as you can. You lose the moment you hit anything, unless you have a shield.
+Run as far as you can. Hitting an obstacle ends the run unless you have a Shield, Overdrive or a moment of protection after either one ends.
 
 ### Controls
 
@@ -141,8 +141,18 @@ Timed power-ups show the remaining seconds and sound warning tones during the fi
 | **Shield** | Cyan crystal | A faceted cyan canopy takes one hit for you and compresses when you slide. The obstacle shatters and you can't be hurt for a second. Lasts until it's used. |
 | **Magnet** | Green ring | For 9 seconds, pulls in shards from every lane ahead of you. |
 | **x2 Score** | Gold gem | For 10 seconds, distance and shards count double. |
+| **Overdrive** · rare | Lightning bolt | For 6 seconds, smash through machines for 100 points each. You reach 1.5× speed and ease back to normal over the final second. |
+| **Rail Rider** · rare | Ladder-shaped rails | Ride the left train for 8 seconds. Jump through four arcs of violet shards worth 75 points each, then land automatically in the clear centre lane. |
 
-The bottom of the screen shows each active power-up. Magnet and ×2 Score have a countdown and a shrinking bar. The bar turns red for the last two seconds.
+From level 3, each eligible pickup has an 8% chance of being rare. Both rare powers share a 90-second cooldown, even if you miss the pickup. When a tunnel would block the ride, a rare roll gives you Overdrive. Both powers preserve a carried Shield.
+
+**Overdrive** turns the cube racing red with white stripes, extra armour, a gold glare and twin lightning trails. Aim for the machines. You have one second of protection after the boost ends to line up your next dodge.
+
+**Rail Rider** steers for you. Jump as the JUMP cue appears to catch all five shards in each arc, up to 1,500 points across the ride. Missing a shard is safe. Lane controls resume when you land.
+
+The bottom of the screen shows each active power-up. Timed powers have a countdown and a shrinking bar that turns red for the last two seconds.
+
+To try the rare powers in practice, open `index.html#seed=192` for Overdrive in the centre lane near 906 m or `index.html#seed=151` for Rail Rider in the left lane near 874 m.
 
 ### Levels
 
@@ -194,4 +204,4 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
