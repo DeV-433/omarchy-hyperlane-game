@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
-From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. Random tunnels return after Last Stand.
+From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. In Infinity, tunnels return on Express stages.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -135,6 +135,10 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 | Stage 18 · Paradox | `index.html#seed=45&phase=paradox` | 2 seconds |
 | Stage 19 · Pursuit | `index.html#seed=45&phase=pursuit` | 2 seconds |
 | Stage 20 · Last Stand | `index.html#seed=45&phase=stand` | 2 seconds |
+| Stage 21 · Infinity | `index.html#seed=45&phase=infinity` | Direct |
+| Stage 30 · Hunter MK 2 | `index.html#seed=45&phase=infinity&stage=30` | Direct |
+
+For Infinity practice, append `&stage=N` with a whole number from 21 to 1,000,000. You start with the Solar chassis and a fresh score. The stage selector only applies to seeded practice.
 
 ### Obstacles
 
@@ -213,6 +217,11 @@ In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep
 
 Survive the last volley and the core feeds your final shot automatically. Each surplus charge is worth 100 points. Defeating the Hunter awards 5,000 points and the gold Solar chassis for the rest of this run. Sunrise marks the start of Infinity at 9 minutes 50 seconds.
 
+**Stage 21 onward · Infinity** — Pass beneath the glowing ∞ and follow the gold. Your score carries on. Each stage lasts 30 seconds. Most pair two different challenges, with a short breather when the rules change halfway through. Follow the gold in Slipstream, dodge Phantom plates in Afterimage, jump the broken deck in Fracture or find the shared lane in Reflection.
+
+- **Express** — On stages ending in 4 or 8, stay in the centre for a pickup before the tunnel. You can find Overdrive and Rail Rider here.
+- **Hunter** — Every tenth stage from 30 onward brings back the Hunter. Watch for two red sights locking together. Move into the cyan lane to escape both beams and charge your counterattack.
+
 Each stage has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 
 Between stages, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
@@ -257,4 +266,6 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Game versions use major.minor.patch in the page metadata.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
+
+Game versions use major.minor.patch in the page metadata.

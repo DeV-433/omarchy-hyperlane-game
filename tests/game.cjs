@@ -1399,7 +1399,7 @@ function harness() {
       draw(0);
       check(elapsed===528 && !hunter.attack && !finale.won && !finale.fired && !dawn.visible &&
         !rearDeck.visible && !lance.visible && player.geometry===geo.runner &&
-        !$('resolution').classList.contains('show') && !document.body.classList.contains('cinema'),'finale reset');
+        $('resolution').hidden && !document.body.classList.contains('cinema'),'finale reset');
       reach(2.15);
       draw(1/60);
       check(tier===19 && drone.group.visible && !live.length && !splitSize && !tunnel,'Last Stand entry');
@@ -1484,7 +1484,7 @@ function harness() {
       }
       reach(60.3);
       draw(1/60);
-      check(!director.shot && !rearDeck.visible && camera.position.z>0 && !player.rotation.y &&
+      check(tier===20 && !director.shot && !rearDeck.visible && camera.position.z>0 && !player.rotation.y &&
         !live.length && Math.abs(score-dist-points-5000)<.001,'duplicate victory or bad return');
       reach(64.4);
       draw(1/60);
@@ -1493,6 +1493,98 @@ function harness() {
     }
     begin();
     check(before===JSON.stringify(localStorage),'Last Stand changed saves');
+  };
+  window.checkInfinity = (last=41) => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.max(0,Math.ceil((t-elapsed-1e-8)/STEP)));
+    const move = l => {
+      for (let i=0;i<Math.abs(lane-l);i++) press(l>lane?'ArrowRight':'ArrowLeft');
+    };
+    startRound();
+    const first = tier+1, seen = new Set();
+    const opening = remix.sequence.join();
+    let peak = 0, bosses = 0;
+    for (let stage=first;stage<=last;stage++) {
+      const start = INFINITY_AT+(stage-21)*LOOP_TIME;
+      reach(start+.1);
+      draw(.1);
+      check(state==='playing' && tier===stage-1 && player.geometry===geo.solar && dawn.visible &&
+        !$('telemetry').textContent.includes('undefined') && tierCol.isColor && Number.isFinite(tierCol.r) &&
+        !cuts.some(c=>c.to<dist) && !rescueEnd && !falling,'stale stage '+stage);
+      check((stage%10===0)===(remix.kind==='hunter') && !!tunnel===(remix.kind==='express'),
+        'Infinity rotation '+stage);
+      if (remix.kind==='hunter') bosses++;
+      if (stage===24 && (_seed===5 || _seed===10)) {
+        const type = _seed===5 ? 'overdrive' : 'rail';
+        check(live.some(o=>o.type===type),'missing rare on recovery');
+        move(0);
+        reach(start+2.5);
+        check(power[type]>0 && tunnel.entry-dist>speedAt(elapsed)*8,'rare before portal');
+      }
+      if (stage===21) {
+        reach(start+3.25);
+        draw(1/60);
+        check(!live.length && !splitSize && !director.shot && $('resolution').hidden,'safe sunrise');
+      }
+      for (const [half,kind] of remix.sequence.entries()) {
+        const at = start+half*15;
+        reach(at+.1);
+        check(remix.kind===kind && !hunter.attack && !phantoms[0].panel,'encounter cleanup '+stage);
+        if (kind==='express') move(0);
+        const {rows} = remix;
+        for (const [i,[time,action,path]] of rows.entries()) {
+          const lead = kind==='fault' && action!=='jump' ? .88 : .35;
+          reach(at+time-lead);
+          const gap = kind==='fault' ? faults[i] : null;
+          const a = hunter.attack;
+          if (!i || (a && a.extra!==undefined)) {
+            draw(1/60);
+            check((kind==='split')===!!splitSize && (kind==='hunter')===drone.group.visible &&
+              (kind==='fault')===panels.visible && (kind==='echo')===phantoms[0].body.visible,
+              'remix rendering '+kind+' '+stage);
+            if (a?.extra!==undefined) check(drone.crown.visible && drone.extraMark.visible &&
+              drone.extraBeam.visible && live.filter(o=>o.type==='strike').length===2,'double beam');
+            const sample = a?.extra!==undefined ? 'twin' : kind;
+            if (!seen.has(sample)) renderScene();
+            seen.add(sample);
+          }
+          peak = Math.max(peak,live.length);
+          check(!rescueEnd && (!invuln || kind==='express' && time<10) && !twinGravity,'unplanned protection '+stage+' '+time);
+          if (a) {
+            check(a.locked && a.escape!==a.target && a.extra!==a.escape,'blocked escape');
+            move(a.escape);
+          } else if (kind==='echo') {
+            const safe = [-1,0,1].find(l=>!live.some(o=>HIT[o.type] && o.x===l*LANE));
+            check(safe!==undefined,'unavoidable pulse');
+            move(safe);
+          } else if (kind==='split') {
+            const common = [-1,0,1].filter(l=>!live.some(o=>o.type==='block' && o.x===l*LANE));
+            check(common.length>0,'no shared lane');
+            move(common.includes(0) ? 0 : common[0]);
+          } else move(gap ? gap.path : path);
+          if (action==='jump' || action==='low') press('Space');
+          if (action==='high') press('ArrowDown');
+          reach(at+time+.48);
+          check(state==='playing' && !rescueEnd && (!invuln || kind==='express' && time<10),'unreachable '+[stage,kind,time,elapsed]);
+        }
+        reach(at+(remix.sequence.length===1 ? 29.92 : 14.92));
+        draw(1/60);
+        check(state==='playing' && !live.length && !splitSize && !hunter.pending && !hunter.attack &&
+          !tunnel && speed===46 && !director.shot && !power.rail && !power.overdrive,'dirty exit '+stage+' '+kind);
+        if (kind==='hunter') check(hunter.hits===2 && hunter.charge===5,'Hunter counterattack');
+      }
+    }
+    check(peak<60 && (last-first<10 || (bosses && seen.size===7)),'encounter variety or leak '+[...seen]);
+    startRound();
+    draw(0);
+    check(remix.sequence.join()===opening && !hunter.charge && !hunter.hits && !hunter.attack &&
+      !splitSize && !$('counter').textContent.includes('undefined') && before===JSON.stringify(localStorage),
+      'Infinity restart');
+    reset();
+    draw(0);
+    check(!remix.kind && !live.length && !finale.won && !dawn.visible && !drone.group.visible &&
+      player.geometry===geo.runner && !splitSize && !cuts.length,'Infinity leaked into ordinary run');
+    return {first,last,peak,bosses,seen:[...seen]};
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1558,27 +1650,27 @@ function harness() {
     check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < OPEN_AT+72) {
+    while (elapsed < INFINITY_AT+8*LOOP_TIME) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) power.shield = true;
       const stage = tier, before = tunnel;
       update(STEP);
       if (stage !== tier) {
         check(!before, 'tunnel still present at stage change');
-        check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
+        check(tier === stage+1 && Math.abs(elapsed-(starts[tier] ?? INFINITY_AT+(tier-INFINITY_TIER)*LOOP_TIME)) <= STEP+.00001,'wrong stage timing');
       }
       if (elapsed>=ANOMALY_AT && elapsed<OPEN_AT) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
-      const start = starts[tier], end = starts[tier+1] ?? Infinity;
+      const start = starts[tier] ?? remix.start, end = starts[tier+1] ?? start+LOOP_TIME;
       check(elapsed-start >= 6.98 && end-elapsed >= 3.99,'tunnel overlaps stage transition');
       if (previous === tunnel) continue;
       previous = tunnel;
-      visited |= 1 << tier;
-      if (tier === FINAL_TIER) repeats++;
+      if (tier<INFINITY_TIER) visited |= 1 << tier;
+      else repeats++;
     }
-    check(visited === (1<<FINAL_TIER | 0b1111111100) && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === 0b1111111100 && repeats === 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -1661,7 +1753,7 @@ function harness() {
       scene.fog.far === 176 && !haze.visible, 'daylight after exit');
     reset();
     draw(0);
-    check(!tunnel && !liningMesh.visible && nextTunnel === Infinity,'stale tunnel on restart');
+    check(!tunnel && !liningMesh.visible && !remix.kind,'stale tunnel on restart');
   }
   // Measure actual transformed vertices, including the shield rim and visor.
   function checkClearance() {
@@ -2287,6 +2379,17 @@ function harness() {
       await page.goto(url + '&seed=45&phase=stand');
       await page.reload();
       await page.evaluate(() => window.checkStand());
+      await page.goto(url + '&seed=45&phase=infinity');
+      await page.reload();
+      console.log(await page.evaluate(() => window.checkInfinity()));
+      await page.goto(url + '&seed=3&phase=infinity&stage=1000');
+      await page.reload();
+      await page.evaluate(() => window.checkInfinity(1002));
+      if (!light) for (const seed of [5,10]) {
+        await page.goto(url + '&seed='+seed+'&phase=infinity&stage=24');
+        await page.reload();
+        await page.evaluate(() => window.checkInfinity(24));
+      }
       await page.close();
     }
     assert.deepEqual(errors, []);

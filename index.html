@@ -977,7 +977,7 @@ const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35, REFLECTION_E
 const PARADOX_END = REFLECTION_END + 35, PURSUIT_END = PARADOX_END + 40;
 const INFINITY_AT = PURSUIT_END+60, OPEN_AT = INFINITY_AT+5;
 const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END,PURSUIT_END];
-const FINAL_TIER = STAGE_START.length-1;
+const INFINITY_TIER = STAGE_START.length;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
@@ -1724,6 +1724,12 @@ function drawPhantom(ghost,t,twins,still) {
 }
 
 function drawPhantoms(still) {
+  if (remix.kind==='echo') {
+    const t = elapsed-remix.at;
+    const twins = remix.pressure>=1;
+    for (const ghost of phantoms) drawPhantom(ghost,t+2,twins,still);
+    return;
+  }
   const stand = elapsed-PURSUIT_END;
   if (stand>=0 && stand<17) {
     drawPhantom(phantoms[0],stand+9,false,still);
@@ -1957,9 +1963,9 @@ const faultPattern = [
 const faults = [];
 let nextFault, falling, rescueEnd, fractures, launchPads, pylons;
 
-function planFractures(start,pattern) {
+function planFractures(start,pattern,seed=_seed ^ 0xfee156) {
   cuts.length = faults.length = nextFault = 0;
-  const rng = randomStream(_seed ^ 0xfee156);
+  const rng = randomStream(seed);
   const entry = dist-(elapsed-start)*speed;
   // Semi-implicit integration lands on the first tick at or after this root.
   const flight = flightTime();
@@ -2295,11 +2301,11 @@ function startReflection() {
   secondDirector.chaseFov = director.chaseFov;
 }
 
-function updateReflection(t) {
+function updateReflection(t,pattern=reflectionPattern) {
   if (t<0 || t>=35) return;
-  const row = reflectionPattern[nextPair];
+  const row = pattern[nextPair];
   // Keep the next trail out of sight until the current decision is past.
-  if (!row || t<row[0]-2 || (nextPair && t<reflectionPattern[nextPair-1][0]+.08)) return;
+  if (!row || t<row[0]-2 || (nextPair && t<pattern[nextPair-1][0]+.08)) return;
   const [at,kind] = row;
   const d = dist+(at-t)*speed;
   // First teach matched jumps, slides and lane changes. Then divide the
@@ -2432,9 +2438,12 @@ function buildReflection() {
 function layoutReflection(t,dt,surge,wipedOut) {
   const {width:w,height:h} = renderer.domElement;
   const previous = splitSize;
+  const split = remix.kind==='split';
+  if (split) t = elapsed-remix.at;
   const u = elapsed-REFLECTION_END;
   twinGravity = tripBlend(u,TURN_UP,TURN_DOWN);
-  merge = director.fixed ? +(u>=33.5) : rise(u,32,34);
+  const exit = split ? t-13.05 : u-32;
+  merge = director.fixed ? +(exit>=1.5) : rise(exit,0,split ? 1.8 : 2);
   const portion = t<0 || merge===1 || wipedOut ? 0 : director.fixed ? +(t>=1) : rise(t,.4,1.55);
   stacked = w<=h;
   splitSize = Math.floor((stacked ? h : w)*.5*portion);
@@ -2598,6 +2607,10 @@ function updateSalvos(t,rows) {
           a.escape = [-1,0,1].find(l=>l!==lane && l*LANE!==other.x);
         const d = dist+speed*left;
         place('strike',a.target,d);
+        if (row[1]==='twin') {
+          a.extra = -a.target-a.escape; // The three lane indices sum to zero.
+          place('strike',a.extra,d);
+        }
         capacitorTrail(a.escape,d+8);
         effect('tick',1.68,a.target*.6);
       }
@@ -2985,7 +2998,16 @@ function buildHunter() {
   }));
   const upper = link(steel), fore = link(alloy);
   const pivot = part(new THREE.IcosahedronGeometry(.76,0),glowMat(amber,1.3));
-  drone = {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot};
+  const crown = part(assembly((plate,add)=>{
+    for (const side of [-1,1]) {
+      add(new THREE.BoxGeometry(.26,2.45,.55).rotateZ(-side*.48)
+        .translate(1.54*side,1.73,.13),signals.high,2.1);
+      plate(side*2.4,-.77,0,1.3,.19,.6,signals.high,0,2);
+    }
+  }),painted,hull);
+  const extraMark = marker.clone(), extraBeam = laser.clone();
+  group.add(extraMark,extraBeam);
+  drone = {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot,crown,extraMark,extraBeam};
   scene.add(group);
   unstable = batch(assembly((plate,add)=>{
     add(new THREE.OctahedronGeometry(.41),cyan,2.8);
@@ -3008,9 +3030,11 @@ function connectPart(mesh,from,to,width) {
 
 function drawHunter(t,still) {
   const {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot} = drone;
-  const stand = t>=40;
-  if (stand) t-=40;
-  const active = t>=0 && (stand ? t<IMPACT && (t<17.6 || t>=35) : t<40);
+  const evolved = remix.kind==='hunter';
+  const stand = !evolved && t>=40;
+  if (evolved) t = elapsed-remix.at;
+  else if (stand) t-=40;
+  const active = t>=0 && (evolved ? t<30 : stand ? t<IMPACT && (t<17.6 || t>=35) : t<40);
   if (group.visible!==active) {
     group.visible = active;
     $('counter').hidden = !active;
@@ -3021,7 +3045,7 @@ function drawHunter(t,still) {
   const side = hunter.next%2 ? -1 : 1;
   const shift = !a || still ? 0 : side*rise(t-a.at,-AIM_TIME,-LOCK_TIME)*(1-rise(t-a.at,.1,.63));
   const reveal = still ? 1 : rise(t,0,2.6);
-  const close = still ? 0 : stand ? rise(t,16,17.6) : rise(t,36.7,39.6);
+  const close = still ? 0 : evolved ? rise(t,27.65,29.95) : stand ? rise(t,16,17.6) : rise(t,36.7,39.6);
   const returnFlight = stand && t>=35 && !still ? 1-rise(t,35,36.7) : 0;
   hull.position.set(6.8*(1-reveal)+3.9*shift,6.45+(still ? 0 : .28*Math.sin(t*3)+impact)+
     11*rise(close,.45,1)+10*returnFlight,-19-22*(1-reveal)+20*close-19*returnFlight);
@@ -3042,6 +3066,8 @@ function drawHunter(t,still) {
   meter.querySelector('i').style.transform = 'scaleX('+(firing ? 1 : hunter.charge/CAPACITY)+')';
   const label = stand && hunter.charge===CAPACITY ? 'CORE LOCKED' : firing ? 'COUNTERSTRIKE' : 'COUNTER  '+hunter.charge+' / '+CAPACITY;
   if ($('charge-count').textContent!==label) $('charge-count').textContent = label;
+  drone.crown.visible = evolved;
+  drone.extraMark.visible = drone.extraBeam.visible = false;
   marker.visible = !!a;
   laser.visible = !!a && !a.arm;
   upper.visible = fore.visible = hammer.visible = pivot.visible = !!a?.arm && a.locked;
@@ -3052,7 +3078,8 @@ function drawHunter(t,still) {
       else if (t>7.6 && t<9) gravityHint('PHANTOM','DODGE OR JUMP',false);
       else if (t>35 && t<36.8) gravityHint('CORE EXPOSED','COLLECT CYAN SHARDS',false);
       else if (t>48.2) gravityHint('FINAL CHARGE','TARGET THE CORE',false);
-    } else if (t<3.4) gravityHint('19  /  PURSUIT','COLLECT CYAN SHARDS TO FIRE',false);
+    } else if (evolved) return;
+    else if (t<3.4) gravityHint('19  /  PURSUIT','COLLECT CYAN SHARDS TO FIRE',false);
     else if (t>35 && t<36.25) gravityHint('RECHARGE','CENTRE LANE',false);
     else if (t>37.4) gravityHint('HUNTER','CLOSING IN',false);
     return;
@@ -3067,7 +3094,7 @@ function drawHunter(t,still) {
   wash.material.opacity = (a.locked ? .38 : .14)+pulse*.36;
   if (!a.fired) {
     const warning = a.locked ? 'LOCKED' : 'TRACKING';
-    const paired = !!phantoms[0].panel;
+    const paired = !!phantoms[0].panel || a.extra!==undefined;
     gravityHint(paired ? 'TWIN LOCK' : a.arm ? 'ARM '+warning : warning,
       !a.locked ? 'WAIT FOR LOCK' : paired ? 'FOLLOW THE CYAN' : lane===a.target ? 'CHANGE LANE' : 'HOLD LANE',false);
   }
@@ -3077,6 +3104,13 @@ function drawHunter(t,still) {
     laser.material.color.copy(tint).multiplyScalar(2+pulse*3);
     connectPart(laser,jointPoint.copy(hull.position).add(optic.position),hunterAim,
       (a.locked ? .068 : .026)+pulse*.46);
+    if (a.extra!==undefined) {
+      drone.extraMark.visible = marker.visible;
+      drone.extraMark.position.x = a.extra*LANE;
+      drone.extraBeam.visible = laser.visible;
+      hunterAim.x = a.extra*LANE;
+      connectPart(drone.extraBeam,jointPoint,hunterAim,laser.scale.x);
+    }
   } else if (hammer.visible) {
     const reach = rise(since,-LOCK_TIME,-.44)*(1-rise(since,.19,.63));
     const strike = rise(since,-.25,0)*(1-rise(since,.05,.38));
@@ -3090,8 +3124,140 @@ function drawHunter(t,still) {
 }
 
 function fracturing() {
+  if (remix.kind==='fault') return true;
   const t = elapsed-PARADOX_END;
   return (elapsed>=POLARITY_END && elapsed<FAULT_END) || (t>14.5 && t<24);
+}
+
+// Infinity keeps one stage in memory. Each half has an entry and a
+// recovery window, so two different rules never compete for one input.
+const LOOP_TIME = 30;
+const remix = {kind:null};
+const encounters = ['relay','echo','fault','split'];
+const infinityHints = {
+  relay:['SLIPSTREAM','FOLLOW THE GOLD'],
+  echo:['AFTERIMAGE','DODGE THE CHARGED PLATES'],
+  fault:['FRACTURE','WATCH THE DECK'],
+  split:['REFLECTION','CHECK BOTH ROADS'],
+  express:['EXPRESS','PICKUP IN THE CENTRE'],
+  hunter:['HUNTER','RED LANES LOCK TOGETHER']
+};
+function stageTint(i) {
+  return tierColors[i<INFINITY_TIER ? i : MAX_HEAT+(i-INFINITY_TIER)%(tierColors.length-MAX_HEAT)];
+}
+
+function clearRemix() {
+  nextFault = cuts.length = faults.length = 0;
+  resetPhantoms();
+  remix.kind = null;
+  remix.rows = null;
+}
+
+function startInfinityStage() {
+  const stage = tier+1;
+  const start = INFINITY_AT+(tier-INFINITY_TIER)*LOOP_TIME;
+  const rng = randomStream(_seed ^ Math.imul(stage,0x23a351));
+  const pool = encounters.slice();
+  const pick = () => pool.splice(Math.floor(rng()*pool.length),1)[0];
+  // Leave the first sunrise and the infinity gate completely unobstructed.
+  const first = stage===21 ? pool.shift() : pick();
+  const sequence = stage%10===0 ? ['hunter'] :
+    stage%10===4 || stage%10===8 ? ['express'] : [first,pick()];
+  Object.assign(remix,{start,sequence,rng,pickup:false,pressure:Math.min(3,Math.floor((stage-21)/5))});
+  nextRow = Infinity;
+  startEncounter(0);
+}
+
+function startEncounter(half) {
+  clearRemix();
+  const {sequence,start,rng,pressure} = remix;
+  const kind = sequence[half], at = start+half*15;
+  const rows = [];
+  Object.assign(remix,{kind,at,rows,half,index:0});
+  if (kind==='hunter') {
+    resetHunter();
+    hunterRandom = rng;
+    // Later Hunters replace single beams with double locks. The third
+    // lane always stays open and is at most one input from the target.
+    for (let i=0;i<7;i++) {
+      const twin = i===2 || i===4 || i===6 || (i>0 && rng()<pressure*.16);
+      rows.push([5+3.65*i,twin ? 'twin' : i%2 ? 'arm' : 'laser']);
+    }
+    return;
+  }
+  if (kind==='express') {
+    // Rare boosts are confined to this straight so they cannot run into
+    // a gravity transfer, another attack or the next stage.
+    const powerRoll = rng();
+    const pickup = powerRoll<.08 && elapsed>=nextRare ? (powerRoll<.04 ? 'rail':'overdrive') :
+      power.shield ? 'magnet' : 'shield';
+    if (pickup==='rail' || pickup==='overdrive') nextRare = elapsed+90;
+    place(pickup,0,dist+speed*2,.95);
+    for (let i=0;i<4;i++) place('shard',0,dist+speed*(.8+.24*i),.8);
+    // The fast section has only smashable barriers on either shoulder.
+    // The first forced move follows the latest possible train landing.
+    for (let i=0;i<3;i++) rows.push([4.5+2*i,'lane',0]);
+    for (let i=0;i<9;i++) rows.push([12+1.8*i,['low','high','lane'][i%3],i%3===2 ? 0 : rng()<.5 ? 1 : -1]);
+    return;
+  }
+  if (kind==='fault') {
+    rows.push([4.2,'centre'],[6.15,'sides'],[8,'jump'],[10,'edge'],[12.2,'jump']);
+    if (pressure>=2) rows[3][1]='jump';
+    planFractures(at,rows,Math.floor(rng()*0xffffffff));
+    return;
+  }
+  if (kind==='echo') {
+    phantomRandom = rng;
+    for (let i=0;i<4;i++) rows.push([5+i*(2.4-pressure*.13),'pulse']);
+    return;
+  }
+  if (kind==='split') {
+    startReflection();
+    reflectionRandom = rng;
+  }
+  const count = 5+Math.min(pressure,2);
+  let path = 0;
+  for (let i=0;i<count;i++) {
+    const action = i%2 ? rng()<.5 ? 'low':'high' : 'lane';
+    if (action==='lane') path = path ? 0 : rng()<.5 ? -1 : 1;
+    rows.push([5.4+7*(i/(count-1)),action,path]);
+  }
+}
+
+function updateInfinity() {
+  if (!remix.kind) return;
+  if (remix.sequence.length===2 && !remix.half && elapsed>=remix.start+15) startEncounter(1);
+  const {kind,at,rows,index,half,pressure} = remix;
+  const t = elapsed-at;
+  if (kind==='hunter') return updateSalvos(t,rows);
+  if (kind==='split') return updateReflection(t,rows);
+  if (kind==='fault') return; // updateFaults checks support alongside the main jump physics.
+  const row = rows[index];
+  if (kind==='echo') {
+    recordEcho();
+    if (row && t>=row[0]-1.35) {
+      discharge(t,pressure>=1 && (index%2===1 || pressure===3));
+      remix.index++;
+    }
+    return;
+  }
+  if (row && t>=row[0]-1.85) {
+    machineRow(row[1],row[2],dist+(row[0]-t)*speed);
+    remix.index++;
+  }
+  if (kind==='relay' && !half && index===rows.length && t>=12.8 && !remix.pickup) {
+    place(remix.rng()<.5 ? 'double' : 'magnet',0,dist+(14.2-t)*speed,.95);
+    remix.pickup = true;
+  }
+}
+
+function drawInfinity() {
+  if (!remix.kind || tier===INFINITY_TIER && !remix.half) return;
+  if (elapsed-remix.at<2.3) {
+    const [name,hint] = infinityHints[remix.kind];
+    const label = remix.kind==='hunter' ? 'HUNTER MK '+((tier+1)/10-1) : name;
+    gravityHint('∞  /  '+label,hint,false);
+  }
 }
 
 function buildPanels() {
@@ -3127,7 +3293,10 @@ function drawPanels() {
   const broken = fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END) || cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
   track.visible = rails.visible = dashes.visible = !broken;
   const t = elapsed-PARADOX_END;
-  ground.position.y = !broken ? -.02 : t<0 ? -28 : -.02-28*rise(t,14.5,16)*(1-rise(t,23,24));
+  const u = elapsed-remix.at;
+  const drop = remix.kind==='fault' ? rise(u,0,2)*(1-rise(u,13,15)) :
+    t<0 ? 1 : rise(t,14.5,16)*(1-rise(t,23,24));
+  ground.position.y = broken ? -.02-28*drop : -.02;
   panels.visible = lips.visible = broken;
   uploadInstances(pylons);
   if (!broken) {
@@ -3894,7 +4063,8 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < OPEN_AT-ANOMALY_AT) continue;
+    if (crossing > -4.9 && (crossing < INFINITY_AT-ANOMALY_AT ||
+        remix.kind!=='express' || elapsed-z/46>=remix.at+LOOP_TIME)) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -3943,7 +4113,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
 const BAY = 12, MAX_TUNNEL_SECONDS = 8.5;
 const tunnelSeed = _seed ^ 0x6c8e9cf5;
 let tunnelRandom = randomStream(tunnelSeed);
-let tunnel = null, nextTunnel = Infinity;
+let tunnel = null;
 // The acoustics settle over a longer interval than the visual exposure.
 // Position anchors both fades across pauses, slow frames and changes of pace.
 function tunnelDepth() {
@@ -3955,22 +4125,17 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < OPEN_AT) {
-    if (tier === FINAL_TIER) nextTunnel = OPEN_AT;
-    return null;
-  }
-  if (railPickup) {
-    if (tier === FINAL_TIER) nextTunnel = elapsed+2;
-    return null;
-  }
-  const endless = tier === FINAL_TIER;
-  if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
+  if (elapsed>=ANOMALY_AT && remix.kind!=='express') return null;
+  if (tier<2 || (!remix.kind && (railPickup || tunnelRandom()>=.65))) return null;
   const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
   const end = STAGE_START[tier+1];
-  const margin = end === ANOMALY_AT ? 8 : 4;
-  const latest = endless ? 16 : end-elapsed-margin-duration;
+  const margin = end===ANOMALY_AT ? 8 : 4;
+  const latest = remix.kind ? 16 : end-elapsed-margin-duration;
   if (latest < 7) return null;
-  const delay = THREE.MathUtils.lerp(7,latest,tunnelRandom());
+  // The Express pickup is at two seconds. Even a full eight-second
+  // rail ride and its departing train clear the portal before arrival.
+  const earliest = !remix.kind ? 7 : railPickup ? 15.5 : 13;
+  const delay = THREE.MathUtils.lerp(earliest,latest,tunnelRandom());
   const pace = speedAt(elapsed+delay);
   const entry = dist + (speed+pace)*delay/2;
   const bays = Math.floor(pace*duration/BAY);
@@ -4786,8 +4951,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < OPEN_AT-.2) {
-    nextRow = dist + (OPEN_AT-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5) {
+    nextRow = Infinity; // Scripted encounters and Infinity own the road from here.
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -4803,7 +4968,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= OPEN_AT-.2);
+    const givePower = d >= nextPowerD && arrival < ANOMALY_AT-15;
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -4837,7 +5002,7 @@ function spawnPattern(d) {
 
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
-  resetPhantoms();
+  clearRemix();
   resetHunter();
   clearFinale();
   hitTrack = 0;
@@ -4854,7 +5019,6 @@ function reset() {
   upGates.visible = flatGates.visible = false;
   $('gravity').hidden = true;
   tunnel = null;
-  nextTunnel = Infinity;
   if (FIXED_SEED) {
     random = randomStream(courseSeed);
     tunnelRandom = randomStream(tunnelSeed);
@@ -4942,6 +5106,7 @@ function grabPower(type, x, y) {
 
 function stageUp(next) {
   tier = next;
+  if (next>=INFINITY_TIER) startInfinityStage();
   if (STAGE_START[next] === PHANTOM_END) startReversal();
   if (STAGE_START[next] === REVERSAL_END) startPolarity();
   if (STAGE_START[next] === POLARITY_END) startFaultLine();
@@ -4957,13 +5122,13 @@ function stageUp(next) {
     pulseCount = 0;
     nextPulse = 4;
   }
-  flashWave(tierColors[tier]);
+  flashWave(stageTint(tier));
   impulse(.23,1); chargeFlash = .6;
   if (STAGE_START[next] === ANOMALY_AT) {
     effect('smash',.65);
     effect('level',.82);
   } else effect('level');
-  emit(px, py + 0.6, 0, tierColors[tier], 50, 8, 2, 0.8);
+  emit(px, py + 0.6, 0, stageTint(tier), 50, 8, 2, 0.8);
 }
 
 // The simulation ends on contact. Let the camera and wreckage run on a
@@ -5461,16 +5626,13 @@ function update(dt) {
     }
   }
   let newTier = tier;
-  while (newTier < FINAL_TIER && elapsed >= STAGE_START[newTier+1]) newTier++;
+  if (elapsed>=INFINITY_AT) newTier = INFINITY_TIER+Math.floor((elapsed-INFINITY_AT)/LOOP_TIME);
+  else while (elapsed>=STAGE_START[newTier+1]) newTier++;
   if (newTier > tier) {
     stageUp(newTier);
     tunnel = planTunnel();
   } else if (tunnel && dist > tunnel.exit+48) {
     tunnel = null;
-    if (tier === FINAL_TIER) nextTunnel = elapsed + 6 + tunnelRandom()*12;
-  } else if (elapsed >= nextTunnel) {
-    nextTunnel = Infinity;
-    tunnel = planTunnel();
   }
 
   const move = Math.sign(laneBuffer);
@@ -5549,6 +5711,7 @@ function update(dt) {
   updateParadox(elapsed-REFLECTION_END,dt);
   updatePursuit(elapsed-PARADOX_END,dt);
   updateLastStand(elapsed-PURSUIT_END,dt);
+  updateInfinity();
   if (hunter.pending) updateCounterattack();
   if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) {
     if (fracturing()) updateFaults();
@@ -5713,7 +5876,7 @@ function draw(dt) {
   const now = visualTime;
   if (running) animateVisor(dt,now,idleHover,still,wipedOut);
   heat = THREE.MathUtils.damp(heat, Math.min(tier,MAX_HEAT), 1.5, dt);
-  tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
+  tierCol.lerp(stageTint(tier), 1 - Math.exp(-2.5 * dt));
   const pulse = still ? 0 : Math.sin(now*11);
   visor.material.uniforms.brightness.value = 1 + .07*heat + .06*pulse;
   player.visible = wipedOut ? wreck.time <= HOLD : invuln === 0 || Math.floor(now * 14) % 2 === 0;
@@ -5832,7 +5995,7 @@ function draw(dt) {
     wave.material.opacity = (1 - waveT) * 0.8;
   }
 
-  const readout = `STAGE ${tier+1}   /   ${Math.floor(dist)} M`;
+  const readout = `${tier>=INFINITY_TIER ? '∞  ' : ''}STAGE ${tier+1}   /   ${Math.floor(dist)} M`;
   if ($('telemetry').textContent !== readout) $('telemetry').textContent = readout;
 
   // Give a short lead so the first gem meets the cube at takeoff.
@@ -5949,7 +6112,7 @@ function draw(dt) {
     trailTimer -= dt;
     if (trailTimer <= 0) {
       trailTimer = 0.02 / (1 + heat * 0.4);
-      const trailCol = boosted ? 'orange' : power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? tierColors[tier] : 'runner';
+      const trailCol = boosted ? 'orange' : power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? stageTint(tier) : 'runner';
       emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, base + .085, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
     }
   }
@@ -5962,6 +6125,7 @@ function draw(dt) {
   drawFreefall();
   drawHunter(elapsed-PARADOX_END,still);
   drawFinale(elapsed-PURSUIT_END,still,shade);
+  drawInfinity();
   const twinTime = elapsed-FREEFALL_END;
   if (splitSize) {
     edgeMotion.z = 0;
@@ -6216,11 +6380,22 @@ function startRound() {
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
   const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox','pursuit','stand'].indexOf(phase);
-  if (FIXED_SEED && practice>=0) {
+  if (FIXED_SEED && phase==='infinity') {
+    const stage = Number(launchParams.get('stage') ?? 21);
+    tier = Number.isSafeInteger(stage) && stage>=21 && stage<=1000000 ? stage-1 : INFINITY_TIER;
+    elapsed = INFINITY_AT+(tier-INFINITY_TIER)*LOOP_TIME;
+    heat = MAX_HEAT;
+    speed = speedAt(elapsed);
+    tierCol.copy(stageTint(tier));
+    launch = 1;
+    finale.won = finale.fired = true;
+    startInfinityStage();
+    tunnel = planTunnel();
+  } else if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
     elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
     heat = MAX_HEAT;
-    tierCol.copy(tierColors[tier]);
+    tierCol.copy(stageTint(tier));
     speed = speedAt(elapsed);
     launch = 1;
   }
