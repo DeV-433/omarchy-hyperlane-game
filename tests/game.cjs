@@ -34,10 +34,11 @@ function harness() {
     nextRow = Infinity;
     const original = random;
     random = () => .02;
-    check(choosePower(0,39,0) === 'shield' && choosePower(0,40,0) === 'rail' &&
-      choosePower(0,129,0) === 'shield','rare unlock and shared cooldown');
+    const unlock = STAGE_START[2];
+    check(choosePower(0,unlock-1,0) === 'shield' && choosePower(0,unlock,0) === 'rail' &&
+      choosePower(0,unlock+89,0) === 'shield','rare unlock and shared cooldown');
     tunnel = {entry:50,exit:250};
-    check(choosePower(100,131,100) === 'overdrive','no rail ride inside a tunnel');
+    check(choosePower(100,unlock+91,100) === 'overdrive','no rail ride inside a tunnel');
     random = original;
     tunnel = null;
     power.shield = true;
@@ -482,7 +483,7 @@ function harness() {
     const gusts = wind.material.uniforms;
     let strength = 0, height = 0, radius = 0;
     launch = 1;
-    for (const seconds of [2,12,28,45,65,88,100,123,139,145,165,185,200,240]) {
+    for (const seconds of [2,12,30,55,80,105,125,148,169,175,200,225,245,ANOMALY_AT+10]) {
       tier = STAGE_START.findLastIndex(t => seconds >= t);
       elapsed = seconds;
       speed = speedAt(seconds);
@@ -491,10 +492,10 @@ function harness() {
         'speed effects ignored motion preference');
       if (reducedMotion.matches) check(edgeMotion.z === 0,'edge blur ignored reduced motion');
       if (!wind.visible) continue;
-      check(seconds <= 100 ? edgeMotion.z > radius : edgeMotion.z === radius,'blur progression');
+      check(seconds <= STAGE_START[5] ? edgeMotion.z > radius : edgeMotion.z === radius,'blur progression');
       radius = edgeMotion.z;
       check(radius <= 1.6,'excessive edge blur');
-      check(seconds===240 ? gusts.force.value<strength && runway.scale.y<height :
+      check(seconds>=ANOMALY_AT ? gusts.force.value<strength && runway.scale.y<height :
         gusts.force.value>strength && runway.scale.y>height,'speed effects out of sync');
       check(wind.geometry.instanceCount <= wind.geometry.attributes.path.count,'wind buffer overflow');
       strength = gusts.force.value;
@@ -532,7 +533,7 @@ function harness() {
   window.checkEdgeBlur = () => {
     startRound();
     prefs.motion = true;
-    elapsed = 100;
+    elapsed = STAGE_START[5];
     tier = heat = 5;
     speed = speedAt(elapsed);
     const gl = renderer.getContext();
@@ -663,7 +664,7 @@ function harness() {
           phantoms.every(g=>!g.body.visible && !g.panel),'camera or Phantom in First Contact');
         check($('gravity').hidden===(elapsed>=ANOMALY_AT+15),'First Contact hint duration');
       }
-      check(speed>=speedAt(140) && speed<=speedAt(160),'outside stage seven speeds');
+      check(speed>=speedAt(STAGE_START[6]) && speed<=speedAt(STAGE_START[7]),'outside stage seven speeds');
     }
     check(seen.size>=82 && seen.size<=89 && machines>=145 && machines<=175,'First Contact density');
     check(state==='playing' && changes>12 && changes<seen.size-10 && trails>4 &&
@@ -1745,7 +1746,7 @@ function harness() {
     const savedBefore = JSON.stringify(localStorage);
     check(prefs.music,'practice music override');
     key('Space',' ');
-    check(FIXED_SEED && elapsed >= 224 && elapsed < 225 && tier === 9,'practice entry');
+    check(FIXED_SEED && elapsed >= ANOMALY_AT-6 && elapsed < ANOMALY_AT-5 && tier === 9,'practice entry');
     steps(330);
     draw(1/60);
     check(director.shot && (Math.abs(camera.position.x)>.1)===!reducedMotion.matches,'crossing camera');
@@ -1757,7 +1758,7 @@ function harness() {
     renderScene();
     check(aperture.count === 5 && towers.every(({mesh})=>mesh.material.color.r < .02),
       'blackout and five gates');
-    check(speed>speedAt(140) && speed<speedAt(160),'missing transition slowdown');
+    check(speed>speedAt(STAGE_START[6]) && speed<speedAt(STAGE_START[7]),'missing transition slowdown');
     const rotation = aperture.instanceMatrix.array[1];
     steps(6);
     draw(1/60);
@@ -1797,18 +1798,21 @@ function harness() {
     const rng = tunnelRandom, hazards = random.snapshot();
     tunnelRandom = () => .99;
     tier = 2;
-    elapsed = 40;
+    elapsed = STAGE_START[tier];
     check(!planTunnel(), 'tunnel forced on every stage');
     // Exercise the longest tunnel at the latest legal entry on every tier.
     tier = elapsed = 0;
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,290,350,410,470,540,610,680,750,830];
-    check(tierColors.length===starts.length && INFINITY_AT===950 &&
+    const starts = [0,25,50,75,100,125,170,195,220,245,275,335,395,455,515,585,655,725,795,875];
+    check(tierColors.length===starts.length && INFINITY_AT===995 &&
       starts.every((at,i)=>STAGE_START[i]===at),'stage lengths or colours');
-    for (const t of starts.slice(7,10))
-      check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
+    const speeds = [14,20.8,27.6,34.4,36,37.6,40.8,42,43.2,44.4];
+    speeds.forEach((pace,i) => {
+      check(speedAt(starts[i])===pace,'entry speed at stage '+(i+1));
+      if (i) check(Math.abs(speedAt(starts[i]-STEP)-pace)<.003,'speed jump at stage '+(i+1));
+    });
     while (elapsed < INFINITY_AT+8*LOOP_TIME) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) power.shield = true;
@@ -1836,13 +1840,13 @@ function harness() {
     reset();
     nextRow = Infinity;
     tier = heat = 3;
-    elapsed = 70;
+    elapsed = STAGE_START[tier]+10;
     tunnel = {entry:100,exit:340};
     draw(0);
     check(portal.visible && !headlights.visible,'tunnel approach');
     // Sample both crossings at 60 Hz. The shadow follows the road while
     // exposure and headlights ease in time across different speeds.
-    for (speed of [speedAt(48),speedAt(240)]) {
+    for (speed of [speedAt(STAGE_START[2]+8),speedAt(ANOMALY_AT+10)]) {
       let depth = 0;
       for (let i=-12;i<=60;i++) {
         dist = tunnel.entry + speed*i/60;
@@ -2231,7 +2235,7 @@ function harness() {
       startRound();
       nextRow = Infinity;
       const entries = [];
-      while (elapsed < 280) {
+      while (elapsed < ANOMALY_AT+50) {
         invuln = 1;
         update(STEP);
         if (tunnel && tunnel.entry !== entries.at(-1)) entries.push(tunnel.entry);
@@ -2398,7 +2402,7 @@ function harness() {
     check(slideTimer > 0, 'fast drop into slide');
     for (const type of ['block', 'low', 'high']) {
       reset();
-      elapsed = 240;
+      elapsed = ANOMALY_AT+10;
       place(type, 0, 8);
       if (type === 'block') key('ArrowRight');
       else key(type === 'low' ? 'ArrowUp' : 'ArrowDown');
@@ -2407,7 +2411,7 @@ function harness() {
     }
     for (let i = 0; i < 250; i++) {
       reset();
-      elapsed = 320;
+      elapsed = ANOMALY_AT-10;
       speed = speedAt(elapsed);
       spawnPattern(50);
       const rows = new Map();
@@ -2422,7 +2426,7 @@ function harness() {
       }
     }
     reset();
-    elapsed = 320;
+    elapsed = ECHO_AT+30;
     place('block', 0, 3);
     steps(15);
     check(state === 'over', 'max-speed collision');

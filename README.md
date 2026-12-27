@@ -185,31 +185,32 @@ From stage 3, each eligible pickup has an 8% chance of being rare. Both rare pow
 
 The bottom of the screen shows each active power-up. Timed powers have a countdown and a shrinking bar that turns red for the last two seconds.
 
-To try the rare powers in practice, open `index.html#seed=192` for Overdrive in the centre lane near 906 m or `index.html#seed=151` for Rail Rider in the left lane near 874 m.
+To try the rare powers in practice, open `index.html#seed=64` for Overdrive in the centre lane near 1,083 m or `index.html#seed=172` for Rail Rider in the left lane near 1,042 m.
 
 ### Stages
 
 | Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s |
+| Reached at | start | 25 s | 50 s | 75 s | 100 s | 125 s | 170 s | 195 s | 220 s | 245 s |
+| Duration | 25 s | 25 s | 25 s | 25 s | 25 s | 45 s | 25 s | 25 s | 25 s | 30 s |
 
-**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you slow down through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
+**Anomaly** begins at 4 minutes 35 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you slow down through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
 From here, a trail of gold leads across each stage boundary. Hints above the road appear only during the first 15 seconds of each stage, including Infinity. The jump cue and markings on the road stay active throughout. **Pause to read the current stage’s instructions** during stages 11–20. After a wipeout, look below the title for a tip about the obstacle that caught you.
 
 | Stage | Starts at | Duration | First move |
 |---|---:|---:|---|
-| 11 · First Contact | 3:50 | 60 s | Line up with a gap and watch for a late lane switch. |
-| 12 · Echo Chamber | 4:50 | 60 s | Watch both colours on the three-lane display. |
-| 13 · Reversal | 5:50 | 60 s | Let the road flip, then jump the roller. |
-| 14 · Polarity | 6:50 | 60 s | Choose a gate before you reach it. |
-| 15 · Fault Line | 7:50 | 70 s | Leave the cracked centre lane. |
-| 16 · Freefall | 9:00 | 70 s | Jump at the arrows, then steer in the air. |
-| 17 · Reflection | 10:10 | 70 s | Jump both cubes with one press. |
-| 18 · Paradox | 11:20 | 70 s | Jump away from both roads at once. |
-| 19 · Pursuit | 12:30 | 80 s | Wait for red, then move to cyan. |
-| 20 · Last Stand | 13:50 | 120 s | Dodge the Hunter and charge your counterattack. |
-| 21 · Infinity | 15:50 | 30 s each | Follow the gold beneath the ∞ gate. |
+| 11 · First Contact | 4:35 | 60 s | Line up with a gap and watch for a late lane switch. |
+| 12 · Echo Chamber | 5:35 | 60 s | Watch both colours on the three-lane display. |
+| 13 · Reversal | 6:35 | 60 s | Let the road flip, then jump the roller. |
+| 14 · Polarity | 7:35 | 60 s | Choose a gate before you reach it. |
+| 15 · Fault Line | 8:35 | 70 s | Leave the cracked centre lane. |
+| 16 · Freefall | 9:45 | 70 s | Jump at the arrows, then steer in the air. |
+| 17 · Reflection | 10:55 | 70 s | Jump both cubes with one press. |
+| 18 · Paradox | 12:05 | 70 s | Jump away from both roads at once. |
+| 19 · Pursuit | 13:15 | 80 s | Wait for red, then move to cyan. |
+| 20 · Last Stand | 14:35 | 120 s | Dodge the Hunter and charge your counterattack. |
+| 21 · Infinity | 16:35 | 30 s each | Follow the gold beneath the ∞ gate. |
 
 **First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. One machine may start sliding into the next lane 0.55–0.75 seconds before impact. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
 
@@ -252,7 +253,7 @@ The title rolls straight into the run. The camera widens as you accelerate. A si
 
 Reduced motion keeps the visor reactions instant and skips the idle sweep. It also turns off wind streaks, light ribbons, dynamic field of view and camera shake.
 
-The track speeds up quickly for the first minute, then more slowly. From stage 7 to stage 10, each 20-second stretch adds 1.2 m/s. You reach stage 10 at 44.4 m/s and accelerate gently to 46 m/s. The Anomaly crossing slows you to 40.8 m/s. Stage 11 covers stage 7’s speed range over a full minute, reaching 42 m/s before stage 12 returns to 46 m/s.
+The track speeds up quickly for the first 75 seconds, then more slowly. Stages 7, 8 and 9 each add 1.2 m/s over 25 seconds. You reach stage 10 at 44.4 m/s and accelerate gently to 46 m/s. The Anomaly crossing slows you to 40.8 m/s. Stage 11 covers stage 7’s speed range over a full minute, reaching 42 m/s before stage 12 returns to 46 m/s.
 
 ### Tips
 

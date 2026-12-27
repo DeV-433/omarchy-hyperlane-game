@@ -1012,13 +1012,13 @@ const RAIL_JUMPS = [1.6,3.05,4.5,5.95];
 const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
-const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+60, MAX_HEAT = 9;
+const ANOMALY_AT = 275, ECHO_AT = ANOMALY_AT+60, MAX_HEAT = 9;
 const HINT_SECONDS = 15;
 const PHANTOM_END = ECHO_AT+60, REVERSAL_END = PHANTOM_END+60, POLARITY_END = REVERSAL_END+60;
 const FAULT_END = POLARITY_END+70, FREEFALL_END = FAULT_END+70, REFLECTION_END = FREEFALL_END+70;
 const PARADOX_END = REFLECTION_END+70, PURSUIT_END = PARADOX_END+80;
 const INFINITY_AT = PURSUIT_END+120, OPEN_AT = INFINITY_AT+5;
-const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END,PURSUIT_END];
+const STAGE_START = [0,25,50,75,100,125,170,195,220,245,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END,PURSUIT_END];
 const INFINITY_TIER = STAGE_START.length;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
@@ -5254,16 +5254,21 @@ function place(type, laneIdx, d, y = 0) {
 // Hit boxes: x half-width, z half-depth, bottom, top.
 const HIT = { strike:[1.05,.55,0,6], charge:[1.05,1.8,0,.6], block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
 
-const STAGE_SEVEN_SPEED = 40.8;
+// Keep each stage's entry speed independent of its duration.
+const ENTRY_SPEED = [14,20.8,27.6,34.4,36,37.6,40.8,42,43.2,44.4];
+const STAGE_SEVEN_SPEED = ENTRY_SPEED[6];
 function speedAt(seconds) {
   if (seconds>=ECHO_AT) return 46;
-  // Stretch stage seven's 20-second acceleration over all of First Contact.
-  if (seconds>=ANOMALY_AT) return STAGE_SEVEN_SPEED+1.2*(seconds-ANOMALY_AT)/(ECHO_AT-ANOMALY_AT);
-  if (seconds >= STAGE_START[6]) {
-    const pace = Math.min(46,STAGE_SEVEN_SPEED + (seconds-STAGE_START[6])*.06);
+  // Stretch stage seven's acceleration over all of First Contact.
+  if (seconds>=ANOMALY_AT)
+    return THREE.MathUtils.mapLinear(seconds,ANOMALY_AT,ECHO_AT,STAGE_SEVEN_SPEED,ENTRY_SPEED[7]);
+  if (seconds>=STAGE_START[9]) {
+    const pace = Math.min(46,ENTRY_SPEED[9] + (seconds-STAGE_START[9])*.06);
     return THREE.MathUtils.lerp(pace,STAGE_SEVEN_SPEED,rise(seconds,ANOMALY_AT-3.3,ANOMALY_AT));
   }
-  return 14 + Math.min(seconds,60)*.34 + Math.max(0,seconds-60)*.08;
+  let i = 0;
+  while (seconds>=STAGE_START[i+1]) i++;
+  return THREE.MathUtils.mapLinear(seconds,STAGE_START[i],STAGE_START[i+1],ENTRY_SPEED[i],ENTRY_SPEED[i+1]);
 }
 
 function jumpTrail(laneIdx, barrier, time, distance, pace, guaranteed=false) {
