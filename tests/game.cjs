@@ -1169,14 +1169,105 @@ function harness() {
       reach(34.7);
       draw(1/60);
       renderScene();
-      check(!splitSize && !secondDirector.shot && camera.layers.mask===1 && $('divider').hidden &&
-        camera.aspect===innerWidth/innerHeight && !live.some(o=>o.track) &&
-        live.some(o=>HIT[o.type]) && reflectionTracks.every(r=>!r.edges.visible),'merge or fallback');
+      check(splitSize && !live.some(o=>HIT[o.type]) && !tunnel,'early rejoin');
+      reach(35.5);
+      draw(1/60);
+      check(tier===17 && splitSize && secondDirector.shot && !nextPair,'Paradox handoff');
       const result = JSON.stringify([path,dist,shards,score]);
       replay ??= result;
       check(result===replay,'paired replay changed');
     }
     check(before===JSON.stringify(localStorage),'Reflection changed saves');
+  };
+  window.checkParadox = () => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((REFLECTION_END+t-elapsed)/STEP));
+    const begin = () => {
+      startRound();
+      draw(0);
+      check(elapsed===453 && !twinGravity && !hitTrack && !secondDirector.shot,'Paradox restart');
+      reach(1.9);
+      draw(1/60);
+      check(splitSize && tier===17 && Math.abs(twinGravity-.5)<.01 && !live.length,'turn clearance');
+      check(Math.abs(camera.rotation.z)<.02 &&
+        (Math.abs(secondCamera.rotation.z)>.1)===(prefs.camera==='Directed' && !director.fixed),'camera bank');
+    };
+    begin();
+    renderScene();
+    const frozen = secondCamera.quaternion.clone();
+    key('Escape'); tick(1);
+    check(state==='paused' && secondCamera.quaternion.angleTo(frozen)<.001,'turn advanced on pause');
+    resume();
+    reach(5.6);
+    draw(1/60);
+    renderScene();
+    check(state==='over' && hitTrack===2 && !splitSize && surface.scale.y===-1 &&
+      twinRoad.position.y===CEILING && camera.layers.mask===5,'ceiling impact');
+    begin();
+    power.shield = true;
+    reach(5.6);
+    check(state==='playing' && !power.shield && invuln>0,'ceiling shield');
+    reach(7.9);
+    draw(1/60);
+    check(state==='over' && hitTrack===1 && !splitSize && surface.scale.y===1,'floor impact');
+
+    for (const mode of cameraModes) for (const option of ['low','high']) {
+      prefs.camera = mode;
+      begin();
+      for (const [i,[at,kind]] of paradoxPattern.entries()) {
+        reach(at-.35);
+        draw(1/60);
+        check(twinGravity===1 && !tunnel && splitSize && nextPair===i+1,'Paradox row '+i);
+        const row = live.filter(o=>o.track);
+        check(row.length && row.every(o=>Math.abs(o.d-dist-.35*speed)<.01),'paired row timing');
+        let move = kind, target = 0;
+        if (kind==='fork') {
+          const choice = row.find(o=>o.type===option);
+          check(choice && row.filter(o=>o.x===0 && o.type==='block').length===2 &&
+            !shardBatch.visible && gantries.layers.mask===4,'fork or press frame');
+          target = choice.x/LANE;
+          move = option;
+        }
+        if (target!==lane) press(target>lane?'ArrowRight':'ArrowLeft');
+        if (move==='low') press('Space');
+        if (move==='high') press('ArrowDown');
+        reach(at);
+        draw(1/60);
+        check(state==='playing' && Math.abs(px-target*LANE)<.015 &&
+          Math.abs(twinAnchor.y+runnerWorld.y-CEILING)<.001,'opposite gravity '+i);
+        for (const [cam,point] of [[camera,runnerWorld],[secondCamera,twinAnchor]]) {
+          cam.updateMatrixWorld();
+          const projected = point.clone().project(cam);
+          check(Math.abs(projected.x)<1 && Math.abs(projected.y)<1 && Math.abs(projected.z)<1,'twin framing');
+        }
+        if (i===0 && option==='low') {
+          renderScene();
+          check(!surface.position.y && !twinRoad.position.y && !renderer.getScissorTest(),'ceiling leaked');
+        }
+        reach(at+.81);
+        check(shards===5*(i+1) && Math.abs(score-dist-shards*25)<.001,'fork reward '+i+' '+shards);
+      }
+      power.shield = true;
+      press('ArrowRight');
+      reach(33);
+      draw(1/60);
+      if (mode==='Directed') renderScene();
+      check(splitSize && !twinGravity && !secondDirector.shot && !live.some(o=>o.track),'convergence');
+      const join = director.fixed ? 33.5 : 34;
+      reach(join-.15);
+      press('Space');
+      reach(join+.15);
+      draw(1/60);
+      check(!splitSize && !grounded && Math.abs(vy-(JUMP_V-GRAVITY*.3))<.001,'merge interrupted jump');
+      reach(34.7);
+      draw(1/60);
+      renderScene();
+      check(!splitSize && camera.layers.mask===1 && $('divider').hidden &&
+        camera.aspect===innerWidth/innerHeight && reflectionTracks.every(r=>!r.edges.visible) &&
+        state==='playing' && power.shield && lane===1 && grounded && speed===46 &&
+        live.some(o=>HIT[o.type]),'Paradox merge or fallback');
+    }
+    check(before===JSON.stringify(localStorage),'Paradox changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1238,11 +1329,11 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455];
     check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 525) {
+    while (elapsed < PARADOX_END+72) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) power.shield = true;
       const stage = tier, before = tunnel;
@@ -1251,7 +1342,7 @@ function harness() {
         check(!before, 'tunnel still present at stage change');
         check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<REFLECTION_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<PARADOX_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -1962,6 +2053,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=reflection');
       await page.reload();
       await page.evaluate(() => window.checkReflection());
+      await page.goto(url + '&seed=45&phase=paradox');
+      await page.reload();
+      await page.evaluate(() => window.checkParadox());
       await page.close();
     }
     assert.deepEqual(errors, []);

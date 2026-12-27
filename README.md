@@ -132,6 +132,7 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 | Stage 15 · Fault Line | `index.html#seed=45&phase=fault` | 2 seconds |
 | Stage 16 · Freefall | `index.html#seed=45&phase=freefall` | 2 seconds |
 | Stage 17 · Reflection | `index.html#seed=45&phase=reflection` | 2 seconds |
+| Stage 18 · Paradox | `index.html#seed=45&phase=paradox` | 2 seconds |
 
 ### Obstacles
 
@@ -180,9 +181,9 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Stages
 
-| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s | 420 s |
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s | 420 s | 455 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
@@ -200,7 +201,9 @@ In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep
 
 **Stage 16 · Freefall** — At 6 minutes 25 seconds the road rises above the city. Three chains of moving platforms lead back to the highway. Jump at the cyan arrows, then steer in the air towards the white landing frame. It predicts where the platform will be when you land. The gold arrow shows which way to move. The Directed camera swings out for the first jump in each chain.
 
-**Stage 17 · Reflection** — At 7 minutes the road splits into two views. One set of controls moves both cubes. Find the lane that’s clear on both tracks. At later forks the gold shards appear only after you pass the blockers. Each shard counts once, and one Shield protects both cubes if they collide at the same time. The views rejoin before the endless course resumes at 7 minutes 35 seconds.
+**Stage 17 · Reflection** — At 7 minutes the road splits into two views. One set of controls moves both cubes. Find the lane that’s clear on both tracks. At later forks the gold shards appear only after you pass the blockers. Each shard counts once, and one Shield protects both cubes if they collide at the same time.
+
+**Stage 18 · Paradox** — At 7 minutes 35 seconds the amber road turns overhead. Jump to push both cubes away from their own road, or slide to hug both surfaces. At a fork the centre is blocked. Pick the side with the low hurdle and jump, or the side with the hanging press and slide. Return to the centre between forks. The roads reunite before endless running resumes at 8 minutes 10 seconds.
 
 Each stage has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

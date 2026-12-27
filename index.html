@@ -948,13 +948,14 @@ const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdri
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
 const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
 const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35, REFLECTION_END = FREEFALL_END + 35;
-const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END];
+const PARADOX_END = REFLECTION_END + 35;
+const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END];
 const FINAL_TIER = STAGE_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
   mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6),
-  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64)
+  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64), mix('orange','#ff9745',.8)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -2281,7 +2282,76 @@ function updateReflection(t) {
   nextPair++;
 }
 
+// Paradox. All contacts stay in deck-local coordinates. In a fork each
+// outer lane has a different solution. The centre stays blocked on both.
+const paradoxPattern = [
+  [5.4,'low'], [7.65,'high'], [10.1,'fork'], [12.25,'centre'],
+  [14.35,'fork'], [16.3,'centre'], [18.3,'low'], [20.15,'high'],
+  [22,'fork'], [23.75,'centre'], [25.5,'fork'], [27.2,'centre'], [28.95,'low']
+];
+const TURN_UP = 1, TURN_DOWN = 30;
+const twinRoad = new THREE.Group(), twinAnchor = new THREE.Vector3();
+let twinGravity = 0, merge = 0;
+const mergeTint = new THREE.Color(), whiteSky = new THREE.Color();
+
+function startParadox() {
+  nextPair = 0;
+  reflectionRandom = randomStream(_seed ^ 0x18af572);
+  // The deck takes the half turn. Bank only the second eye to keep the
+  // two horizons readable and preserve screen-space steering.
+  secondDirector.play([{at:TURN_UP},{at:TURN_UP+FLIGHT/2,side:-2,roll:14,back:1.3},
+    {at:TURN_UP+FLIGHT},{at:TURN_DOWN},{at:TURN_DOWN+FLIGHT/2,side:-2,roll:-14,back:1.3}],
+    {start:REFLECTION_END,returnTime:FLIGHT/2,protectRoad:false});
+}
+
+function updateParadox(t,dt) {
+  if (t<0 || t>=35) return;
+  transferEffects(t,dt,TURN_UP,true);
+  transferEffects(t,dt,TURN_DOWN,false);
+  const row = paradoxPattern[nextPair];
+  if (!row || t<row[0]-2 || (nextPair && t<paradoxPattern[nextPair-1][0]+.2)) return;
+  const [at,kind] = row, d = dist+(at-t)*speed;
+  const gate = (track,type,l) => { place(type,l,d).track = track; };
+  if (kind==='fork') {
+    const side = reflectionRandom()<.5 ? -1 : 1;
+    for (const track of [1,2]) {
+      gate(track,'block',0);
+      const l = track===1 ? side : -side;
+      gate(track,track===1 ? 'low' : 'high',l);
+      for (let i=0;i<5;i++) place('shard',l,d+20+i*3,.8).revealAt = d;
+    }
+  } else if (kind==='centre') {
+    gate(1,'block',-1);
+    gate(2,'block',1);
+    for (let i=-2;i<=2;i++) place('shard',0,d+3*i,.8);
+  } else {
+    // Read a hanging hurdle first, then a floor press. Later the other
+    // view closes the outer lanes while the active deck asks for a move.
+    const track = kind==='low' ? 2 : 1;
+    for (let l=-1;l<=1;l++) {
+      gate(track,kind,l);
+      if (nextPair>1 && l) gate(3-track,'block',l);
+    }
+    if (kind==='low') jumpTrail(0,d,elapsed,dist,speed,true);
+    else for (let i=-2;i<=2;i++) place('shard',0,d+3*i,.4);
+  }
+  nextPair++;
+}
+
+function turnRoad(blend) {
+  // Swing the amber road around a longitudinal axis halfway between decks.
+  // Steady modes use the same height transfer with no rotating horizon.
+  const angle = Math.PI*blend;
+  const sweep = !director.fixed && prefs.camera==='Directed';
+  twinRoad.rotation.z = sweep ? angle : 0;
+  twinRoad.scale.y = !sweep && blend>=.5 ? -1 : 1;
+  twinRoad.position.set(sweep ? Math.sin(angle)*CEILING/2 : 0,
+    sweep ? (1-Math.cos(angle))*CEILING/2 : CEILING*blend,0);
+}
+
 function buildReflection() {
+  twinRoad.add(track,rails,dashes,runway);
+  scene.add(twinRoad);
   secondDirector = new CameraDirector(secondCamera);
   for (const layer of [1,2]) {
     // Reuse the machine geometry and materials. Each view has its own
@@ -2316,8 +2386,10 @@ function buildReflection() {
 function layoutReflection(t,dt,surge,wipedOut) {
   const {width:w,height:h} = renderer.domElement;
   const previous = splitSize;
-  const portion = t<0 || t>=35 || wipedOut ? 0 :
-    director.fixed ? +(t>=1 && t<33.6) : rise(t,.4,1.55)*(1-rise(t,32.95,34.4));
+  const u = elapsed-REFLECTION_END;
+  twinGravity = tripBlend(u,TURN_UP,TURN_DOWN);
+  merge = director.fixed ? +(u>=33.5) : rise(u,32,34);
+  const portion = t<0 || merge===1 || wipedOut ? 0 : director.fixed ? +(t>=1) : rise(t,.4,1.55);
   stacked = w<=h;
   splitSize = Math.floor((stacked ? h : w)*.5*portion);
   if (!previous && !splitSize && !hitTrack) return;
@@ -2337,15 +2409,23 @@ function layoutReflection(t,dt,surge,wipedOut) {
     return;
   }
   camera.layers.enable(1);
-  camera.aspect = stacked ? w/(h-splitSize) : (w-splitSize)/h;
-  secondCamera.aspect = stacked ? w/Math.floor(h/2) : Math.floor(w/2)/h;
+  const crop = Math.round(splitSize*(1-merge));
+  camera.aspect = stacked ? w/(h-crop) : (w-crop)/h;
+  secondCamera.aspect = merge ? camera.aspect : stacked ? w/Math.floor(h/2) : Math.floor(w/2)/h;
+  bar.style.opacity = 1-merge;
   bar.classList.toggle('stacked',stacked);
   bar.style.setProperty('--split',100*(1-splitSize/(stacked ? h : w))+'%');
   secondDirector.chase(dt,0,surge);
-  secondDirector.compose(elapsed,runnerWorld);
+  twinAnchor.copy(runnerWorld);
+  if (twinGravity) {
+    for (const point of [secondCamera.position,secondDirector.aim,twinAnchor])
+      point.y += (CEILING-2*point.y)*twinGravity;
+    secondCamera.lookAt(secondDirector.aim);
+  }
+  secondDirector.compose(elapsed,twinAnchor);
   secondCamera.updateProjectionMatrix();
   for (const rig of reflectionTracks) {
-    for (let z=dist%4;z>-150;z-=4) placeInstance(rig.edges,0,0,z);
+    if (!merge) for (let z=dist%4;z>-150;z-=4) placeInstance(rig.edges,0,0,z);
     if (rig.lights.count) uploadPrefix(rig.lights.instanceColor,rig.lights.count);
   }
 }
@@ -2359,21 +2439,35 @@ function renderReflection() {
   if (bloomOn) renderer.setRenderTarget(composer.readBuffer);
   renderer.setScissorTest(true);
   function view(cam,x,y,width,height,color,sky) {
-    renderer.setViewport(x,y,width,height);
+    // Expand the projections behind the fixed divider until the two
+    // cameras show exactly one continuous image.
+    const crop = Math.round(n*(1-merge));
+    if (merge) renderer.setViewport(!stacked && cam===secondCamera ? crop : 0,
+      stacked && cam===camera ? crop : 0,w-(stacked?0:crop),h-(stacked?crop:0));
+    else renderer.setViewport(x,y,width,height);
     renderer.setScissor(x,y,width,height);
+    if (merge) color = mergeTint.copy(color).lerp(tierCol,merge);
     railMat.color.copy(color);
     dashMat.color.copy(color);
     runway.material.color.copy(color).multiplyScalar(1.5);
     jets.children[0].material.color.copy(color).multiplyScalar(2);
     shell.material.color.copy(color);
-    eclipse.material.color.set(sky);
+    eclipse.material.color.set(sky).lerp(whiteSky,merge);
     renderer.render(scene,cam);
   }
   try {
     view(camera,0,stacked?n:0,stacked?w:w-n,stacked?h-n:h,splitIce,0x70dfff);
+    if (twinGravity) {
+      turnRoad(twinGravity);
+      positionSurface(twinGravity,player.position.y,false);
+    }
     view(secondCamera,stacked?0:w-n,stacked?n-Math.floor(h/2):0,
       stacked?w:Math.floor(w/2),stacked?Math.floor(h/2):h,splitGold,0xffbc7c);
   } finally {
+    if (twinGravity) {
+      turnRoad(0);
+      positionSurface(0,player.position.y,false);
+    }
     eclipse.material.color.setScalar(1);
     renderer.setViewport(0,0,w,h);
     renderer.setScissor(0,0,w,h);
@@ -2493,8 +2587,7 @@ function buildReversal() {
   gravityTunnel.visible = false;
 }
 
-function positionSurface(blend,cy) {
-  const roll = prefs.camera === 'Directed' && !director.fixed;
+function positionSurface(blend,cy,roll=prefs.camera === 'Directed' && !director.fixed) {
   // Rotate about the chassis rather than the road edge. With a steady
   // horizon reflect only height, preserving left and right in every view.
   const angle = roll ? Math.PI*blend : 0;
@@ -3180,7 +3273,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < REFLECTION_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < PARADOX_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -3193,7 +3286,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   if (gateLights.visible) uploadPrefix(gateLights.instanceColor,gateLights.count);
   // Muffle a pass as the walls close in. On exit trainPass seeks into
   // the same moving train while its sound rises through the opening.
-  const openness = elapsed>=PHANTOM_END && elapsed<POLARITY_END ? 0 :
+  const openness = (elapsed>=PHANTOM_END && elapsed<POLARITY_END) || twinGravity ? 0 :
     tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
   trains.visible = !still && openness > 0;
   if (!trains.visible) {
@@ -3241,8 +3334,8 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < REFLECTION_END) {
-    if (tier === FINAL_TIER) nextTunnel = REFLECTION_END;
+  if (elapsed >= ANOMALY_AT && elapsed < PARADOX_END) {
+    if (tier === FINAL_TIER) nextTunnel = PARADOX_END;
     return null;
   }
   if (railPickup) {
@@ -4069,8 +4162,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < REFLECTION_END-.2) {
-    nextRow = dist + (REFLECTION_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < PARADOX_END-.2) {
+    nextRow = dist + (PARADOX_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -4086,7 +4179,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= REFLECTION_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= PARADOX_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -4121,7 +4214,9 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
-  hitTrack = nextPair = 0;
+  hitTrack = 0;
+  nextPair = Infinity; // Practice can begin in the previous stage’s exit.
+  turnRoad(0);
   camera.layers.set(0);
   secondDirector.reset();
   nextMachine = Infinity; // Practice may start in the previous stage's exit.
@@ -4226,6 +4321,7 @@ function stageUp(next) {
   if (STAGE_START[next] === POLARITY_END) startFaultLine();
   if (STAGE_START[next] === FAULT_END) startFreefall();
   if (STAGE_START[next] === FREEFALL_END) startReflection();
+  if (STAGE_START[next] === REFLECTION_END) startParadox();
   if (STAGE_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -4819,6 +4915,7 @@ function update(dt) {
   updateReversal(elapsed-PHANTOM_END,dt);
   updatePolarity(elapsed-REVERSAL_END,dt);
   updateReflection(elapsed-FREEFALL_END);
+  updateParadox(elapsed-REFLECTION_END,dt);
   if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) {
     if (elapsed<FAULT_END) updateFaults();
     else updateFreefall();
@@ -4916,7 +5013,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= REFLECTION_END) {
+    if (crossing < -5.65 || elapsed >= PARADOX_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -4929,7 +5026,8 @@ const timedPowers = TIMED.map(type => {
 });
 
 function draw(dt) {
-  const gravity = gravityBlend(elapsed-PHANTOM_END);
+  const ceilingCrash = hitTrack===2 && elapsed>=REFLECTION_END && elapsed<PARADOX_END;
+  const gravity = ceilingCrash ? 1 : gravityBlend(elapsed-PHANTOM_END);
   const still = reducedMotion.matches;
   const playing = state === 'playing';
   const running = playing || state === 'title' || state === 'over';
@@ -5129,6 +5227,10 @@ function draw(dt) {
   const transferring = gravity>0 && gravity<1;
   drawPhantoms(still);
   let lastPress = null, lastTrail = -1;
+  // Paradox has a single active press deck per row. Its overhead gantry
+  // belongs only to that view. Ambient gantries are reserved outside it.
+  gantries.layers.set(0);
+  gateLights.layers.set(0);
   if (!wipedOut) {
     if (ride === 1) shadow(px,0,1.35,1.8,ROOF);
     if (!ride && !transferring && !missingDeck(px,dist)) {
@@ -5145,6 +5247,10 @@ function draw(dt) {
     }
     if (obstacles[o.type]) {
       if (o.type === 'high' && lastPress !== o.d) {
+        if (o.track && elapsed>=REFLECTION_END) {
+          gantries.layers.set(o.track);
+          gateLights.layers.set(o.track);
+        }
         gate(z,signals.high);
         lastPress = o.d;
       }
@@ -5180,7 +5286,9 @@ function draw(dt) {
   const crossing = elapsed-ANOMALY_AT;
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
     rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
-  positionSurface(gravity,cy);
+  turnRoad(ceilingCrash ? 1 : 0);
+  if (ceilingCrash) positionSurface(1,cy,false);
+  else positionSurface(gravity,cy);
   layoutReflection(elapsed-FREEFALL_END,dt,surge,wipedOut);
   directCamera(dt,ride,surge,wipedOut && !falling,gravity);
   if (falling) drawFall();
@@ -5218,7 +5326,11 @@ function draw(dt) {
   if (splitSize) {
     edgeMotion.z = 0;
     wind.visible = false;
-    if (twinTime<3.8) gravityHint('17  /  REFLECTION','ONE INPUT · TWO TRACKS',false);
+    const paradox = elapsed-REFLECTION_END;
+    if (paradox>=0 && paradox<4) gravityHint('18  /  PARADOX','JUMP AWAY FROM EACH ROAD',false);
+    else if (paradox>=8 && paradox<9.85) gravityHint('CHOOSE A SIDE','JUMP OR SLIDE',false);
+    else if (paradox>=30 && paradox<32.4) gravityHint('REJOIN','GRAVITY RESTORED',false);
+    else if (twinTime<3.8) gravityHint('17  /  REFLECTION','ONE INPUT · TWO TRACKS',false);
     else if (twinTime>9.65 && twinTime<11.3) gravityHint('FIND THE OPEN LANE','CHECK BOTH TRACKS',false);
   }
 }
@@ -5463,7 +5575,7 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection'].indexOf(phase);
+  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox'].indexOf(phase);
   if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
     elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
