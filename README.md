@@ -73,9 +73,9 @@ Choose **Camera** in Settings with <kbd>C</kbd>. Use Left or Right to cycle view
 
 | Mode | What you see |
 |---|---|
-| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. |
+| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. In Reversal the camera rolls 180° with the cube. |
 | **Chase** | The familiar lane and jump tracking, speed zoom, impacts and crash shots. Skips scripted angles. |
-| **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows the transfer to and from the train so the playable surface stays visible. |
+| **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows transfers to the train and ceiling with a steady horizon. |
 
 **Fixed** keeps the world animated. Turning **Motion effects** off or enabling system reduced motion also disables scripted angles and selects a steady view. Your preferred camera mode returns when motion is enabled again.
 
@@ -121,7 +121,7 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score. Use `index.html#seed=45&phase=echo` to start two seconds before Level 12.
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score. Use `index.html#seed=45&phase=echo` to start two seconds before Level 12 or `index.html#seed=45&phase=reversal` to start two seconds before Level 13.
 
 ### Obstacles
 
@@ -170,15 +170,19 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Levels
 
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s |
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
 **Level 11 · First Contact** — A black cube with a crimson visor replays your moves two seconds later. Its first pulse is harmless. After that, each pulse locks a charged plate onto the lane the Phantom occupied at the warning. The three bars show the lanes and the cyan pointer follows your steering. Switch to the gold shards or jump over the plate as the bar runs down. The Phantom itself is harmless. After 26 seconds it dissolves into shards. Follow the trail for a Shield, or ×2 Score if you already have one.
 
-**Level 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. After 30 seconds the regular endless course resumes under the eclipse.
+**Level 12 · Echo Chamber** — At 4 minutes 20 seconds, a violet Phantom with a double visor joins the crimson one. It replays your moves 3.25 seconds later. They take turns firing, then attack together. One chevron marks a crimson plate, two mark violet. When they target the same lane, both pulses merge into one hit. A gold shard trail always marks a clear route. The Phantoms dissolve before the next tunnel.
+
+**Level 13 · Reversal** — At 4 minutes 50 seconds, two arcs of light guide you from the floor to the ceiling. The transfer is automatic. Left and right still follow the screen. Jump away from the deck to clear orange rollers and slide against it to pass the violet presses. Follow the gold shards through the red machines. A Magnet or ×2 Score appears after the first slide.
+
+In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep the horizon steady, so you'll see the cube hanging upside down. The cube returns to the floor for one last jump and slide. At 5 minutes 20 seconds the endless course resumes under the eclipse.
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

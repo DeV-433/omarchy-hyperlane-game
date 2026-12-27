@@ -720,8 +720,105 @@ function harness() {
     }
     check(JSON.stringify(result)===JSON.stringify([score,dist,shards,pulseCount]),'Echo replay changed');
     reach(28);
-    check(live.some(o=>HIT[o.type] && o.d>dist+60),'missing ordinary road after Echo');
+    check(!live.some(o=>HIT[o.type]),'blocked approach to Reversal');
+    reach(30.5);
+    draw(1/60);
+    check(tier===12 && !tunnel && gravityTunnel.visible && $('echo').hidden && !$('gravity').hidden,
+      'missing handoff to Reversal');
     check(before===JSON.stringify(localStorage),'Echo practice changed saves');
+  };
+  window.checkReversal = () => {
+    const savedBefore = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((PHANTOM_END+t-elapsed)/STEP));
+    const project = point => {
+      camera.updateMatrixWorld();
+      return point.clone().project(camera);
+    };
+    startRound();
+    check(tier===11 && elapsed===288,'reversal practice entry');
+    reach(2.9);
+    draw(1/60);
+    const during = elapsed;
+    key('Escape');
+    tick(1);
+    check(state==='paused' && elapsed===during && director.shot && landing.visible,'paused transfer');
+    resume();
+    reach(4.2);
+    draw(1/60);
+    check(gravityTunnel.visible && headlights.visible && !trains.visible && !tunnel &&
+      tier===12 && Math.abs(runnerWorld.y+player.position.y-CEILING)<1e-5,'ceiling landing');
+    // On contact with the ceiling a buffered jump should still fire.
+    press('Space'); steps(77); press('Space'); steps(10);
+    check(!grounded && vy>0 && !jumpBuffer,'inverted jump buffer');
+    press('ArrowDown'); steps(8);
+    draw(1/60);
+    check(grounded && slideTimer>0 && runnerWorld.y>CEILING-.5,'inverted dive');
+    power.shield = true;
+    reach(6.25);
+    check(state==='playing' && !power.shield && invuln>0,'inverted shield');
+    draw(1/60);
+    reach(8.5);
+    check(state==='over' && wreck.group.visible,'upright runner passed ceiling press');
+    draw(FREEZE);
+    renderScene();
+    const visor = project(wreck.face.getWorldPosition(new THREE.Vector3()));
+    check(Math.abs(visor.x)<1 && Math.abs(visor.y)<1 && Math.abs(visor.z)<1,'inverted wreck outside view');
+
+    let replay;
+    for (const mode of cameraModes) {
+      prefs.camera = mode;
+      startRound();
+      draw(0);
+      check(!director.shot && !wreck.group.visible && surface.position.y===0 && $('gravity').hidden,
+        'stale gravity on restart');
+      reach(1);
+      press('ArrowRight');
+      for (const t of [2,2.45,2.9,3.35,3.82]) {
+        reach(t);
+        draw(1/60);
+        const cube = project(runnerWorld);
+        check(Math.abs(cube.x)<.95 && Math.abs(cube.y)<.95 && Math.abs(cube.z)<1 &&
+          camera.position.y>0 && camera.position.y<CEILING && ribs.count<=ribs.instanceMatrix.count,
+          'transfer framing '+mode+' '+t);
+        const up = new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+        const directed = mode==='Directed' && !reducedMotion.matches;
+        if (t===2.9) check(directed ? Math.abs(up.y)<.02 : up.y>.85,'mid-transfer roll');
+        if (t>3.8) check(cube.x>0 && (directed ? up.y<-.85 : up.y>.85),'steering or roll');
+        if (mode==='Directed' && t===2.9) renderScene();
+      }
+      press('ArrowLeft');
+      const script = [];
+      for (const [at,kind] of reversalRows) {
+        reach(at-(kind==='low' ? .35 : .3));
+        const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-dist-(PHANTOM_END+at-elapsed)*speed)<.01);
+        check(shard && !tunnel && !railPickup,'missing gold path '+at);
+        const action = kind==='low' ? 'Space' : kind==='high' ? 'ArrowDown' :
+          shard.x>lane*LANE ? 'ArrowRight' : 'ArrowLeft';
+        script.push(action);
+        press(action);
+        reach(at);
+        draw(1/60);
+        check(state==='playing' && !power.shield && !invuln,'failed '+kind+' at '+at);
+        if (kind==='low') check(py>1.9 && (at<22 ? runnerWorld.y<CEILING-2 : runnerWorld.y>2),'jump direction');
+        if (kind==='high') check(slideTimer>0,'missed slide');
+        if (at===21.1) {
+          reach(23.7);
+          draw(1/60);
+          check(!live.length && landing.visible && !headlights.visible,'blocked return flight');
+          reach(24.7);
+          draw(1/60);
+          check(!director.shot && surface.position.y===0 && runnerWorld.y<1,'floor recovery');
+        }
+      }
+      reach(29.75);
+      draw(1/60);
+      check(state==='playing' && $('gravity').hidden && shards>=50 &&
+        live.some(o=>HIT[o.type] && o.d>dist+8),'missing endless road');
+      const result = JSON.stringify([script,score,shards,dist]);
+      replay ??= result;
+      check(replay===result,'camera mode changed the course or score');
+    }
+    check(savedBefore===JSON.stringify(localStorage),'reversal practice changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -783,11 +880,11 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290];
     check(tierColors.length === starts.length,'missing level colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 360) {
+    while (elapsed < 390) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       const level = tier, before = tunnel;
       update(STEP);
@@ -795,7 +892,7 @@ function harness() {
         check(!before, 'tunnel still present at level change');
         check(tier === level+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong level timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<PHANTOM_END) check(!tunnel,'tunnel during Phantom');
+      if (elapsed>=ANOMALY_AT && elapsed<REVERSAL_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -804,9 +901,9 @@ function harness() {
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
-      if (tier === 11) repeats++;
+      if (tier === 12) repeats++;
     }
-    check(visited === 0b101111111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === 0b1001111111100 && repeats >= 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -1490,6 +1587,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=echo');
       await page.reload();
       await page.evaluate(() => window.checkEchoChamber());
+      await page.goto(url + '&seed=45&phase=reversal');
+      await page.reload();
+      await page.evaluate(() => window.checkReversal());
       await page.close();
     }
     assert.deepEqual(errors, []);

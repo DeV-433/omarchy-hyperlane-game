@@ -30,13 +30,14 @@
   body:has(#title.show, #help.show, #settings.show, #over.show) #hud,
   body:has(.screen.show) :is(#powers,#banner,#jump-cue) { visibility:hidden; }
   #score { display: inline-block; color: var(--accent); transform-origin:left center; }
-  #echo { position:fixed; top:max(49px,10vh); left:50%; translate:-50%; text-align:center;
+  #gravity.below { top:auto; bottom:10vh; }
+  #gravity, #echo { position:fixed; top:max(49px,10vh); left:50%; translate:-50%; text-align:center;
     padding:.65em 1.45em .9em; font:600 clamp(10px,1.62vmin,16px)/1.4 monospace;
     pointer-events:none; color:#eef3ff; background:linear-gradient(110deg,#120c22ed,#27102aee);
     clip-path:polygon(.7em 0,100% 0,100% calc(100% - .7em),calc(100% - .7em) 100%,0 100%,0 .7em); }
-  body:has(.screen.show) #echo { visibility:hidden; }
-  #echo-title { display:block; font:italic 900 1.35em/1.3 sans-serif; letter-spacing:.06em; }
-  #echo-hint { white-space:nowrap; }
+  body:has(.screen.show) :is(#echo,#gravity) { visibility:hidden; }
+  #gravity-title, #echo-title { display:block; font:italic 900 1.35em/1.3 sans-serif; letter-spacing:.06em; }
+  #gravity-hint, #echo-hint { white-space:nowrap; }
   #echo-lanes { display:flex; justify-content:center; gap:.4em; margin:.55em auto .2em; }
   #echo-lanes i { position:relative; height:.62em; width:4em; background:#514962; }
   #echo-lanes .locked { background:#681735; }
@@ -285,6 +286,9 @@
   <span>BEST <span id="best">—</span></span>
 </div></div>
 
+<div id="gravity" hidden>
+  <b id="gravity-title"></b><span id="gravity-hint"></span>
+</div>
 <div id="echo" hidden>
   <b id="echo-title"></b><span id="echo-hint"></span>
   <div id="echo-lanes" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -937,12 +941,13 @@ const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
-const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT];
+const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30;
+const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END];
 const FINAL_TIER = LEVEL_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
-  mix('red','#ff2966',.78), mix('magenta','#995aff',.78)
+  mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1504,7 +1509,6 @@ function casing(w,h,d,r) {
 
 // First Contact. Store simulation poses, independent of render rate and camera
 // animation. A delay reads an earlier tick, never the current steering target.
-const PHANTOM_END = ECHO_AT + 30;
 const poses = Array.from({length:480},() => ({}));
 const phantoms = [];
 const phantomSeed = _seed ^ 0xb739119;
@@ -1704,6 +1708,166 @@ function drawPhantoms(still) {
   }
   if ($('echo-title').textContent !== title) $('echo-title').textContent = title;
   if ($('echo-hint').textContent !== hint) $('echo-hint').textContent = hint;
+}
+
+// Reversal. Heights, velocities and hit boxes always use distance from the
+// running surface. Only the renderer maps that space onto the upper deck.
+const CEILING = 12, ASCEND = 2, DESCEND = 22.8, FLIGHT = 1.8;
+const transfers = [ASCEND,DESCEND];
+const reversalRows = [
+  [6.1,'low'], [8.35,'high'], [10.6,'lane'], [12.35,'low'], [13.9,'high'],
+  [15.4,'lane'], [16.85,'lane'], [18.35,'high'], [19.75,'low'], [21.1,'lane'],
+  [26.6,'low'], [28,'high']
+];
+let nextMachine, guideLane, reversalRandom;
+const surface = new THREE.Group(), runnerWorld = new THREE.Vector3();
+const gravityTunnel = new THREE.Group();
+let ribs, field, landing;
+
+function gravityBlend(t) {
+  return THREE.MathUtils.smootherstep(t,ASCEND,ASCEND+FLIGHT) -
+    THREE.MathUtils.smootherstep(t,DESCEND,DESCEND+FLIGHT);
+}
+
+function startReversal() {
+  nextMachine = guideLane = 0;
+  reversalRandom = randomStream(_seed ^ 0x317f3cd);
+  director.play([{at:FLIGHT,roll:180},{at:DESCEND-ASCEND,roll:180}],
+    {start:PHANTOM_END+ASCEND,returnTime:FLIGHT});
+}
+
+function updateReversal(t,dt) {
+  if (t < 0 || t >= 30) return;
+  for (const start of transfers) {
+    if (t >= start && t-dt < start) effect('magnet',start === ASCEND ? .8 : 1.3);
+    if (t >= start+FLIGHT && t-dt < start+FLIGHT) {
+      effect('land',.72);
+      emit(px,.08,0,tierCol,32,5,2,.48);
+      squash = .27;
+    }
+  }
+  // Keep both flights free of machines and pickups. Even the longest
+  // shard arc clears before the deck moves. No course RNG is consumed.
+  const row = reversalRows[nextMachine];
+  if (!row || t < row[0]-2) return;
+  const [at,kind] = row, d = dist+(at-t)*speed;
+  if (kind === 'lane') guideLane = guideLane ? 0 : reversalRandom()<.5 ? -1 : 1;
+  for (let l=-1;l<=1;l++) {
+    if (kind !== 'lane') place(kind,l,d);
+    else if (l !== guideLane) place('block',l,d);
+  }
+  if (kind === 'low') {
+    jumpTrail(guideLane,d,elapsed,dist,speed,true);
+  } else {
+    for (let i=-2;i<=2;i++) place('shard',guideLane,d+3*i,kind === 'high' ? .4 : .8);
+  }
+  if (nextMachine === 1) place(reversalRandom()<.5 ? 'magnet' : 'double',guideLane,d+24,.95);
+  nextMachine++;
+}
+
+function buildReversal() {
+  // Parent the entire collision space once, including the crash fragments
+  // and the instanced shadows. The two physical roads stay in world space.
+  surface.add(player,jets,shieldMesh,magnetRing,shell,wave,particles,recordLine,
+    wreck.group,gateLights,...batches);
+  scene.add(surface,gravityTunnel);
+  const aqua = signals.runner;
+  const bay = assembly((plate,add) => {
+    // A twelve-metre bay with chamfered corner braces and inset lights.
+    plate(0,CEILING+.14,0,8,.28,12,rubber);
+    for (const s of [-1,1]) {
+      plate(3.9*s,CEILING-.08,0,.16,.16,12,aqua,0,1.65);
+      for (let i=-4;i<=4;i+=4) plate(1.2*s,CEILING-.015,i,.105,.03,1.8,alloy,0,.94);
+      plate(6.45*s,6,0,.26,12,12,iron);
+      plate(6.25*s,6,0,.2,3.4,11.6,rubber);
+      plate(6.1*s,6,0,.15,.055,12,aqua,0,1.6);
+      plate(6*s,6,0,.58,12,.75,steel);
+      plate(5.68*s,6,.1,.16,5,.82,rubber);
+      for (let j=-1;j<=1;j++) plate(5.64*s,6+j*.47,.55,.22,.24,.12,enamel,0,1.6);
+      for (const k of [-1,1]) {
+        const tint = k>0 ? aqua : amber;
+        plate(5.15*s,6+5.95*k,0,2.3,.18,12,steel);
+        plate(4.45*s,6+5.82*k,0,.4,.14,10.8,tint,0,.67);
+        const brace = (z,w,d,c,p) => add(new THREE.BoxGeometry(w,3.05,d)
+          .rotateZ(s*k*Math.PI/4).translate(s*5,6+4.93*k,z),c,p);
+        brace(0,.48,.87,iron);
+        brace(.47,.09,.08,tint,2.3);
+        plate(6.12*s,6+3.85*k,0,.26,.17,9,tint,0,1.3);
+      }
+    }
+  });
+  ribs = dynamicInstances(bay,painted,20);
+  field = dynamicInstances(new THREE.OctahedronGeometry(.145),
+    new THREE.MeshBasicMaterial({color:aqua.clone().multiplyScalar(2.5)}),54);
+  const pad = assembly((plate,add) => {
+    for (let l=-1;l<=1;l++) for (const s of [-1,1]) {
+      plate(l*LANE+s,0,0,.09,.04,5,aqua,0,2);
+      for (let i=-1;i<=1;i++) add(new THREE.BoxGeometry(.9,.05,.29)
+        .rotateY(-s*.58).translate(l*LANE+s*.39,0,i*1.45),enamel,2);
+    }
+  });
+  landing = new THREE.Mesh(pad,painted);
+  gravityTunnel.add(ribs,field,landing);
+  gravityTunnel.visible = false;
+}
+
+function positionSurface(blend,cy) {
+  const roll = prefs.camera === 'Directed' && !director.fixed;
+  // Rotate about the chassis rather than the road edge. With a steady
+  // horizon reflect only height, preserving left and right in every view.
+  const angle = roll ? Math.PI*blend : 0;
+  const sign = !roll && blend>=.5 ? -1 : 1;
+  surface.rotation.z = angle;
+  surface.scale.y = sign;
+  surface.position.set(Math.sin(angle)*sign*cy,
+    cy+(CEILING-2*cy)*blend - Math.sin(angle)*px - Math.cos(angle)*sign*cy,0);
+  surface.updateWorldMatrix(false,false);
+  runnerWorld.copy(player.position).applyMatrix4(surface.matrixWorld);
+}
+
+function drawReversal(t,cy,blend) {
+  const roll = prefs.camera === 'Directed' && !director.fixed;
+  const flying = blend>0 && blend<1;
+  const near = (t-.5)*46, far = near-111*12;
+  gravityTunnel.visible = near > -180 && far < 36;
+  const hud = $('gravity');
+  const teach = !wreck.group.visible && t>=0 &&
+    (t<8.5 || (t>=10 && t<12) || (t>=DESCEND-1 && t<DESCEND+FLIGHT+1));
+  if (hud.hidden === teach) hud.hidden = !teach;
+  if (!gravityTunnel.visible) return;
+  if (!hud.hidden) {
+    const title = t<ASCEND+FLIGHT ? '13  /  REVERSAL' : t<DESCEND ? 'CEILING' : 'FLOOR';
+    const hint = t<ASCEND+FLIGHT || (t>=DESCEND-1 && t<DESCEND+FLIGHT) ? 'AUTO TRANSFER' :
+      t<6.2 ? 'JUMP AWAY FROM DECK' : t<8.45 ? 'SLIDE ALONG DECK' : 'FOLLOW THE GOLD';
+    hud.classList.toggle('below',!roll && blend>.5);
+    if ($('gravity-title').textContent!==title) $('gravity-title').textContent = title;
+    if ($('gravity-hint').textContent!==hint) $('gravity-hint').textContent = hint;
+  }
+  ribs.count = field.count = 0;
+  for (let z=near-6-Math.max(0,Math.floor((near-36)/12))*12;z>far && z>-190;z-=12)
+    placeInstance(ribs,0,0,z);
+  uploadInstances(ribs);
+  const start = t < ASCEND+FLIGHT+1 ? ASCEND : DESCEND;
+  landing.visible = t >= start-1.7 && t < start+FLIGHT+.2;
+  if (landing.visible) {
+    landing.position.set(0,start===ASCEND ? CEILING-.055 : .055,(t-start-FLIGHT)*46);
+    for (let i=1;i<=27;i++) {
+      const u = start + FLIGHT*i/28;
+      if (t >= u) continue;
+      const y = .2+(CEILING-.4)*gravityBlend(u);
+      for (const s of [-1,1]) placeInstance(field,s*3.84,y,(t-u)*46);
+    }
+  }
+  uploadInstances(field);
+  if (near>0 && far<0) {
+    runway.visible = wind.visible = false;
+    scene.fog.color.lerp(tunnelFog,.88);
+    if (flying) recordLine.visible = false;
+    if (!flying && !wreck.group.visible) {
+      beam.set(px,cy,1);
+      headlights.visible = true;
+    }
+  }
 }
 
 function buildRunner() {
@@ -2331,7 +2495,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < PHANTOM_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < REVERSAL_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -2344,7 +2508,8 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   if (gateLights.visible) uploadPrefix(gateLights.instanceColor,gateLights.count);
   // Muffle a pass as the walls close in. On exit trainPass seeks into
   // the same moving train while its sound rises through the opening.
-  const openness = tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
+  const openness = elapsed>=PHANTOM_END && elapsed<REVERSAL_END ? 0 :
+    tunnel ? 1-rise(dist-tunnel.entry,-10,9)*(1-rise(dist-tunnel.exit,-14,7)) : 1;
   trains.visible = !still && openness > 0;
   if (!trains.visible) {
     if (mixer?.passes.size) {
@@ -2383,14 +2548,16 @@ let tunnel = null, nextTunnel = Infinity;
 // The acoustics settle over a longer interval than the visual exposure.
 // Position anchors both fades across pauses, slow frames and changes of pace.
 function tunnelDepth() {
+  const t = elapsed-PHANTOM_END;
+  if (t>=0 && t<30) return rise(t,.38,1.43)*(1-rise(t,28.53,29.58));
   if (!tunnel) return 0;
   return rise((dist-tunnel.entry)/speed,-.12,.93) *
     (1-rise((dist-tunnel.exit)/speed,-.93,.12));
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < PHANTOM_END) {
-    if (tier === FINAL_TIER) nextTunnel = PHANTOM_END;
+  if (elapsed >= ANOMALY_AT && elapsed < REVERSAL_END) {
+    if (tier === FINAL_TIER) nextTunnel = REVERSAL_END;
     return null;
   }
   if (railPickup) {
@@ -2632,7 +2799,7 @@ function buildTunnel() {
         float z = uv.y*18.;
         vec3 p = vec3(beam.x + position.x*(1.+z*.63),
           mix(beam.y,.035,uv.y),-.32-z);
-        gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
+        gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
       uniform vec3 beam;
@@ -2649,7 +2816,7 @@ function buildTunnel() {
   headlights = new THREE.Mesh(shaft,lamp);
   headlights.frustumCulled = false;
   headlights.visible = false;
-  tunnelShell.add(headlights);
+  surface.add(headlights);
   scene.add(tunnelShell);
 
   // Light the actual deck texture. A pair of overlapping lobes at the nose
@@ -3025,6 +3192,7 @@ function build() {
   particles.renderOrder = -1;
   scene.add(particles);
 
+  buildReversal();
   if (DARK) {
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
@@ -3119,7 +3287,7 @@ function makePickup(type) {
   const group = new THREE.Group();
   const core = new THREE.Mesh(geo[type], mat[type]);
   group.add(core, new THREE.Mesh(geo.halo, mat[type + 'Halo']));
-  scene.add(group);
+  surface.add(group);
   return group;
 }
 
@@ -3152,7 +3320,7 @@ function speedAt(seconds) {
   return 14 + Math.min(seconds,60)*.34 + Math.max(0,seconds-60)*.08;
 }
 
-function jumpTrail(laneIdx, barrier, time, distance, pace) {
+function jumpTrail(laneIdx, barrier, time, distance, pace, guaranteed=false) {
   // The row spawns well ahead of the cube. Estimate speed at the crossing
   // so takeoff and landing stay centred around the barrier as speed rises.
   const crossingSpeed = speedAt(time + (barrier - distance) / pace);
@@ -3160,10 +3328,11 @@ function jumpTrail(laneIdx, barrier, time, distance, pace) {
   // is at t * (JUMP_V - GRAVITY * (t + STEP) / 2), where t = n * STEP.
   const flight = 2 * JUMP_V / GRAVITY - STEP;
   const stride = crossingSpeed * flight / 4;
-  trail(laneIdx, barrier - 2 * stride, 5, stride, k => {
+  if (!guaranteed && random() > .65) return;
+  for (let k=0;k<=4;k++) {
     const t = k * flight / 4;
-    return STAND_H / 2 + GRAVITY * t * (flight - t) / 2;
-  });
+    place('shard',laneIdx,barrier+(k-2)*stride,STAND_H/2 + GRAVITY*t*(flight-t)/2);
+  }
 }
 
 function trail(laneIdx, from, n, step, yAt = () => 0.8) {
@@ -3210,8 +3379,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < PHANTOM_END-.2) {
-    nextRow = dist + (PHANTOM_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < REVERSAL_END-.2) {
+    nextRow = dist + (REVERSAL_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -3227,7 +3396,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= PHANTOM_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= REVERSAL_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -3262,6 +3431,8 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
+  nextMachine = 0;
+  $('gravity').hidden = true;
   tunnel = null;
   nextTunnel = Infinity;
   if (FIXED_SEED) {
@@ -3351,6 +3522,7 @@ function grabPower(type, x, y) {
 
 function levelUp(next) {
   tier = next;
+  if (LEVEL_START[next] === PHANTOM_END) startReversal();
   if (LEVEL_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -3668,7 +3840,7 @@ class CameraDirector {
     view.lookAt(this.aim);
   }
 
-  compose(time,anchor) {
+  compose(time,anchor,deck=0) {
     const o = this.sample(time);
     if (!o || this.fixed || prefs.camera !== 'Directed') return;
     const view = this.view, eye = view.position;
@@ -3690,7 +3862,7 @@ class CameraDirector {
     view.rotateX(o.tilt*rad);
     view.rotateZ(o.roll*rad);
     view.fov = THREE.MathUtils.clamp(view.fov+o.fov,35,105);
-    this.fit(anchor,protectRoad);
+    this.fit(anchor,protectRoad,deck);
   }
 
   // In camera space a point at depth d fits if |y| <= d*tan(fov/2).
@@ -3701,15 +3873,15 @@ class CameraDirector {
     return p.z+radius+half/slope;
   }
 
-  fit(anchor,protectRoad) {
+  fit(anchor,protectRoad,deck=0) {
     const view = this.view;
     view.updateMatrixWorld();
     const slope = Math.tan(view.fov*Math.PI/360)*.94;
     let extra = this.clearance(anchor.x,anchor.y,anchor.z,.88,slope);
     if (protectRoad) {
       for (let x=-3.9;x<=3.9;x+=7.8) {
-        extra = Math.max(extra,this.clearance(x,0,0,0,slope),
-          this.clearance(x,2.4,-24,0,slope));
+        extra = Math.max(extra,this.clearance(x,deck,0,0,slope),
+          this.clearance(x,deck ? deck-2.4 : 2.4,-24,0,slope));
       }
     }
     if (extra > 0) view.translateZ(extra);
@@ -3730,14 +3902,41 @@ function directCrossing() {
   ],{start:ANOMALY_AT-4.5,subject:player,returnTime:1.4});
 }
 
-function directCamera(dt,ride,surge,wipedOut) {
+function directCamera(dt,ride,surge,wipedOut,blend) {
   const moving = !director.fixed;
   director.chase(dt,ride,surge);
   if (wipedOut) {
     if (moving) crashCamera(director.aim.z);
     else if (reducedMotion.matches) camera.lookAt(px,wreck.y+.65,1.4);
+    // Crash shots are authored in the same deck-local space as debris.
+    if (blend===1) {
+      camera.position.applyMatrix4(surface.matrixWorld);
+      if (surface.scale.y<0) {
+        camera.quaternion.x *= -1;
+        camera.quaternion.z *= -1;
+      } else camera.quaternion.premultiply(surface.quaternion);
+    }
+    if (wreck.fromCue) {
+      const weight = 1-rise(wreck.time,0,.38);
+      camera.position.lerp(impactEye,weight);
+      camera.quaternion.slerp(impactRotation,weight);
+    }
   } else {
-    director.compose(elapsed,player.position);
+    const t = elapsed-PHANTOM_END;
+    if (t>0 && t<30) {
+      // Keep portrait cameras inside the vault. Follow the surface even
+      // when the player has opted out of the director's roll.
+      const eye = camera.position, aim = director.aim;
+      const limit = rise(t,0,1)*(1-rise(t,28.5,29.5));
+      eye.y = THREE.MathUtils.lerp(eye.y,Math.min(eye.y,5.4),limit);
+      const side = moving && prefs.camera === 'Directed' ? Math.cos(Math.PI*blend) : 1;
+      for (const point of [eye,aim]) {
+        point.x *= side;
+        point.y += (CEILING-2*point.y)*blend;
+      }
+      camera.lookAt(aim);
+    }
+    director.compose(elapsed,runnerWorld,blend>=.5 ? CEILING : 0);
     if (moving && kick > 0) {
       camera.position.x += kick*.38*Math.sin(elapsed*109);
       camera.position.y += kick*.56*Math.sin(elapsed*84);
@@ -3768,11 +3967,6 @@ function crashCamera(lookZ) {
     lerp(eye.y,THREE.MathUtils.clamp(y+shot.lift,.4,4.76),focus)+.14*recoil,lerp(eye.z,reach,focus));
   camera.lookAt(lerp(startX,face.position.x-side*.16,focus),lerp(startY,face.position.y,focus),face.position.z);
   camera.rotateZ(side*(focus*shot.bank+recoil*.024));
-  if (wreck.fromCue) {
-    const blend = 1-rise(time,0,.38);
-    camera.position.lerp(impactEye,blend);
-    camera.quaternion.slerp(impactRotation,blend);
-  }
 }
 
 const impactEye = new THREE.Vector3(), impactRotation = new THREE.Quaternion();
@@ -3902,6 +4096,7 @@ function update(dt) {
   const h = slideTimer > 0 ? SLIDE_H : STAND_H;
 
   updatePhantoms();
+  updateReversal(elapsed-PHANTOM_END,dt);
   while (nextRow - dist < SPAWN_AHEAD) spawnPattern(nextRow);
 
   // Only the magnet reaches beyond one metre. Skip distant hit tests and
@@ -3985,7 +4180,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= PHANTOM_END) {
+    if (crossing < -5.65 || elapsed >= REVERSAL_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -3998,6 +4193,7 @@ const timedPowers = TIMED.map(type => {
 });
 
 function draw(dt) {
+  const gravity = gravityBlend(elapsed-PHANTOM_END);
   const still = reducedMotion.matches;
   const playing = state === 'playing';
   const running = playing || state === 'title' || state === 'over';
@@ -4189,11 +4385,12 @@ function draw(dt) {
     bar.style.transform = `scaleX(${left/POWER_TIME[type]})`;
   }
 
+  const transferring = gravity>0 && gravity<1;
   drawPhantoms(still);
   let lastPress = null, lastTrail = -1;
   if (!wipedOut) {
     if (ride === 1) shadow(px,0,1.35,1.8,ROOF);
-    if (!ride) {
+    if (!ride && !transferring) {
       shadow(px-.15,0,1.68*sx+.18*py,1.86*sx+.18*py);
       spill(px,-.18,signals.runner,2.55,2.12);
     }
@@ -4242,7 +4439,8 @@ function draw(dt) {
   const crossing = elapsed-ANOMALY_AT;
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
     rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
-  directCamera(dt,ride,surge,wipedOut);
+  positionSurface(gravity,cy);
+  directCamera(dt,ride,surge,wipedOut,gravity);
   drawSpeed(playing && !still,surge);
   if (elapsed >= ANOMALY_AT && elapsed < PHANTOM_END)
     runway.material.opacity *= 1-.68*rise(crossing,3,4)*(1-rise(elapsed,PHANTOM_END-4,PHANTOM_END));
@@ -4270,6 +4468,7 @@ function draw(dt) {
 
   drawTunnel(cy,wipedOut,camera.position.y);
   drawAnomaly(crossing,still);
+  drawReversal(elapsed-PHANTOM_END,cy,gravity);
 }
 
 // =============================================================================
@@ -4512,9 +4711,9 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  if (FIXED_SEED && (phase === 'anomaly' || phase === 'echo')) {
-    elapsed = phase === 'echo' ? ECHO_AT-2 : ANOMALY_AT-6;
-    tier = phase === 'echo' ? MAX_HEAT+1 : MAX_HEAT;
+  if (FIXED_SEED && (phase === 'anomaly' || phase === 'echo' || phase === 'reversal')) {
+    tier = phase === 'reversal' ? MAX_HEAT+2 : phase === 'echo' ? MAX_HEAT+1 : MAX_HEAT;
+    elapsed = LEVEL_START[tier+1]-(phase === 'anomaly' ? 6 : 2);
     heat = MAX_HEAT;
     tierCol.copy(tierColors[tier]);
     speed = speedAt(elapsed);
