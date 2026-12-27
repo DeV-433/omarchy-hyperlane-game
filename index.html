@@ -88,6 +88,8 @@
   #powers b { position:absolute; inset:auto 0 0; height:2px; background:color-mix(in srgb,currentColor 25%,transparent); }
   #powers i { display:block; height:100%; background:currentColor; transform-origin:left; }
   #powers small { font:inherit; color:white; min-width:2ch; text-align:right; }
+  #counter { color:#70f9ff; letter-spacing:.09em; }
+  #counter b { height:4px; }
   #p-double small { min-width:3ch; }
   #powers .ending { background:linear-gradient(105deg,#5f1633,#130920f2); }
   #powers .ending b { color:#ff6c85; }
@@ -329,6 +331,10 @@
 <div id="banner"></div>
 <div id="jump-cue" hidden>JUMP</div>
 <div id="powers">
+  <div id="counter" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0 18 10 10 20 2 10ZM10 4 5 10 10 16 15 10Z" fill-rule="evenodd"/></svg>
+    <span id="charge-count"></span><b><i></i></b>
+  </div>
   <div id="p-shield" class="shield" hidden>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M10 1 18 4V9Q18 15 10 19Q2 15 2 9V4ZM10 4 5 6V9Q5 13 10 16Z"/></svg>
     SHIELD
@@ -948,14 +954,15 @@ const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdri
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
 const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
 const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35, REFLECTION_END = FREEFALL_END + 35;
-const PARADOX_END = REFLECTION_END + 35;
-const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END];
+const PARADOX_END = REFLECTION_END + 35, PURSUIT_END = PARADOX_END + 40;
+const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END,REFLECTION_END,PARADOX_END];
 const FINAL_TIER = STAGE_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
   mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6),
-  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64), mix('orange','#ff9745',.8)
+  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64), mix('orange','#ff9745',.8),
+  mix('magenta','#994bff',.78)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1266,7 +1273,7 @@ const painted = new THREE.MeshBasicMaterial({vertexColors:true});
 const iron = '#242944', steel = '#576189', alloy = '#9caace', rubber = '#090d21';
 const enamel = '#f1f7ff', amber = '#ffae2c';
 const signals = {
-  charge:mix('red','#ff103c',.9), block:mix('red','#ff153c',.79), low:mix('orange','#ff9200',.84),
+  strike:mix('red','#ff103c',.9), charge:mix('red','#ff103c',.9), block:mix('red','#ff153c',.79), low:mix('orange','#ff9200',.84),
   high:mix('magenta','#ec29ff',.82), runner:mix('cyan','#23faff',.85)
 };
 function indexedGeometry(positions,indices,{uv,color,normal}) {
@@ -1915,14 +1922,14 @@ const faultPattern = [
 const faults = [];
 let nextFault, falling, rescueEnd, fractures, launchPads, pylons;
 
-function startFaultLine() {
+function planFractures(start,pattern) {
   cuts.length = faults.length = nextFault = 0;
   const rng = randomStream(_seed ^ 0xfee156);
-  const entry = dist-(elapsed-POLARITY_END)*speed;
+  const entry = dist-(elapsed-start)*speed;
   // Semi-implicit integration lands on the first tick at or after this root.
   const flight = flightTime();
   let path = 0, jumps = 0;
-  for (const [at,kind] of faultPattern) {
+  for (const [at,kind] of pattern) {
     const centre = entry+speed*at;
     if (kind==='centre' || kind==='edge') path = rng()<.5 ? -1 : 1;
     if (kind==='sides') path = 0;
@@ -1942,6 +1949,10 @@ function startFaultLine() {
       cuts.push({from,to,lane,event});
     }
   }
+}
+
+function startFaultLine() {
+  planFractures(POLARITY_END,faultPattern);
   director.play([{at:1.75,lift:2.1,back:1.1,tilt:-4},{at:4.75,lift:2.1,back:1.1,tilt:-4}],
     {start:POLARITY_END,returnTime:1.2});
 }
@@ -1974,7 +1985,7 @@ function missingDeck(x,d) {
     const pad = ferryAt(d);
     return pad && Math.abs(x-ferryX(pad,dist))<=1.3 ? null : voidSpan;
   }
-  if (elapsed<POLARITY_END || elapsed>=FAULT_END) return null;
+  if (!fracturing()) return null;
   const lane = Math.round(x/LANE);
   return cuts.find(c=>c.lane===lane && d>=c.from && d<c.to &&
     (c.event.stage==='falling' || c.event.stage==='gone'));
@@ -2057,7 +2068,7 @@ const chunkSize = new THREE.Vector3();
 
 function drawFaults() {
   fractures.count = launchPads.count = pylons.count = 0;
-  if (elapsed>=POLARITY_END && elapsed<FAULT_END) {
+  if (fracturing()) {
     for (let z=dist%16+16;z>-190;z-=16) placeInstance(pylons,0,0,z);
     for (const event of faults) {
       if (event.kind!=='jump' || event.stage==='solid') continue;
@@ -2481,6 +2492,251 @@ function renderReflection() {
   }
 }
 
+// Pursuit. Aim follows the live lane until lock. The red strip, impact
+// and escape trail all use the same frozen lane and arrival distance.
+const salvos = [
+  [6.25,'laser'], [10.5,'laser'], [15,'arm'],
+  [26.5,'laser'], [30.15,'laser'], [33.8,'laser']
+];
+const pursuitBreaks = [[19,'jump'],[22.25,'jump']];
+const LOCK_TIME = 1.15, AIM_TIME = 2.65, CAPACITY = 8;
+const hunter = {origin:new THREE.Vector3()};
+let drone, unstable, hunterRandom;
+
+function resetHunter() {
+  Object.assign(hunter,{next:0,attack:null,charge:0,hits:0,shot:-Infinity,pending:false});
+  drone.group.visible = false;
+  $('counter').hidden = true;
+}
+
+function startPursuit() {
+  resetHunter();
+  hunterRandom = randomStream(_seed ^ 0x19ca7);
+  planFractures(PARADOX_END,pursuitBreaks);
+  director.play([{at:1.4,side:-1.35,back:2.4,lift:1.1,tilt:4,fov:4}],
+    {start:PARADOX_END,returnTime:1.55});
+}
+
+function capacitorTrail(path,d) {
+  for (let i=0;i<3;i++) place('shard',path,d+4*i,.8).unstable = true;
+}
+
+function counterattack() {
+  if (++hunter.charge < CAPACITY) return;
+  hunter.charge = 0;
+  hunter.pending = true;
+  hunter.shot = elapsed;
+  hunter.origin.set(px,py+.68,0);
+  effect('magnet',1.35);
+  flashWave(signals.runner);
+}
+
+function updatePursuit(t,dt) {
+  if (t<0 || t>=40) return;
+  if (t>=24 && t-dt<24) cuts.length = faults.length = nextFault = 0;
+  if (t>=36.7 && t-dt<36.7) {
+    director.play([{at:1.5,back:2.2,lift:.6,tilt:5,fov:4}],
+      {start:PARADOX_END+36.7,returnTime:1.35});
+  }
+  const row = salvos[hunter.next];
+  if (!hunter.attack && row && t>=row[0]-AIM_TIME) {
+    hunter.attack = {at:row[0],arm:row[1]==='arm',locked:false,fired:false};
+    effect('tick',.76);
+  }
+  const a = hunter.attack;
+  if (a) {
+    const left = a.at-t;
+    if (!a.locked) {
+      a.target = lane;
+      if (left<=LOCK_TIME) {
+        a.locked = true;
+        a.escape = lane ? 0 : hunterRandom()<.5 ? -1 : 1;
+        const d = dist+speed*left;
+        place('strike',a.target,d);
+        capacitorTrail(a.escape,d+8);
+        effect('tick',1.68,a.target*.6);
+      }
+    }
+    if (!a.fired && left<=0) {
+      a.fired = true;
+      impulse(.16,.48);
+      emit(a.target*LANE,.12,0,signals.charge,42,6,3,.45);
+      effect('smash',a.arm ? .66 : 1.3,a.target*.6);
+    }
+    if (left<-.63) {
+      hunter.attack = null;
+      hunter.next++;
+    }
+  }
+  // A final catch-up trail can complete a shot even after a missed dodge reward.
+  if (t>=34.6 && t-dt<34.6) capacitorTrail(0,dist+speed*(36.4-t));
+  const flight = elapsed-hunter.shot;
+  if (hunter.pending && flight>=.32) {
+    hunter.pending = false;
+    const joint = hunterJoint(hunter.hits);
+    hunter.hits++;
+    emit(joint.x,joint.y,joint.z,signals.runner,70,8,2,.65);
+    effect('bonus',1.3);
+  }
+}
+
+function buildHunter() {
+  const group = new THREE.Group();
+  const part = (geometry,material=painted,parent=group) => {
+    const mesh = new THREE.Mesh(geometry,material);
+    parent.add(mesh);
+    return mesh;
+  };
+  const red = signals.charge, cyan = signals.runner;
+  // A swept silhouette with a recessed red optic, two outboard engines
+  // and exposed blue couplings. The gun tracks independently of the hull.
+  const hull = part(assembly((plate,add)=>{
+    plate(0,0,0,4,2.4,2.6,iron,.65);
+    plate(0,.32,1.14,3.64,1.47,.74,steel,.42);
+    plate(0,.17,1.59,3.35,.97,.35,rubber,.35);
+    plate(0,-.8,1.18,1.54,.74,.85,rubber,.25);
+    for (let i=-2;i<=2;i++) plate(.22*i,-.86,1.63,.09,.28,.04,red,0,2.4);
+    for (const s of [-1,1]) {
+      const fin = (x,y,z,w,h,d,c,k) =>
+        add(new THREE.BoxGeometry(w,h,d).rotateZ(s*.42).translate(s*x,y,z),c,k);
+      fin(3.7,1,-.45,5,1.05,1.35,iron);
+      fin(4.4,1.54,.27,3.5,.24,.19,steel);
+      fin(4.4,1.33,.31,3.5,.078,.15,red,3);
+      fin(4.45,.18,-.62,3.7,.26,.7,rubber);
+      plate(4.25*s,.45,0,1.15,2.45,1.55,steel,.31);
+      plate(4.25*s,.43,.8,.92,1.99,.22,rubber,.21);
+      for (let j=-2;j<=2;j++) plate(4.25*s,.43+.3*j,.93,.56,.09,.06,amber,0,2);
+      plate(4.25*s,-.85,0,.82,.23,1,red,.08,3);
+      fin(1.05,.18,1.8,1.11,.18,.08,red,3);
+      plate(2.42*s,.23,.24,1.33,1.33,1.3,iron,.36);
+      plate(2.42*s,.23,.94,1.13,1.13,.22,rubber,.3);
+      for (let j=0;j<3;j++) fin(2.18+j*.72,1.25+j*.33,-.4,.2,1.2,.6,alloy);
+    }
+  }));
+  const optic = part(new THREE.IcosahedronGeometry(.42,1),glowMat(red,3),hull);
+  const ring = new THREE.TorusGeometry(.43,.085,6,12);
+  const joints = [-1,1].map(s=>{
+    const socket = part(ring,glowMat(cyan,2),hull);
+    socket.position.set(s*2.42,.23,1.09);
+    return socket;
+  });
+  const rod = new THREE.BoxGeometry(1,1,1);
+  const link = color=>part(rod,new THREE.MeshBasicMaterial({color}));
+  const laser = link(red), reply = link(cyan.clone().multiplyScalar(3));
+  const marker = part(assembly((plate,add)=>{
+    for (const s of [-1,1]) {
+      plate(s*1.09,.05,-7,.09,.045,18,enamel,0,2.4);
+      for (let j=0;j<6;j++) add(new THREE.BoxGeometry(.78,.05,.22)
+        .rotateY(-s*.48).translate(.59*s,.065,1-j*2.9),enamel,2);
+    }
+    add(new THREE.TorusGeometry(.88,.055,5,20).rotateX(Math.PI/2).translate(0,.07,-1.4),enamel,3);
+  }),painted.clone());
+  const wash = part(new THREE.PlaneGeometry(2.25,18).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false}),marker);
+  wash.position.set(0,.04,-7);
+  const hammer = part(assembly(plate=>{
+    plate(0,0,0,2,1.85,1.9,iron,.24);
+    plate(0,1.35,0,1.26,1.45,1.28,steel,.16);
+    for (let j=-1;j<=1;j++) plate(0,j*.44,.97,1.68,.14,.05,red,0,2);
+    plate(0,-.87,0,2.1,.22,2,amber,.06,2);
+    plate(0,1.65,.68,1.2,.26,.12,amber,0,2);
+  }));
+  const upper = link(steel), fore = link(alloy);
+  const pivot = part(new THREE.IcosahedronGeometry(.76,0),glowMat(amber,1.3));
+  drone = {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot};
+  scene.add(group);
+  unstable = batch(assembly((plate,add)=>{
+    add(new THREE.OctahedronGeometry(.41),cyan,2.8);
+    for (const s of [-1,1]) plate(s*.37,0,0,.085,.47,.09,enamel,0,3);
+    add(new THREE.TorusGeometry(.5,.036,5,4),cyan,2);
+  }),6);
+}
+
+const hunterAim = new THREE.Vector3(), jointPoint = new THREE.Vector3();
+function hunterJoint(index) {
+  return jointPoint.copy(drone.joints[index%2].position).add(drone.hull.position);
+}
+
+function connectPart(mesh,from,to,width) {
+  mesh.position.lerpVectors(from,to,.5);
+  mesh.scale.set(width,width,from.distanceTo(to));
+  mesh.lookAt(to);
+}
+
+function drawHunter(t,still) {
+  const {group,hull,optic,joints,laser,reply,marker,wash,hammer,upper,fore,pivot} = drone;
+  const active = t>=0 && t<40;
+  if (group.visible!==active) {
+    group.visible = active;
+    $('counter').hidden = !active;
+  }
+  if (!active) return;
+  const a = hunter.attack, flight = elapsed-hunter.shot;
+  const impact = flight>=.32 ? 1-rise(flight,.32,.85) : 0;
+  const side = hunter.next%2 ? -1 : 1;
+  const shift = !a || still ? 0 : side*rise(t-a.at,-AIM_TIME,-LOCK_TIME)*(1-rise(t-a.at,.1,.63));
+  const reveal = still ? 1 : rise(t,0,2.6);
+  const close = still ? 0 : rise(t,36.7,39.6);
+  hull.position.set(6.8*(1-reveal)+3.9*shift,6.45+(still ? 0 : .28*Math.sin(t*3)+impact)+
+    11*rise(close,.45,1),-19-22*(1-reveal)+20*close);
+  optic.position.set((a ? a.target : lane)*.45,.14,1.9);
+  for (const [i,joint] of joints.entries()) joint.visible = i>=hunter.hits;
+  reply.visible = flight<.32;
+  if (reply.visible) {
+    const end = hunterJoint(hunter.hits);
+    hunterAim.lerpVectors(hunter.origin,end,Math.min(1,flight/.22));
+    connectPart(reply,hunter.origin,hunterAim,.15);
+  }
+  const meter = $('counter');
+  const firing = flight<.92;
+  meter.querySelector('i').style.transform = 'scaleX('+(firing ? 1 : hunter.charge/CAPACITY)+')';
+  const label = firing ? 'COUNTERSTRIKE' : 'COUNTER  '+hunter.charge+' / '+CAPACITY;
+  if ($('charge-count').textContent!==label) $('charge-count').textContent = label;
+  marker.visible = !!a;
+  laser.visible = !!a && !a.arm;
+  upper.visible = fore.visible = hammer.visible = pivot.visible = !!a?.arm && a.locked;
+  if (!a) {
+    if (t<3.4) gravityHint('19  /  PURSUIT','COLLECT CYAN SHARDS TO FIRE',false);
+    else if (t>35 && t<36.25) gravityHint('RECHARGE','CENTRE LANE',false);
+    else if (t>37.4) gravityHint('HUNTER','CLOSING IN',false);
+    return;
+  }
+  const x = a.target*LANE, since = t-a.at;
+  const pulse = a.fired ? 1-rise(since,.08,.36) : 0;
+  const tint = a.locked ? signals.charge : splitGold;
+  marker.visible = since<.24;
+  marker.position.x = x;
+  marker.material.color.copy(tint);
+  wash.material.color.copy(tint);
+  wash.material.opacity = (a.locked ? .38 : .14)+pulse*.36;
+  if (!a.fired) {
+    const warning = a.locked ? 'LOCKED' : 'TRACKING';
+    gravityHint(a.arm ? 'ARM '+warning : warning,
+      !a.locked ? 'WAIT FOR LOCK' : lane===a.target ? 'CHANGE LANE' : 'HOLD LANE',false);
+  }
+  hunterAim.set(x,.1,-1.4);
+  if (laser.visible) {
+    laser.visible = since<.36;
+    laser.material.color.copy(tint).multiplyScalar(2+pulse*3);
+    connectPart(laser,jointPoint.copy(hull.position).add(optic.position),hunterAim,
+      (a.locked ? .068 : .026)+pulse*.46);
+  } else if (hammer.visible) {
+    const reach = rise(since,-LOCK_TIME,-.44)*(1-rise(since,.19,.63));
+    const strike = rise(since,-.25,0)*(1-rise(since,.05,.38));
+    pivot.position.lerpVectors(hull.position,hunterAim,.55*reach);
+    pivot.position.y = 6.3;
+    hammer.position.lerpVectors(hull.position,hunterAim,reach);
+    hammer.position.y = 5.1-4.1*strike;
+    connectPart(upper,hull.position,pivot.position,.62);
+    connectPart(fore,pivot.position,hammer.position,.47);
+  }
+}
+
+function fracturing() {
+  const t = elapsed-PARADOX_END;
+  return (elapsed>=POLARITY_END && elapsed<FAULT_END) || (t>14.5 && t<24);
+}
+
 function buildPanels() {
   const tile = assembly(plate => {
     plate(0,-.39,0,LANE,.58,1,iron);
@@ -2511,9 +2767,10 @@ function panelStrip(l,from,to) {
 
 function drawPanels() {
   drawFaults();
-  const broken = elapsed>=POLARITY_END && elapsed<FREEFALL_END || cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
+  const broken = fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END) || cuts.some(c=>c.from<dist+180 && c.to>dist-DECK_BACK);
   track.visible = rails.visible = dashes.visible = !broken;
-  ground.position.y = broken ? -28 : -.02;
+  const t = elapsed-PARADOX_END;
+  ground.position.y = !broken ? -.02 : t<0 ? -28 : -.02-28*rise(t,14.5,16)*(1-rise(t,23,24));
   panels.visible = lips.visible = broken;
   uploadInstances(pylons);
   if (!broken) {
@@ -3273,7 +3530,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < PARADOX_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < PURSUIT_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -3334,8 +3591,8 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < PARADOX_END) {
-    if (tier === FINAL_TIER) nextTunnel = PARADOX_END;
+  if (elapsed >= ANOMALY_AT && elapsed < PURSUIT_END) {
+    if (tier === FINAL_TIER) nextTunnel = PURSUIT_END;
     return null;
   }
   if (railPickup) {
@@ -3970,6 +4227,7 @@ function build() {
   particles.renderOrder = -1;
   scene.add(particles);
 
+  buildHunter();
   buildReflection();
   buildReversal();
   buildFork();
@@ -4094,7 +4352,7 @@ function place(type, laneIdx, d, y = 0) {
 }
 
 // Hit boxes: x half-width, z half-depth, bottom, top.
-const HIT = { charge:[1.05,1.8,0,.6], block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
+const HIT = { strike:[1.05,.55,0,6], charge:[1.05,1.8,0,.6], block: [0.95, 0.5, 0, 2.4], low: [1.05, 0.25, 0, 0.7], high: [1.05, 0.22, 0.975, 1.525] };
 
 function speedAt(seconds) {
   // Keep the original curve through stage 7, then gain 1.2 m/s per
@@ -4162,8 +4420,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < PARADOX_END-.2) {
-    nextRow = dist + (PARADOX_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < PURSUIT_END-.2) {
+    nextRow = dist + (PURSUIT_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -4179,7 +4437,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= PARADOX_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= PURSUIT_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -4214,6 +4472,7 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
+  resetHunter();
   hitTrack = 0;
   nextPair = Infinity; // Practice can begin in the previous stage’s exit.
   turnRoad(0);
@@ -4322,6 +4581,7 @@ function stageUp(next) {
   if (STAGE_START[next] === FAULT_END) startFreefall();
   if (STAGE_START[next] === FREEFALL_END) startReflection();
   if (STAGE_START[next] === REFLECTION_END) startParadox();
+  if (STAGE_START[next] === PARADOX_END) startPursuit();
   if (STAGE_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -4916,8 +5176,9 @@ function update(dt) {
   updatePolarity(elapsed-REVERSAL_END,dt);
   updateReflection(elapsed-FREEFALL_END);
   updateParadox(elapsed-REFLECTION_END,dt);
-  if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) {
-    if (elapsed<FAULT_END) updateFaults();
+  updatePursuit(elapsed-PARADOX_END,dt);
+  if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) {
+    if (fracturing()) updateFaults();
     else updateFreefall();
     const gap = grounded && missingDeck(px,dist);
     if (gap) {
@@ -4943,6 +5204,7 @@ function update(dt) {
     }
     const range = o.type === 'charge' ? HIT.charge[1]+.4 : 1;
     if (o.training || z >= range || z <= -22 || !!o.railTime !== (power.rail > 0)) continue;
+    if (o.type==='strike' && z<0) continue; // The locked lane stays safe until fire.
     if (o.type === 'shard') {
       if (power.magnet > 0) {
         pull ||= 1-Math.exp(-9*dt);
@@ -4952,11 +5214,12 @@ function update(dt) {
       if (Math.abs(o.x - px) < 1.0 && Math.abs(z) < 0.9 && o.y > py - 0.4 && o.y < py + h + 0.4) {
         o.gone = dirty = true;
         chargeFlash = Math.max(chargeFlash,.28);
+        if (o.unstable) counterattack();
         shards++; combo++; comboTimer = 0.7;
         if (combo === 3) glareTime = .32;
         score += (o.railTime ? 75 : 25) * mult;
         effect('shard',1 + .065*Math.min(combo-1,9),o.railTime ? 0 : .22*o.x/LANE);
-        emit(o.x, o.y + (o.railTime ? ROOF : 0), 0, o.railTime ? 'magenta' : 'yellow', 14, 4, 1, 0.45);
+        emit(o.x, o.y + (o.railTime ? ROOF : 0), 0, o.unstable ? signals.runner : o.railTime ? 'magenta' : 'yellow', 14, 4, 1, 0.45);
         if (!reducedMotion.matches) {
           scorePulse?.cancel();
           scorePulse = $('score').animate([{transform:'scale(1.25)'},{transform:'scale(1)'}],220);
@@ -5013,7 +5276,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= PARADOX_END) {
+    if (crossing < -5.65 || elapsed >= PURSUIT_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -5240,7 +5503,7 @@ function draw(dt) {
   } else if (!falling) drawWreck();
   for (const o of live) {
     const z = dist - o.d;
-    if (o.type === 'charge' || dist<o.revealAt) continue;
+    if (o.type === 'charge' || o.type==='strike' || dist<o.revealAt) continue;
     if (!o.track && !o.railTime && z > -48 && !missingDeck(o.x,o.d)) {
       if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12);
       else shadow(o.x-.16,z-.22,.85,.82);
@@ -5265,7 +5528,8 @@ function draw(dt) {
       }
       // Leave room for the .38 tip even on slide trails and magnet pulls.
       const y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
-      if (o.railTime) gems.setMatrixAt(gems.count++,shardTransform.setPosition(o.x,ROOF+y,z));
+      if (o.unstable) unstable.setMatrixAt(unstable.count++,shardTransform.setPosition(o.x,y,z));
+      else if (o.railTime) gems.setMatrixAt(gems.count++,shardTransform.setPosition(o.x,ROOF+y,z));
       else shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
     } else {
       const scale = 1 + .15 * Math.sin(now * 8);
@@ -5322,6 +5586,7 @@ function draw(dt) {
   drawReversal(elapsed-PHANTOM_END,cy,gravity);
   drawPanels();
   drawFreefall();
+  drawHunter(elapsed-PARADOX_END,still);
   const twinTime = elapsed-FREEFALL_END;
   if (splitSize) {
     edgeMotion.z = 0;
@@ -5575,7 +5840,7 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox'].indexOf(phase);
+  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection','paradox','pursuit'].indexOf(phase);
   if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
     elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);

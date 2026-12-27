@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
-From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. Tunnels can return at random intervals after the Stage 12 encounter.
+From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. Random tunnels resume after Pursuit ends at 8 minutes 50 seconds.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -73,7 +73,7 @@ Choose **Camera** in Settings with <kbd>C</kbd>. Use Left or Right to cycle view
 
 | Mode | What you see |
 |---|---|
-| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. In Reversal the camera rolls 180° with the cube. |
+| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. In Reversal the camera rolls 180° with the cube. Paradox banks the amber view while the road turns. Pursuit pulls back for the Hunter’s approach. |
 | **Chase** | The familiar lane and jump tracking, speed zoom, impacts and crash shots. Skips scripted angles. |
 | **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows transfers to the train and ceiling with a steady horizon. |
 
@@ -133,6 +133,7 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 | Stage 16 · Freefall | `index.html#seed=45&phase=freefall` | 2 seconds |
 | Stage 17 · Reflection | `index.html#seed=45&phase=reflection` | 2 seconds |
 | Stage 18 · Paradox | `index.html#seed=45&phase=paradox` | 2 seconds |
+| Stage 19 · Pursuit | `index.html#seed=45&phase=pursuit` | 2 seconds |
 
 ### Obstacles
 
@@ -181,9 +182,9 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Stages
 
-| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s | 420 s | 455 s |
+| Stage | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s | 260 s | 290 s | 320 s | 350 s | 385 s | 420 s | 455 s | 490 s |
 
 **Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The eclipse remains over the city as the Phantom arrives. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
@@ -203,7 +204,9 @@ In Directed mode the camera rolls with you. Chase, Fixed and reduced motion keep
 
 **Stage 17 · Reflection** — At 7 minutes the road splits into two views. One set of controls moves both cubes. Find the lane that’s clear on both tracks. At later forks the gold shards appear only after you pass the blockers. Each shard counts once, and one Shield protects both cubes if they collide at the same time.
 
-**Stage 18 · Paradox** — At 7 minutes 35 seconds the amber road turns overhead. Jump to push both cubes away from their own road, or slide to hug both surfaces. At a fork the centre is blocked. Pick the side with the low hurdle and jump, or the side with the hanging press and slide. Return to the centre between forks. The roads reunite before endless running resumes at 8 minutes 10 seconds.
+**Stage 18 · Paradox** — At 7 minutes 35 seconds the amber road turns overhead. Jump to push both cubes away from their own road, or slide to hug both surfaces. At a fork the centre is blocked. Pick the side with the low hurdle and jump, or the side with the hanging press and slide. Return to the centre between forks. The roads reunite.
+
+**Stage 19 · Pursuit** — At 8 minutes 10 seconds the Hunter catches up. The amber sight follows your lane. Once it turns red, switch lanes and hold your new line until the shot or hammer lands. Jump both breaks in the road. Every eight cyan shards fire a counterattack at one of the Hunter’s joints. Gold shards and score multipliers leave the charge meter unchanged. The endless course resumes at 8 minutes 50 seconds.
 
 Each stage has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

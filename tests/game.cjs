@@ -1265,9 +1265,128 @@ function harness() {
       check(!splitSize && camera.layers.mask===1 && $('divider').hidden &&
         camera.aspect===innerWidth/innerHeight && reflectionTracks.every(r=>!r.edges.visible) &&
         state==='playing' && power.shield && lane===1 && grounded && speed===46 &&
-        live.some(o=>HIT[o.type]),'Paradox merge or fallback');
+        !live.some(o=>HIT[o.type]),'Paradox merge');
+      reach(36);
+      draw(1/60);
+      check(tier===18 && lane===1 && power.shield && drone.group.visible && !hunter.attack,'Pursuit handoff');
     }
     check(before===JSON.stringify(localStorage),'Paradox changed saves');
+  };
+  window.checkPursuit = () => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((PARADOX_END+t-elapsed)/STEP));
+    const move = l => { if (lane!==l) press(l>lane?'ArrowRight':'ArrowLeft'); };
+    const begin = () => {
+      startRound();
+      draw(0);
+      check(elapsed===488 && !hunter.attack && !hunter.charge && !hunter.hits && !hunter.pending &&
+        !drone.group.visible && $('counter').hidden && !cuts.length,'Hunter restart');
+      reach(1.4);
+      draw(1/60);
+      check(tier===18 && !splitSize && !tunnel && drone.group.visible && !$('counter').hidden &&
+        !hunter.attack && !live.length && faults.length===2,'Hunter reveal');
+      reach(4);
+      draw(1/60);
+      check(!director.shot && !hunter.attack.locked && drone.marker.visible &&
+        !live.some(o=>o.type==='strike'),'tracking');
+    };
+    begin();
+    move(1);
+    reach(4.8);
+    check(hunter.attack.target===1,'beam stopped tracking');
+    reach(5.3);
+    draw(1/60);
+    renderScene();
+    const frozen = elapsed, pose = drone.hull.position.clone();
+    key('Escape'); tick(1);
+    check(state==='paused' && elapsed===frozen && pose.equals(drone.hull.position),'Hunter pause');
+    resume();
+    press('Space');
+    reach(6.4);
+    check(state==='over' && hunter.attack.fired,'laser ignored target');
+    begin();
+    power.shield = true;
+    reach(6.4);
+    check(state==='playing' && !power.shield && invuln>0,'Hunter shield');
+    reach(10.1);
+    move(hunter.attack.escape);
+    reach(15.1);
+    check(state==='over' && hunter.attack.arm && hunter.attack.fired,'hammer missed');
+
+    const dodge = (i,lead,collect=true) => {
+      const [at,kind] = salvos[i];
+      reach(at-lead);
+      const a = hunter.attack;
+      check(a && a.locked && !a.fired && a.target===lane && !director.shot,'lock '+i);
+      const target = a.target;
+      const safe = collect ? a.escape : -a.escape;
+      check(safe!==target && live.filter(o=>o.unstable && o.x===a.escape*LANE).length===3 &&
+        live.some(o=>o.type==='strike' && o.x===target*LANE),'lock geometry');
+      move(safe);
+      reach(at+.04);
+      draw(1/60);
+      check(state==='playing' && !invuln && a.target===target && a.fired && lane===safe &&
+        drone.marker.position.x===target*LANE && drone.hammer.visible===(kind==='arm') &&
+        drone.laser.visible===(kind==='laser'),'dodge after lock '+at);
+      reach(at+.45);
+    };
+    const jumpGaps = () => {
+      move(0);
+      for (const [at] of pursuitBreaks) {
+        reach(at-.35);
+        draw(1/60);
+        check(!$('jump-cue').hidden && panels.visible && !drone.hammer.visible && !hunter.attack,'gap cue');
+        press('Space');
+        reach(at+.55);
+        check(state==='playing' && grounded && !rescueEnd,'missed gap');
+      }
+    };
+    for (const mode of cameraModes) for (const lead of [1.08,.16]) {
+      prefs.camera = mode;
+      begin();
+      for (let i=0;i<3;i++) dodge(i,lead);
+      draw(1/60);
+      check(hunter.pending && drone.reply.visible && hunter.charge===1 && shards===9,'auto-fire');
+      if (mode==='Directed' && lead===.16) renderScene();
+      jumpGaps();
+      check(hunter.hits===1 && hunter.charge===1 && shards===19,'gold charged weapon');
+      for (let i=3;i<6;i++) dodge(i,lead);
+      move(0);
+      reach(38);
+      draw(1/60);
+      check(state==='playing' && !hunter.attack && hunter.hits===2 && hunter.charge===5 &&
+        shards===31 && Math.abs(score-dist-shards*25)<.001 && !cuts.length &&
+        drone.joints.every(j=>!j.visible) && !drone.hammer.visible,'Hunter damage or score');
+      reach(39.85);
+      draw(1/60);
+      check(!director.shot && live.some(o=>HIT[o.type]),'Pursuit exit');
+      invuln = 1;
+      reach(40.1);
+      draw(1/60);
+      check(!drone.group.visible && $('counter').hidden && hunter.charge===5 && hunter.hits===2,
+        'endless fallback lost Hunter progress');
+    }
+    begin();
+    power.double = 8;
+    dodge(0,.3);
+    check(hunter.charge===3 && shards===3,'multiplier changed weapon charge');
+    dodge(1,.3);
+    dodge(2,.3);
+    reach(19.1);
+    check(state==='over' && falling,'walked across Pursuit break');
+    for (const skip of [1,6]) {
+      begin();
+      for (let i=0;i<6;i++) {
+        if (i===3) jumpGaps();
+        dodge(i,.45,i>=skip);
+        if (i!==2) move(0);
+      }
+      if (skip===6) { reach(35); move(1); }
+      reach(37.5);
+      check(state==='playing' && hunter.hits===(skip===1 ? 2 : 0) &&
+        hunter.charge===(skip===1 ? 2 : 0),'recovery trail or minimum-charge path '+[skip,hunter.hits,hunter.charge,shards]);
+    }
+    check(before===JSON.stringify(localStorage),'Pursuit changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1329,20 +1448,20 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420,455,490];
     check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < PARADOX_END+72) {
+    while (elapsed < PURSUIT_END+72) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
-      if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) power.shield = true;
+      if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) power.shield = true;
       const stage = tier, before = tunnel;
       update(STEP);
       if (stage !== tier) {
         check(!before, 'tunnel still present at stage change');
         check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<PARADOX_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<PURSUIT_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -2056,6 +2175,9 @@ function harness() {
       await page.goto(url + '&seed=45&phase=paradox');
       await page.reload();
       await page.evaluate(() => window.checkParadox());
+      await page.goto(url + '&seed=45&phase=pursuit');
+      await page.reload();
+      await page.evaluate(() => window.checkPursuit());
       await page.close();
     }
     assert.deepEqual(errors, []);
