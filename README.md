@@ -57,7 +57,7 @@ The camera keeps all three lanes in view and rises on narrow portrait screens. O
 
 The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
 
-From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 10.
+From level 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next level. Tunnels can return at random intervals once you reach level 11.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
 
@@ -107,7 +107,7 @@ Resuming gives you a three-second countdown with rising tones. Press pause again
 
 **Standard controller** — Use the D-pad or left stick to move and navigate. A starts, jumps or selects. B slides or goes back. Start pauses or resumes, X twice restarts, Y opens settings and View opens help.
 
-For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched.
+For practice, open `index.html#seed=42` with any numeric seed. Restarting repeats the course. Practice runs leave saved scores, lifetime stats and settings untouched. Use `index.html#seed=45&phase=anomaly` to start six seconds before Level 11 with a fresh score.
 
 ### Obstacles
 
@@ -156,9 +156,11 @@ To try the rare powers in practice, open `index.html#seed=192` for Overdrive in 
 
 ### Levels
 
-| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s |
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Reached at | start | 20 s | 40 s | 60 s | 80 s | 100 s | 140 s | 160 s | 180 s | 200 s | 230 s |
+
+**Anomaly** begins at 3 minutes 50 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you pass through five illuminated rings. You can still steer, jump and slide. The regular obstacle patterns resume under the eclipse and Level 11 continues indefinitely. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
 Each level has its own colour. The rails, lane markings and gates shift to it, and the sky takes on a faint tint.
 

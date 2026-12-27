@@ -30,6 +30,18 @@
   body:has(#title.show, #help.show, #settings.show, #over.show) #hud,
   body:has(.screen.show) :is(#powers,#banner,#jump-cue) { visibility:hidden; }
   #score { display: inline-block; color: var(--accent); transform-origin:left center; }
+  #phase { position:fixed; top:13%; left:50%; translate:-50%; text-align:center;
+    width:min(85vw,72vh,780px); color:white; font:bold clamp(10px,1.8vmin,18px)/1.35 monospace;
+    pointer-events:none; text-shadow:0 2px 4px #0b0118,0 0 12px #000; }
+  #warning { position:absolute; top:3vh; width:100%; color:#ff7597; letter-spacing:.16em; font-size:1.28em; }
+  #warning span { display:block; font-size:.88em; color:#fff; letter-spacing:.26em; }
+  #warning::after { content:""; display:block; width:9em; height:4px; margin:.7em auto;
+    background:repeating-linear-gradient(-55deg,#ff376e 0 4px,transparent 4px 7px); }
+  #anomaly { letter-spacing:.18em; }
+  #anomaly svg { display:block; width:100%; margin:.35em auto; filter:drop-shadow(0 0 12px #ff194877); }
+  .phase-level { display:flex; align-items:center; justify-content:center; gap:1em; letter-spacing:.42em; }
+  .phase-level::before, .phase-level::after { content:""; height:1px; width:16%; background:#ff588b; }
+  body:has(.screen.show) #phase { visibility:hidden; }
   #banner { position:fixed; left:50%; translate:-50%; top:21%; white-space:nowrap;
     color:var(--double); font:italic 900 clamp(20px,5vmin,52px)/1 sans-serif; letter-spacing:-.025em;
     text-shadow:0 .065em #3c245c,0 .1em .22em #060622; -webkit-text-stroke:.085em #100e32;
@@ -254,6 +266,34 @@
   <span>BEST <span id="best">—</span></span>
 </div></div>
 
+<div id="phase" hidden>
+  <div id="warning"><span>UNAUTHORIZED DISTANCE</span> EXCEEDED</div>
+  <div id="anomaly">
+    <div class="phase-level">LEVEL 11</div>
+    <svg viewBox="0 0 644 98" aria-label="ANOMALY" role="img">
+      <defs>
+        <linearGradient id="plasma" x2="0" y2="1">
+          <stop stop-color="#fff"/><stop offset=".45" stop-color="#ffdee9"/>
+          <stop offset=".48" stop-color="#ff5687"/><stop offset="1" stop-color="#fff"/>
+        </linearGradient>
+        <path id="phaseA" d="M0 80L34 0H66L99 80H74L69 66H30L24 80ZM37 48H62L50 16Z"/>
+        <g id="phaseType" fill-rule="evenodd">
+          <use href="#phaseA"/>
+          <path d="M105 0H130L162 47V0H184V80H160L127 33V80H105Z"/>
+          <path d="M204 0H259L272 13V67L259 80H204L191 67V13ZM214 19V61H249V19Z"/>
+          <path d="M279 80V0H308L329 41L351 0H379V80H357V32L337 69H322L301 32V80Z"/>
+          <use href="#phaseA" x="385"/>
+          <path d="M490 0H513V60H555L546 80H490ZM532 0H559L577 29L595 0H621L588 48V80H565V48Z"/>
+        </g>
+      </defs>
+      <g transform="translate(22 5) skewX(-13)">
+        <use href="#phaseType" y="6" fill="#a10a42" stroke="#160719" stroke-width="5"/>
+        <use href="#phaseType" fill="url(#plasma)"/>
+      </g>
+    </svg>
+    <div>CONTAINMENT PROTOCOL ACTIVATED</div>
+  </div>
+</div>
 <div id="banner"></div>
 <div id="jump-cue" hidden>JUMP</div>
 <div id="powers">
@@ -645,7 +685,10 @@ class SoundEngine {
 
   updateSpace() {
     const depth = tunnelDepth();
-    if (depth === this.depth) return;
+    const t = elapsed-ANOMALY_AT;
+    const hush = rise(t,-4.8,-1.2)*(1-rise(t,0,1.35));
+    if (depth === this.depth && hush === this.hush) return;
+    this.hush = hush;
     if (depth && !this.echoReturn && prefs.effects) this.buildEcho();
     const now = this.ctx.currentTime;
     const set = (param,value) => {
@@ -657,7 +700,7 @@ class SoundEngine {
     // Sweep logarithmically from a fully open filter to a muffled beat.
     const open = this.ctx.sampleRate/2;
     set(this.musicFilter.frequency,open*Math.pow(1050/open,depth));
-    set(this.musicLevel.gain,1-.23*depth);
+    set(this.musicLevel.gain,(1-.23*depth)*(1-hush));
     set(this.echoSend.gain,depth);
     this.depth = depth;
   }
@@ -791,7 +834,7 @@ class SoundEngine {
     if (!prefs.effects || !this.buffers.has('wind')) return;
     // Round speed to avoid scheduling effectively identical ramps at 240 Hz.
     const pace = Math.round((speed-14)*4)/128;
-    const volume = (.065 + .12*pace) * (grounded ? 1 : 1.32);
+    const volume = (.065 + .12*pace) * (1-.88*this.hush) * (grounded ? 1 : 1.32);
     const rate = .78 + .52*pace + (slideTimer > 0 ? .14 : 0);
     if (!this.wind) {
       this.wind = this.play('wind',volume,rate,0,true);
@@ -870,11 +913,13 @@ const RAIL_JUMPS = [1.6,3.05,4.5,5.95];
 const RAIL_X = -8.25, ROOF = 2.715, ROOF_SPEED = 15, TRANSFER = .85;
 let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs;
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
-const LEVEL_START = [0,20,40,60,80,100,140,160,180,200];
+const ANOMALY_AT = 230, MAX_HEAT = 9;
+const LEVEL_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT];
 const FINAL_TIER = LEVEL_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
-  mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54)
+  mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
+  mix('red','#ff2966',.78)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1553,13 +1598,14 @@ function visorMaterial() {
 function animateVisor(dt,now,idleHover,still,wipedOut) {
   const u = visor.material.uniforms;
   const hit = wipedOut || invuln > .76;
+  const lock = elapsed >= ANOMALY_AT-3.6 && elapsed < ANOMALY_AT+1.6;
   const charge = chargeFlash > 0;
   let gaze = power.rail ? 0 : THREE.MathUtils.clamp((lane*LANE-px)*2,-1,1);
   let {y,z:open,w:slant} = restLens;
   let split = false;
   if (wipedOut) {
     open = 6; slant = .45; gaze = 0;
-  } else if (hit) {
+  } else if (hit || lock) {
     open = 4; slant = .47; gaze = 0; split = true;
   } else if (power.overdrive > 0) {
     y = 5; open = 8; slant = .48; split = true;
@@ -1582,7 +1628,7 @@ function animateVisor(dt,now,idleHover,still,wipedOut) {
   targetLens.set(gaze*24,y,open,slant);
   const ease = still || wipedOut ? 1 : 1-Math.exp(-dt*(open < 6 ? 36 : 19));
   lens.lerp(targetLens,ease);
-  visorGlow.lerp(hit ? alarm : charge || power.overdrive > 0 ? goldLight : ice,ease);
+  visorGlow.lerp(hit || lock ? alarm : charge || power.overdrive > 0 ? goldLight : ice,ease);
   const spread = still || wipedOut ? 1 : 1-Math.exp(-dt*(split ? 14 : 9));
   u.split.value += (Number(split)-u.split.value)*spread;
 }
@@ -1868,9 +1914,9 @@ function drawSpeed(effects,surge) {
   runway.visible = wind.visible = effects && launch > 0;
   if (!wind.visible) return;
   // Build between level changes, including the longer run from six to seven.
-  const level = tier === FINAL_TIER ? tier : tier +
+  const level = tier >= MAX_HEAT ? MAX_HEAT : tier +
     (elapsed-LEVEL_START[tier])/(LEVEL_START[tier+1]-LEVEL_START[tier]);
-  const progress = .48*(speed-14)/32 + .52*level/FINAL_TIER;
+  const progress = .48*(speed-14)/32 + .52*level/MAX_HEAT;
   const steady = (.2+progress*.8)*launch;
   const drive = Math.min(1,steady+.24*surge*launch);
   const u = wind.material.uniforms;
@@ -1886,7 +1932,7 @@ function drawSpeed(effects,surge) {
   runway.material.color.copy(tierCol).multiplyScalar(DARK ? .72+drive*1.42 : .6);
   // Heat eases toward the zero-based level. Brief boosts never unlock a lane.
   lightLanes(sideLanes,.6*rise(heat,2,2.95) + .4*rise(heat,3,3.95));
-  lightLanes(centreLane,rise(heat,5,FINAL_TIER-.05));
+  lightLanes(centreLane,rise(heat,5,MAX_HEAT-.05));
   const geometry = runway.geometry;
   geometry.setDrawRange(0,centreLane.strength ? geometry.index.count :
     sideLanes.strength ? centreLane.start : sideLanes.start);
@@ -2055,6 +2101,8 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
   for (let i=0;i<11;i++) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
+    const crossing = elapsed-ANOMALY_AT-z/46;
+    if (crossing > -4.9 && crossing < 2.5) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -2120,7 +2168,8 @@ function planTunnel() {
   if (tier < 2 || (!endless && tunnelRandom() >= .65)) return null;
   const duration = THREE.MathUtils.lerp(6.5,MAX_TUNNEL_SECONDS,tunnelRandom());
   const end = LEVEL_START[tier+1];
-  const latest = endless ? 16 : end-elapsed-4-duration;
+  const margin = end === ANOMALY_AT ? 8 : 4;
+  const latest = endless ? 16 : end-elapsed-margin-duration;
   if (latest < 7) return null;
   const delay = THREE.MathUtils.lerp(7,latest,tunnelRandom());
   const pace = speedAt(elapsed+delay);
@@ -2465,11 +2514,127 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
   for (;i<lampColour.length;i++) lampColour[i].setScalar(0);
 }
 
+// The Anomaly crossing. The eclipse sits behind the city, while the runner
+// actually travels through the segmented rings. All cues use the run clock.
+let eclipse, aperture;
+const corona = mix('red','#ff1649',.87), flare = mix('magenta','#a340ff',.72);
+const cityAfter = mix('magenta','#ff497c',.56);
+const ringScale = new THREE.Vector3(1.26,1.26,1);
+
+function paintEclipse(g,w,h) {
+  const rng = randomStream(1107);
+  g.translate(w/2,h/2);
+  const r = 185;
+  function halo(stops) {
+    g.fillStyle = gradient(g.createRadialGradient(0,0,0,0,0,h/2),stops);
+    g.fillRect(-h/2,-h/2,h,h);
+  }
+  halo([[0,'#ff2259'],[.36,'#ff3062'],[.405,'#ce1749'],[.55,'#9f0c46aa'],[.82,'#52034d55'],[1,'#40003100']]);
+  // Fine tendrils and uneven tongues of plasma around the silhouette.
+  g.globalCompositeOperation = 'lighter';
+  for (let i=0;i<2400;i++) {
+    const a = rng()*Math.PI*2;
+    const length = 8+Math.pow(rng(),4)*(46+48*Math.cos(7*a)+56*Math.sin(3*a)**2);
+    g.save(); g.rotate(a);
+    g.beginPath(); g.moveTo(r-3,0);
+    g.quadraticCurveTo(r+length*.46,0,r+length,length*(.45*Math.sin(a*4)+rng()*.21));
+    g.strokeStyle = i%3 ? '#ff6c4515' : '#ff088729';
+    g.lineWidth = .65+rng()*2; g.stroke(); g.restore();
+  }
+  for (let i=0;i<52;i++) {
+    const a = rng()*Math.PI*2;
+    g.beginPath(); g.arc(0,0,r+12+rng()*105,a,a+.02+rng()*.48);
+    g.lineWidth = rng()*2; g.strokeStyle = '#ff659641'; g.stroke();
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#070516'; g.strokeStyle = '#fff6ec';
+  g.shadowColor = '#ff7994'; g.shadowBlur = 18; g.lineWidth = 6;
+  g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.fill(); g.stroke();
+  g.shadowBlur = 0;
+  g.rotate(-.12);
+  for (const side of [-1,1]) {
+    g.save(); g.translate(side*r,0); g.scale(6,.23);
+    halo([[0,'#ffffff'],[.025,'#ffede0ed'],[.09,'#ff36606b'],[.3,'#ff125800']]);
+    g.restore();
+  }
+}
+
+function buildAnomaly() {
+  eclipse = new THREE.Mesh(new THREE.PlaneGeometry(380,190),new THREE.MeshBasicMaterial({
+    map:texture(2048,1024,paintEclipse), fog:false, transparent:true, depthWrite:false
+  }));
+  eclipse.position.set(0,34,-221);
+  eclipse.renderOrder = -4;
+  // Reuse a single machined ring for the whole corridor. The clear radius
+  // at 1.26× scale also lets both trains pass beneath the lights.
+  const rim = assembly((plate,add) => {
+    for (let i=0;i<24;i++) {
+      const a = Math.PI*i/12, accent = i%3 === 0;
+      const band = (radius,width,depth,z,tint,light,span=1) => {
+        const length = radius*.26*span;
+        add(new THREE.BoxGeometry(length,width,depth).translate(0,radius,z).rotateZ(a),tint,light);
+      };
+      band(8.5,1.72,1.8,0,iron,0);
+      band(8.68,1.12,.38,.97,steel,0,.92);
+      band(8.68,.84,.4,1.01,rubber,0,.87);
+      band(7.66,.14,.25,.95,corona,4);
+      band(8.68,accent ? .55 : .15,.08,1.25,accent ? enamel : corona,accent ? 2 : 4,.72);
+      band(9.48,.12,.32,.5,flare,3,.94);
+      if (accent) band(10.04,.84,.6,.25,corona,3,.14);
+    }
+  });
+  aperture = dynamicInstances(rim,painted,5);
+  aperture.visible = eclipse.visible = false;
+  scene.add(eclipse,aperture);
+}
+
+function drawAnomaly(t,still) {
+  const dark = rise(t,-4.8,-1.6);
+  const restore = rise(t,.35,3.1);
+  const blackout = dark*(1-restore);
+  if (dark) {
+    skyline.material.color.multiplyScalar(1-.994*dark+.075*restore);
+    groundMat.color.multiplyScalar(1-.95*dark+.54*restore);
+    openRoad.color.setScalar(1-(DARK ? .72 : .94)*blackout);
+    scene.fog.color.lerp(corona,.18*blackout);
+    railMat.color.lerp(corona,blackout).multiplyScalar(1+blackout);
+    dashMat.color.lerp(flare,blackout);
+    mat.gantry.color.multiplyScalar(1-.92*blackout);
+  } else openRoad.color.setScalar(1);
+  for (let i=0;i<towers.length;i++) {
+    const {mesh} = towers[i];
+    const off = rise(t,-4.8+.39*i,-4.14+.39*i);
+    mesh.material.color.setScalar(1-.984*off);
+    if (restore) mesh.material.color.lerp(cityAfter,restore);
+  }
+  eclipse.visible = dark > 0 && skyline.visible;
+  if (eclipse.visible) {
+    eclipse.material.opacity = dark;
+    eclipse.scale.setScalar(still ? 1 : .78+.22*dark+.2*blackout);
+  }
+  aperture.count = 0;
+  if (t > -4.8 && t < 2) for (let i=0;i<5;i++) {
+    const z = t*46 + (i-2)*15;
+    if (z < -182 || z > camera.position.z+2) continue;
+    const spin = still ? 0 : (i%2 ? -1 : 1)*t*.62;
+    _m.makeRotationZ(spin + i*.16).scale(ringScale).setPosition(0,2.8,z);
+    aperture.setMatrixAt(aperture.count++,_m);
+  }
+  uploadInstances(aperture);
+  const visible = t > -4.5 && t < 2.85;
+  if ($('phase').hidden === visible) $('phase').hidden = !visible;
+  if (!visible) return;
+  $('warning').style.opacity = rise(t,-4.5,-4.1)*(1-rise(t,-2.65,-2.15));
+  $('anomaly').style.opacity = rise(t,-.05,.35)*(1-rise(t,2.12,2.85));
+  $('anomaly').style.transform = still ? 'none' : 'scale('+(1+.18*(1-rise(t,-.05,.55)))+')';
+}
+
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(720,240),
     new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
   skyline.position.set(0,80,-224);
   scene.add(skyline);
+  buildAnomaly();
 
   scene.fog = new THREE.Fog(PALETTE.background, 24, 176);
 
@@ -2809,6 +2974,13 @@ function spawnPattern(d) {
     pace = speedAt(time);
     distance += pace*STEP;
   }
+  // Leave room for both rows of the last pattern. Keep spawning ahead
+  // normally on the far side so the first obstacle gets a full approach.
+  const arrival = time + (d-distance)/pace;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < ANOMALY_AT+3.8) {
+    nextRow = dist + (ANOMALY_AT+4-elapsed)*46;
+    return;
+  }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
   const pool = ['one', 'low', 'two', 'two'];
   if (time > 10) pool.push('high', 'one');
@@ -2821,7 +2993,8 @@ function spawnPattern(d) {
   let advance = gap;
 
   if (kind === 'one' || kind === 'two') {
-    const givePower = d >= nextPowerD;
+    // Let the longest timed pickup finish before the warning.
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= ANOMALY_AT+4);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -2946,7 +3119,10 @@ function levelUp(next) {
   tier = next;
   flashWave(tierColors[tier]);
   impulse(.23,1); chargeFlash = .6;
-  effect('level');
+  if (LEVEL_START[next] === ANOMALY_AT) {
+    effect('smash',.65);
+    effect('level',.82);
+  } else effect('level');
   emit(px, py + 0.6, 0, tierColors[tier], 50, 8, 2, 0.8);
 }
 
@@ -3206,6 +3382,9 @@ function railBlend() {
 
 function update(dt) {
   elapsed += dt;
+  const crossing = elapsed-ANOMALY_AT;
+  if (crossing >= -4.5 && crossing-dt < -4.5) effect('expire',.68);
+  if (crossing >= -1.75 && crossing-dt < -1.75) effect('magnet',.55);
   kick = Math.max(0,kick - dt);
   rush = Math.max(0,rush - dt*1.6);
   chargeFlash = Math.max(0,chargeFlash - dt);
@@ -3380,8 +3559,10 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    effect('bonus');
-    banner(formatScore(milestone - 1000));
+    if (crossing < -5.65 || crossing > 2.85) {
+      effect('bonus');
+      banner(formatScore(milestone - 1000));
+    }
   }
 }
 
@@ -3438,7 +3619,7 @@ function draw(dt) {
   visualTime += dt;
   const now = visualTime;
   if (running) animateVisor(dt,now,idleHover,still,wipedOut);
-  heat = THREE.MathUtils.damp(heat, tier, 1.5, dt);
+  heat = THREE.MathUtils.damp(heat, Math.min(tier,MAX_HEAT), 1.5, dt);
   tierCol.lerp(tierColors[tier], 1 - Math.exp(-2.5 * dt));
   const pulse = still ? 0 : Math.sin(now*11);
   visor.material.uniforms.brightness.value = 1 + .07*heat + .06*pulse;
@@ -3654,7 +3835,9 @@ function draw(dt) {
   // Ease forward from the title shot. In play, widen with speed and
   // briefly punch out on a jump, slide, power pickup or level change.
   const pace = Math.min(1.25,(speed-14)/32);
-  const surge = Math.max(rush,slideTimer > 0 ? .46 : 0);
+  const crossing = elapsed-ANOMALY_AT;
+  const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
+    rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
   const effects = playing && !still;
   drawSpeed(effects,surge);
   wind.material.uniforms.visibility.value = 1-.96*shade;
@@ -3686,6 +3869,7 @@ function draw(dt) {
     camera.rotateZ(kick*.065*Math.sin(elapsed*62));
   }
   drawTunnel(cy,wipedOut,eyeHeight);
+  drawAnomaly(crossing,still);
 }
 
 // =============================================================================
@@ -3919,6 +4103,14 @@ function show(next) {
 
 function startRound() {
   reset();
+  // This shortcut is confined to unsaved practice runs.
+  if (FIXED_SEED && launchParams.get('phase') === 'anomaly') {
+    elapsed = ANOMALY_AT-6;
+    tier = heat = MAX_HEAT;
+    tierCol.copy(tierColors[tier]);
+    speed = speedAt(elapsed);
+    launch = 1;
+  }
   activeRun = true;
   _accumulator = 0;
   show('playing');

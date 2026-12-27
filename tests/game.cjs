@@ -468,6 +468,46 @@ function harness() {
     draw(0);
     check(edgeMotion.z === 0,'blur ignored camera motion setting');
   };
+  window.checkAnomaly = () => {
+    const savedBefore = JSON.stringify(localStorage);
+    key('Space',' ');
+    check(FIXED_SEED && elapsed >= 224 && elapsed < 225 && tier === 9,'practice entry');
+    steps(330);
+    draw(1/60);
+    check(!$('phase').hidden && $('warning').style.opacity === '1' &&
+      eclipse.visible && !tunnel && !live.length,'warning and clear approach');
+    steps(270);
+    draw(1/60);
+    renderScene();
+    check(aperture.count === 5 && towers.every(({mesh})=>mesh.material.color.r < .02),
+      'blackout and five gates');
+    const rotation = aperture.instanceMatrix.array[1];
+    steps(6);
+    draw(1/60);
+    check((rotation === aperture.instanceMatrix.array[1]) === reducedMotion.matches,'gate motion');
+    key('Escape');
+    const frozen = elapsed, position = aperture.instanceMatrix.array[14];
+    tick(.25);
+    check(state === 'paused' && elapsed === frozen && aperture.instanceMatrix.array[14] === position,
+      'crossing moved on pause');
+    resume();
+    key('ArrowLeft');
+    key('Space',' ');
+    check(lane === -1 && !grounded,'crossing controls');
+    steps(185);
+    draw(1/60);
+    check(tier === 10 && $('telemetry').textContent.includes('LV 11') &&
+      $('anomaly').style.opacity === '1' && speed === 46,'level 11 reveal');
+    steps(305);
+    draw(1/60);
+    check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
+      live.some(o => HIT[o.type] && o.d > dist+10),'return to gameplay');
+    startRound();
+    draw(1/60);
+    check(tier === 9 && !eclipse.visible && !aperture.visible && $('phase').hidden &&
+      towers.every(({mesh})=>mesh.material.color.r === 1),'replay restored skyline');
+    check(JSON.stringify(localStorage) === savedBefore,'practice changed save');
+  };
   function checkTunnels() {
     reset();
     nextRow = Infinity;
@@ -481,9 +521,9 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230];
     check(tierColors.length === starts.length,'missing level colours');
-    for (const t of starts.slice(7))
+    for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
     while (elapsed < 310) {
       const level = tier, before = tunnel;
@@ -500,9 +540,9 @@ function harness() {
       if (previous === tunnel) continue;
       previous = tunnel;
       visited |= 1 << tier;
-      if (tier === 9) repeats++;
+      if (tier === 10) repeats++;
     }
-    check(visited === 0b1111111100 && repeats >= 2, 'missing tunnel or endless repeat');
+    check(visited === 0b11111111100 && repeats >= 2, 'missing tunnel or endless repeat');
     check(random.snapshot() === hazards, 'tunnels changed the course RNG');
     tunnelRandom = rng;
 
@@ -684,6 +724,14 @@ function harness() {
       startRound();
       check(!mixer.music && mixer.musicOffset === 0,'music did not reset');
     },{drive:true});
+    const quiet = await render(()=>{ elapsed = ANOMALY_AT-1; },()=>{
+      const source = mixer.music.source;
+      elapsed = ANOMALY_AT+2;
+      mixer.drive();
+      check(source === mixer.music.source,'music restarted at anomaly');
+    },{drive:true});
+    check(quiet(0,.03) === 0 && quiet(.3,.55) > .01,'music fade at anomaly');
+    elapsed = 0;
     // Probe the music path with a single high frequency. The same source
     // should lose treble on the way in and recover it on the way out.
     tunnel = {entry:100,exit:340};
@@ -1003,7 +1051,7 @@ function harness() {
       if (type === 'block') key('ArrowRight');
       else key(type === 'low' ? 'ArrowUp' : 'ArrowDown');
       steps(30);
-      check(state === 'playing' && speed === 46 && tier === 9, 'avoid ' + type);
+      check(state === 'playing' && speed === 46 && tier === 10, 'avoid ' + type);
     }
     for (let i = 0; i < 250; i++) {
       reset();
@@ -1169,6 +1217,10 @@ function harness() {
         await page.reload();
         await page.evaluate(() => window.checkSeed());
       }
+      await page.emulateMedia({ reducedMotion:light ? 'reduce' : 'no-preference' });
+      await page.goto(url + '&seed=45&phase=anomaly');
+      await page.reload();
+      await page.evaluate(() => window.checkAnomaly());
       await page.close();
     }
     assert.deepEqual(errors, []);
