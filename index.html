@@ -30,6 +30,10 @@
   body:has(#title.show, #help.show, #settings.show, #over.show) #hud,
   body:has(.screen.show) :is(#powers,#banner,#jump-cue) { visibility:hidden; }
   #score { display: inline-block; color: var(--accent); transform-origin:left center; }
+  #divider { position:fixed; top:0; bottom:0; left:var(--split); width:4px; translate:-50% 0;
+    pointer-events:none; background:linear-gradient(90deg,#73fbff 25%,#0a1024 25% 75%,#ffb04a 75%); }
+  #divider.stacked { top:var(--split); left:0; width:100%; height:4px; translate:0 -50%;
+    background:linear-gradient(#73fbff 25%,#0a1024 25% 75%,#ffb04a 75%); }
   #gravity.below { top:auto; bottom:10vh; }
   #gravity, #echo { position:fixed; top:max(49px,10vh); left:50%; translate:-50%; text-align:center;
     padding:.65em 1.45em .9em; font:600 clamp(10px,1.62vmin,16px)/1.4 monospace;
@@ -280,6 +284,7 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
+<div id="divider" hidden></div>
 <div id="hud"><div id="readouts">
   <span id="telemetry"></span>
   <span><span id="score">0</span> <span id="shards"></span></span>
@@ -942,14 +947,14 @@ let nextRare, railPickup, launchX, railLanding, expressExit, express, gems, arcs
 const POWER_COLOR = { shield: 'cyan', magnet: 'green', double: 'yellow', overdrive: 'orange', rail: 'magenta' };
 const ANOMALY_AT = 230, ECHO_AT = ANOMALY_AT+30, MAX_HEAT = 9;
 const PHANTOM_END = ECHO_AT + 30, REVERSAL_END = PHANTOM_END + 30, POLARITY_END = REVERSAL_END + 30;
-const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35;
-const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END];
+const FAULT_END = POLARITY_END + 35, FREEFALL_END = FAULT_END + 35, REFLECTION_END = FREEFALL_END + 35;
+const STAGE_START = [0,20,40,60,80,100,140,160,180,200,ANOMALY_AT,ECHO_AT,PHANTOM_END,REVERSAL_END,POLARITY_END,FAULT_END,FREEFALL_END];
 const FINAL_TIER = STAGE_START.length-1;
 const tierColors = [
   ...['accent','cyan','green','magenta','orange','red','yellow'].map(col),
   mix('cyan','#5affe0',.54), mix('magenta','#965aff',.68), mix('yellow','#ffe9d0',.72).multiplyScalar(.54),
   mix('red','#ff2966',.78), mix('magenta','#995aff',.78), mix('cyan','#36ffd2',.72), mix('orange','#ffb034',.6),
-  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68)
+  mix('red','#ff622e',.67), mix('cyan','#61cbff',.68), mix('magenta','#dd72ff',.64)
 ];
 let power = { shield: false, magnet: 0, double: 0, overdrive: 0, rail: 0 }, invuln = 0, nextPowerD, tier = 0, heat = 0;
 const backgroundColor = col('background'), fogTint = col('magenta'), dashBase = mix('foreground', 'background', DARK ? .35 : .2);
@@ -1461,23 +1466,30 @@ function buildMachines() {
   }),80);
 }
 
-function drawMachine(o,z,t,still) {
-  const {x,y,type} = o, body = z < -95 ? distant[type] : obstacles[type];
+function drawMachine(o,z,t,still,rig=null) {
+  const {x,y,type} = o, body = rig ? rig[type] : z < -95 ? distant[type] : obstacles[type];
   placeInstance(body,x,y,z);
-  spill(x,z,signals[type],type === 'high' ? 2.5 : 3.6);
+  const length = type==='high' ? 2.5 : 3.6;
+  if (rig) {
+    rig.shadows.setMatrixAt(rig.shadows.count++,_m.makeScale(2.55,1,type==='block' ? 2.05 : 1.12)
+      .setPosition(x-.16,.005,z-.28));
+    rig.lights.setColorAt(rig.lights.count,signals[type]);
+    rig.lights.setMatrixAt(rig.lights.count++,_m.makeScale(2.24,1,length).setPosition(x,.013,z+length*.25));
+  } else spill(x,z,signals[type],length);
   if (body === distant[type]) return;
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
     // Sweep the road, then lock onto the approaching runner.
     const lock = rise(z,-24,-6);
     const aim = THREE.MathUtils.lerp(Math.sin(phase),THREE.MathUtils.clamp((px-x)*.6,-1,1),lock);
-    placeInstance(scanner,x+(still ? 0 : aim*.32),y,z);
+    placeInstance(rig ? rig.scanner : scanner,x+(still ? 0 : aim*.32),y,z);
   } else if (type === 'low') {
-    rollers.setMatrixAt(rollers.count++,_m.makeRotationX(-phase*.72).setPosition(x,y,z));
+    const drum = rig ? rig.rollers : rollers;
+    drum.setMatrixAt(drum.count++,_m.makeRotationX(-phase*.72).setPosition(x,y,z));
   } else {
     for (let j=-3;j<=3;j++) {
       const lift = still ? 0 : .062*Math.sin(phase*2+j*1.12);
-      placeInstance(pistons,x+j*.214,y-.103+lift,z);
+      placeInstance(rig ? rig.pistons : pistons,x+j*.214,y-.103+lift,z);
     }
   }
 }
@@ -2213,6 +2225,168 @@ function drawFreefall() {
   uploadInstances(launchPads);
 }
 
+// Reflection uses one simulation. Both views draw the same pose and gold
+// trail. Only the machines and their markings belong to individual tracks.
+const reflectionPattern = [
+  [5,'low'], [7.2,'high'], [9.4,'lane'], [11.6,'lane'],
+  [13.6,'low'], [15.45,'lane'], [17.25,'high'], [19,'lane'],
+  [20.65,'low'], [22.25,'high'], [23.85,'lane'], [25.4,'lane'],
+  [26.9,'high'], [28.4,'lane'], [29.9,'low'], [31.4,'lane']
+];
+const reflectionTracks = [];
+const secondCamera = camera.clone();
+let secondDirector, reflectionRandom, nextPair, pairLane, hitTrack;
+let splitSize = 0, stacked = false;
+const splitIce = signals.runner.clone(), splitGold = col(amber);
+
+function startReflection() {
+  flights.length = cuts.length = 0;
+  nextFlight = carryX = nextPair = pairLane = 0;
+  reflectionRandom = randomStream(_seed ^ 0x172f8b);
+  secondDirector.reset();
+  secondDirector.x = director.x;
+  secondDirector.chaseFov = director.chaseFov;
+}
+
+function updateReflection(t) {
+  if (t<0 || t>=35) return;
+  const row = reflectionPattern[nextPair];
+  // Keep the next trail out of sight until the current decision is past.
+  if (!row || t<row[0]-2 || (nextPair && t<reflectionPattern[nextPair-1][0]+.08)) return;
+  const [at,kind] = row;
+  const d = dist+(at-t)*speed;
+  // First teach matched jumps, slides and lane changes. Then divide the
+  // two blockers between the tracks, leaving one common line through them.
+  if (kind==='lane') pairLane = pairLane ? 0 : reflectionRandom()<.5 ? -1 : 1;
+  const blocked = [-1,0,1].filter(l=>l!==pairLane);
+  if (reflectionRandom()<.5) blocked.reverse();
+  for (let view=0;view<2;view++) {
+    const machine = (type,l) => { place(type,l,d).track = view+1; };
+    if (nextPair<3) {
+      if (kind==='lane') for (const l of blocked) machine('block',l);
+      else for (let l=-1;l<=1;l++) machine(kind,l);
+    } else {
+      machine('block',blocked[view]);
+      if (kind!=='lane') {
+        machine(kind,pairLane);
+        machine(kind,blocked[1-view]);
+      }
+    }
+  }
+  if (kind==='lane' && nextPair>=4) {
+    // Reward the common escape without giving it away on either screen.
+    for (let i=0;i<5;i++) place('shard',pairLane,d+10+3*i,.8).revealAt = d;
+  } else if (kind==='low') jumpTrail(pairLane,d,elapsed,dist,speed,true);
+  else for (let i=-2;i<=2;i++) place('shard',pairLane,d+3*i,kind==='high' ? .4 : .8);
+  nextPair++;
+}
+
+function buildReflection() {
+  secondDirector = new CameraDirector(secondCamera);
+  for (const layer of [1,2]) {
+    // Reuse the machine geometry and materials. Each view has its own
+    // instance buffers so a second render never overwrites the first.
+    const copy = (source,n=12,color) => {
+      const mesh = batch(source.geometry,n,source.material,color);
+      mesh.layers.set(layer);
+      mesh.renderOrder = source.renderOrder;
+      return mesh;
+    };
+    const rig = {
+      block:copy(obstacles.block), low:copy(obstacles.low), high:copy(obstacles.high),
+      scanner:copy(scanner),rollers:copy(rollers),pistons:copy(pistons,84),
+      shadows:copy(shadows), lights:copy(pools,12,signals.runner)
+    };
+    const edge = assembly((plate,add)=>{
+      for (const side of [-1,1]) {
+        if (layer===1) {
+          for (const s of [-1,1]) add(new THREE.BoxGeometry(.44,.06,.18)
+            .rotateY(-s*.64).translate(side*3.35+s*.16,.045,0),splitIce,2);
+        } else for (const z of [-.32,.32])
+          plate(side*3.35,.045,z,.62,.06,.18,splitGold,0,2);
+      }
+    });
+    rig.edges = batch(edge,42);
+    rig.edges.layers.set(layer);
+    reflectionTracks.push(rig);
+  }
+  secondCamera.layers.enable(2);
+}
+
+function layoutReflection(t,dt,surge,wipedOut) {
+  const {width:w,height:h} = renderer.domElement;
+  const previous = splitSize;
+  const portion = t<0 || t>=35 || wipedOut ? 0 :
+    director.fixed ? +(t>=1 && t<33.6) : rise(t,.4,1.55)*(1-rise(t,32.95,34.4));
+  stacked = w<=h;
+  splitSize = Math.floor((stacked ? h : w)*.5*portion);
+  if (!previous && !splitSize && !hitTrack) return;
+  const bar = $('divider');
+  if (bar.hidden===!!splitSize) bar.hidden = !splitSize;
+  camera.layers.set(0);
+  if (wipedOut && hitTrack) {
+    camera.layers.enable(hitTrack);
+    const lights = reflectionTracks[hitTrack-1].lights;
+    if (lights.count) uploadPrefix(lights.instanceColor,lights.count);
+  }
+  if (!splitSize) {
+    if (previous) {
+      camera.aspect = innerWidth/innerHeight;
+      secondDirector.reset();
+    }
+    return;
+  }
+  camera.layers.enable(1);
+  camera.aspect = stacked ? w/(h-splitSize) : (w-splitSize)/h;
+  secondCamera.aspect = stacked ? w/Math.floor(h/2) : Math.floor(w/2)/h;
+  bar.classList.toggle('stacked',stacked);
+  bar.style.setProperty('--split',100*(1-splitSize/(stacked ? h : w))+'%');
+  secondDirector.chase(dt,0,surge);
+  secondDirector.compose(elapsed,runnerWorld);
+  secondCamera.updateProjectionMatrix();
+  for (const rig of reflectionTracks) {
+    for (let z=dist%4;z>-150;z-=4) placeInstance(rig.edges,0,0,z);
+    if (rig.lights.count) uploadPrefix(rig.lights.instanceColor,rig.lights.count);
+  }
+}
+
+// Both cameras share one framebuffer and a single bloom pass. Slide the
+// second viewport in at its final aspect, cropping it at the screen edge.
+function renderReflection() {
+  const {width:w,height:h} = renderer.domElement;
+  const bloomOn = composer && prefs.bloom;
+  const n = splitSize;
+  if (bloomOn) renderer.setRenderTarget(composer.readBuffer);
+  renderer.setScissorTest(true);
+  function view(cam,x,y,width,height,color,sky) {
+    renderer.setViewport(x,y,width,height);
+    renderer.setScissor(x,y,width,height);
+    railMat.color.copy(color);
+    dashMat.color.copy(color);
+    runway.material.color.copy(color).multiplyScalar(1.5);
+    jets.children[0].material.color.copy(color).multiplyScalar(2);
+    shell.material.color.copy(color);
+    eclipse.material.color.set(sky);
+    renderer.render(scene,cam);
+  }
+  try {
+    view(camera,0,stacked?n:0,stacked?w:w-n,stacked?h-n:h,splitIce,0x70dfff);
+    view(secondCamera,stacked?0:w-n,stacked?n-Math.floor(h/2):0,
+      stacked?w:Math.floor(w/2),stacked?Math.floor(h/2):h,splitGold,0xffbc7c);
+  } finally {
+    eclipse.material.color.setScalar(1);
+    renderer.setViewport(0,0,w,h);
+    renderer.setScissor(0,0,w,h);
+    renderer.setScissorTest(false);
+    renderer.setRenderTarget(null);
+  }
+  if (bloomOn) {
+    const main = composer.passes[0];
+    main.enabled = false;
+    try { composer.render(); } finally { main.enabled = true; }
+  }
+}
+
 function buildPanels() {
   const tile = assembly(plate => {
     plate(0,-.39,0,LANE,.58,1,iron);
@@ -2592,6 +2766,7 @@ function makeEdgeStrips(w,h) {
 }
 
 function renderScene() {
+  if (splitSize) return renderReflection();
   if (composer && prefs.bloom) return composer.render();
   renderer.render(scene,camera);
   if (!edgeMotion.z) return;
@@ -2668,7 +2843,8 @@ function buildWind() {
       varying vec3 stroke;
       void main(){
         float core = 1.-abs(stroke.y*2.-1.);
-        float alpha = stroke.z*core*sqrt(stroke.x)*(1.-smoothstep(.9,1.,stroke.x));
+        // A subpixel strip can interpolate just below zero. Keep NaNs out of bloom.
+        float alpha = stroke.z*core*sqrt(max(0.,stroke.x))*(1.-smoothstep(.9,1.,stroke.x));
         gl_FragColor = vec4(mix(tint,ink,core*stroke.x),min(.94,alpha*1.33));
         #include <colorspace_fragment>
       }`
@@ -3004,7 +3180,7 @@ function drawTransit(vd,now,still = reducedMotion.matches) {
     const z = 17-i*24+vd%48;
     if (z>Math.max(16,camera.position.z+1) || z < -180) continue;
     const crossing = elapsed-ANOMALY_AT-z/46;
-    if (crossing > -4.9 && crossing < FREEFALL_END-ANOMALY_AT) continue;
+    if (crossing > -4.9 && crossing < REFLECTION_END-ANOMALY_AT) continue;
     if (tunnel && dist-z > tunnel.entry-4 && dist-z < tunnel.exit+4) continue;
     let clear = true;
     for (let j=0;j<presses;j++) {
@@ -3065,8 +3241,8 @@ function tunnelDepth() {
 }
 
 function planTunnel() {
-  if (elapsed >= ANOMALY_AT && elapsed < FREEFALL_END) {
-    if (tier === FINAL_TIER) nextTunnel = FREEFALL_END;
+  if (elapsed >= ANOMALY_AT && elapsed < REFLECTION_END) {
+    if (tier === FINAL_TIER) nextTunnel = REFLECTION_END;
     return null;
   }
   if (railPickup) {
@@ -3701,6 +3877,7 @@ function build() {
   particles.renderOrder = -1;
   scene.add(particles);
 
+  buildReflection();
   buildReversal();
   buildFork();
   buildPanels();
@@ -3892,8 +4069,8 @@ function spawnPattern(d) {
   // Leave room for both rows of the last pattern. Keep spawning ahead
   // normally on the far side so the first obstacle gets a full approach.
   const arrival = time + (d-distance)/pace;
-  if (arrival >= ANOMALY_AT-6.5 && arrival < FREEFALL_END-.2) {
-    nextRow = dist + (FREEFALL_END-elapsed)*46;
+  if (arrival >= ANOMALY_AT-6.5 && arrival < REFLECTION_END-.2) {
+    nextRow = dist + (REFLECTION_END-elapsed)*46;
     return;
   }
   const gap = pace * Math.max(0.62, 1.25 - time * 0.009);
@@ -3909,7 +4086,7 @@ function spawnPattern(d) {
 
   if (kind === 'one' || kind === 'two') {
     // Let the longest timed pickup finish before the warning.
-    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= FREEFALL_END-.2);
+    const givePower = d >= nextPowerD && (arrival < ANOMALY_AT-15 || arrival >= REFLECTION_END-.2);
     if (givePower) nextPowerD = d + 550 + random() * 250;
     const open = kind === 'one' ? otherLane(L) : L;
     if (kind === 'one') place('block', L, d);
@@ -3944,6 +4121,9 @@ function spawnPattern(d) {
 // ---- rounds -------------------------------------------------------------------------
 function reset() {
   resetPhantoms();
+  hitTrack = nextPair = 0;
+  camera.layers.set(0);
+  secondDirector.reset();
   nextMachine = Infinity; // Practice may start in the previous stage's exit.
   cuts.length = faults.length = 0;
   flights.length = nextFlight = carryX = 0;
@@ -4045,6 +4225,7 @@ function stageUp(next) {
   if (STAGE_START[next] === REVERSAL_END) startPolarity();
   if (STAGE_START[next] === POLARITY_END) startFaultLine();
   if (STAGE_START[next] === FAULT_END) startFreefall();
+  if (STAGE_START[next] === FREEFALL_END) startReflection();
   if (STAGE_START[next] === ECHO_AT) {
     // Keep the history across the handoff, but give the new attack pattern
     // its own stream so direct practice uses the same timing as a full run.
@@ -4493,6 +4674,7 @@ function crashCamera(lookZ) {
 
 const impactEye = new THREE.Vector3(), impactRotation = new THREE.Quaternion();
 function crash(obstacle) {
+  hitTrack = obstacle?.track ?? 0;
   wreck.fromCue = !!director.shot && !director.fixed && prefs.camera === 'Directed';
   if (wreck.fromCue) {
     impactEye.copy(camera.position);
@@ -4636,6 +4818,7 @@ function update(dt) {
   updatePhantoms();
   updateReversal(elapsed-PHANTOM_END,dt);
   updatePolarity(elapsed-REVERSAL_END,dt);
+  updateReflection(elapsed-FREEFALL_END);
   if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) {
     if (elapsed<FAULT_END) updateFaults();
     else updateFreefall();
@@ -4652,6 +4835,7 @@ function update(dt) {
   let pull = 0;
   let dirty = false;
   for (const o of live) {
+    if (o.gone || dist<o.revealAt) continue;
     if (o.pad) o.x = ferryX(o.pad,dist);
     if (o.railTime) o.d = dist + (o.railTime-POWER_TIME.rail+power.rail)*ROOF_SPEED;
     const z = dist - o.d;
@@ -4712,6 +4896,9 @@ function update(dt) {
       }
       // The shield takes the hit: the obstacle shatters and the runner gets a moment to recover.
       power.shield = false; invuln = 1.0; o.gone = dirty = true;
+      if (o.track) for (const twin of live) {
+        if (twin.track && twin.d===o.d && twin.x===o.x) twin.gone = true;
+      }
       emit(o.x, o.y, z, o.type, 60, 9, 2, 0.9);
       emit(px, py + h / 2, 0, 'cyan', 40, 7, 1, 0.6);
       impulse(.32,.55); effect('smash');
@@ -4729,7 +4916,7 @@ function update(dt) {
 
   if (state === 'playing' && score >= milestone) {
     milestone += 1000;
-    if (crossing < -5.65 || elapsed >= FREEFALL_END) {
+    if (crossing < -5.65 || elapsed >= REFLECTION_END) {
       effect('bonus');
       banner(formatScore(milestone - 1000));
     }
@@ -4951,8 +5138,8 @@ function draw(dt) {
   } else if (!falling) drawWreck();
   for (const o of live) {
     const z = dist - o.d;
-    if (o.type === 'charge') continue;
-    if (!o.railTime && z > -48 && !missingDeck(o.x,o.d)) {
+    if (o.type === 'charge' || dist<o.revealAt) continue;
+    if (!o.track && !o.railTime && z > -48 && !missingDeck(o.x,o.d)) {
       if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12);
       else shadow(o.x-.16,z-.22,.85,.82);
     }
@@ -4961,7 +5148,7 @@ function draw(dt) {
         gate(z,signals.high);
         lastPress = o.d;
       }
-      drawMachine(o,z,now,still);
+      drawMachine(o,z,now,still,o.track ? reflectionTracks[o.track-1] : null);
       continue;
     }
     if (o.type === 'shard') {
@@ -4994,6 +5181,7 @@ function draw(dt) {
   const surge = Math.max(rush,slideTimer > 0 ? .46 : 0,
     rise(crossing,-1.75,0)*(1-rise(crossing,0,1)));
   positionSurface(gravity,cy);
+  layoutReflection(elapsed-FREEFALL_END,dt,surge,wipedOut);
   directCamera(dt,ride,surge,wipedOut && !falling,gravity);
   if (falling) drawFall();
   drawSpeed(playing && !still,surge);
@@ -5026,6 +5214,13 @@ function draw(dt) {
   drawReversal(elapsed-PHANTOM_END,cy,gravity);
   drawPanels();
   drawFreefall();
+  const twinTime = elapsed-FREEFALL_END;
+  if (splitSize) {
+    edgeMotion.z = 0;
+    wind.visible = false;
+    if (twinTime<3.8) gravityHint('17  /  REFLECTION','ONE INPUT · TWO TRACKS',false);
+    else if (twinTime>9.65 && twinTime<11.3) gravityHint('FIND THE OPEN LANE','CHECK BOTH TRACKS',false);
+  }
 }
 
 // =============================================================================
@@ -5268,7 +5463,7 @@ function startRound() {
   reset();
   // This shortcut is confined to unsaved practice runs.
   const phase = launchParams.get('phase');
-  const practice = ['anomaly','echo','reversal','polarity','fault','freefall'].indexOf(phase);
+  const practice = ['anomaly','echo','reversal','polarity','fault','freefall','reflection'].indexOf(phase);
   if (FIXED_SEED && practice>=0) {
     tier = MAX_HEAT+practice;
     elapsed = STAGE_START[tier+1]-(phase === 'anomaly' ? 6 : 2);

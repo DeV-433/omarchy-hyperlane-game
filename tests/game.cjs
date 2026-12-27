@@ -991,6 +991,21 @@ function harness() {
       reach(1);
       check(tier===15 && flights.length===12 && !tunnel,'Freefall entry');
     };
+    if (DARK) {
+      // At this aspect a thin wind streak could poison the entire bloom pass.
+      startRound();
+      while (state==='playing' && elapsed<FAULT_END+8.53) {
+        const gap = flights[nextFlight];
+        if (gap && Math.abs((gap.centre-dist)/speed-.35)<STEP) press('Space');
+        steps(2);
+        draw(1/60);
+      }
+      renderScene();
+      const gl = renderer.getContext(), pixel = new Uint8Array(4);
+      gl.readPixels(100,100,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      check(state==='playing' && wind.visible && prefs.bloom && pixel[0]+pixel[1]+pixel[2]>0,
+        'Freefall blackout at second takeoff');
+    }
     begin();
     reach(6);
     check(state==='over' && falling,'walked across air');
@@ -1045,9 +1060,123 @@ function harness() {
       reach(34.8);
       draw(1/60);
       check(state==='playing' && nextFlight===12 && !director.shot && !ferryTiles.visible &&
-        (lead!==.35 || shards===60) && live.some(o=>HIT[o.type]),'Freefall exit '+shards);
+        (lead!==.35 || shards===60) && !live.some(o=>HIT[o.type]),'Freefall exit '+shards);
+      reach(37);
+      draw(1/60);
+      check(splitSize && tier===16 && track.visible && !flights.length && !cuts.length,'Reflection handoff');
     }
     check(savedBefore===JSON.stringify(localStorage),'Freefall saved progress');
+  };
+  window.checkReflection = () => {
+    const before = JSON.stringify(localStorage);
+    const reach = t => steps(Math.round((FREEFALL_END+t-elapsed)/STEP));
+    const begin = () => {
+      startRound();
+      draw(0);
+      check(elapsed===418 && !splitSize && $('divider').hidden && camera.layers.mask===1 &&
+        !hitTrack && !live.length,'Reflection restart');
+      reach(2);
+      draw(1/60);
+      const {width:w,height:h} = renderer.domElement;
+      check(tier===16 && stacked===(w<=h) && splitSize===Math.floor(Math.max(w,h)/2) &&
+        !tunnel && !$('divider').hidden && camera.layers.mask===3 && secondCamera.layers.mask===5,
+        'Reflection entry');
+    };
+    const framePair = () => {
+      draw(1/60);
+      renderScene();
+      const gl = renderer.getContext(), {width:w,height:h} = renderer.domElement;
+      check(!renderer.getScissorTest() && renderer.getRenderTarget()===null &&
+        renderer.getViewport(new THREE.Vector4()).equals(new THREE.Vector4(0,0,w,h)) &&
+        (!composer || composer.passes[0].enabled),'split render state leaked');
+      const pixels = new Uint8Array(4);
+      const read = (x,y) => {
+        gl.readPixels(Math.floor(x*w),Math.floor(y*h),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        return pixels[0]+pixels[1]*256+pixels[2]*65536;
+      };
+      let differences = 0;
+      for (let i=1;i<=15;i++) {
+        const u = i/16;
+        if (stacked ? read(.32,.5+u/2)!==read(.32,u/2) : read(.16,u)!==read(.66,u)) differences++;
+      }
+      check(differences>2 && gl.getError()===gl.NO_ERROR,'missing secondary render');
+    };
+    begin();
+    reach(4.5);
+    framePair();
+    const freeze = elapsed;
+    key('Escape'); tick(1);
+    check(state==='paused' && splitSize && elapsed===freeze,'paired pause');
+    resume();
+    power.shield = true;
+    reach(5.2);
+    check(state==='playing' && !power.shield && invuln>0 && !live.some(o=>o.track && o.x===0),
+      'twin collision charged twice');
+    reach(7.4);
+    draw(0);
+    check(state==='over' && !splitSize && hitTrack===1 && camera.layers.mask===3,'paired wipeout');
+    for (const loseOn of [1,2]) {
+      begin();
+      reach(4.65); press('Space');
+      reach(6.9); press('ArrowDown');
+      reach(9.05); press(pairLane>0?'ArrowRight':'ArrowLeft');
+      reach(11.1);
+      const hazard = live.find(o=>o.track===loseOn);
+      check(hazard && hazard.type==='block','missing fork blocker');
+      for (let i=0;i<Math.abs(lane-hazard.x/LANE);i++) press(lane*LANE<hazard.x?'ArrowRight':'ArrowLeft');
+      reach(11.8);
+      draw(.05);
+      renderScene();
+      check(state==='over' && hitTrack===loseOn && !splitSize && $('divider').hidden &&
+        camera.layers.mask===(1 | 1<<loseOn),'wrong impact view');
+    }
+    let replay;
+    for (const mode of cameraModes) {
+      prefs.camera = mode;
+      begin();
+      const path = [];
+      for (const [i,[at,kind]] of reflectionPattern.entries()) {
+        reach(at-.35);
+        draw(1/60);
+        const row = live.filter(o=>o.track);
+        check(row.length && row.every(o=>Math.abs(o.d-dist-.35*speed)<.01),'row timing '+at);
+        const safe = [-1,0,1].filter(l=>!row.some(o=>o.type==='block' && o.x===l*LANE));
+        check(safe.length===(i<2?3:1),'ambiguous route '+at);
+        const target = i<2 ? 0 : safe[0];
+        for (const [j,rig] of reflectionTracks.entries()) {
+          const members = row.filter(o=>o.track===j+1);
+          check(members.length && rig.shadows.count===members.length && rig.lights.count===members.length &&
+            rig.edges.visible && rig.block.count===members.filter(o=>o.type==='block').length,'view isolation');
+          check(camera.layers.test(rig.block.layers)===(j===0) &&
+            secondCamera.layers.test(rig.block.layers)===(j===1),'camera masks');
+          check(kind==='lane' || members.some(o=>o.type===kind && o.x===target*LANE),'no shared move');
+        }
+        if (kind==='lane' && i>=4) check(!shardBatch.visible,'reward revealed lane');
+        if (i===3) {
+          const bloom = prefs.bloom;
+          prefs.bloom = mode==='Directed';
+          framePair();
+          prefs.bloom = bloom;
+        }
+        path.push(target);
+        if (lane!==target) press(target>lane?'ArrowRight':'ArrowLeft');
+        if (kind==='low') press('Space');
+        if (kind==='high') press('ArrowDown');
+        reach(at+.6);
+        check(state==='playing' && shards===5*(i+1) && !invuln &&
+          Math.abs(score-dist-shards*25)<.001,'duplicate reward or unreachable pair '+at);
+      }
+      reach(34.7);
+      draw(1/60);
+      renderScene();
+      check(!splitSize && !secondDirector.shot && camera.layers.mask===1 && $('divider').hidden &&
+        camera.aspect===innerWidth/innerHeight && !live.some(o=>o.track) &&
+        live.some(o=>HIT[o.type]) && reflectionTracks.every(r=>!r.edges.visible),'merge or fallback');
+      const result = JSON.stringify([path,dist,shards,score]);
+      replay ??= result;
+      check(result===replay,'paired replay changed');
+    }
+    check(before===JSON.stringify(localStorage),'Reflection changed saves');
   };
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
@@ -1109,11 +1238,11 @@ function harness() {
     let roll = 0;
     tunnelRandom = () => roll++%3 ? .9999 : 0;
     let visited = 0, repeats = 0, previous = null;
-    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385];
+    const starts = [0,20,40,60,80,100,140,160,180,200,230,260,290,320,350,385,420];
     check(tierColors.length === starts.length,'missing stage colours');
     for (const t of starts.slice(7,10))
       check(Math.abs(speedAt(t)-speedAt(t-20)-1.2) < 1e-6,'late speed increment');
-    while (elapsed < 490) {
+    while (elapsed < 525) {
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (elapsed>=POLARITY_END && elapsed<FREEFALL_END) power.shield = true;
       const stage = tier, before = tunnel;
@@ -1122,7 +1251,7 @@ function harness() {
         check(!before, 'tunnel still present at stage change');
         check(tier === stage+1 && Math.abs(elapsed-starts[tier]) <= STEP+.00001,'wrong stage timing');
       }
-      if (elapsed>=ANOMALY_AT && elapsed<FREEFALL_END) check(!tunnel,'regular tunnel during encounter');
+      if (elapsed>=ANOMALY_AT && elapsed<REFLECTION_END) check(!tunnel,'regular tunnel during encounter');
       if (!tunnel) continue;
       check(tier >= 2, 'early tunnel');
       if (dist < tunnel.entry || dist >= tunnel.exit) continue;
@@ -1826,9 +1955,13 @@ function harness() {
       await page.goto(url + '&seed=45&phase=fault');
       await page.reload();
       await page.evaluate(() => window.checkFaultLine());
+      if (!light) await page.setViewportSize({width:1000,height:560});
       await page.goto(url + '&seed=45&phase=freefall');
       await page.reload();
       await page.evaluate(() => window.checkFreefall());
+      await page.goto(url + '&seed=45&phase=reflection');
+      await page.reload();
+      await page.evaluate(() => window.checkReflection());
       await page.close();
     }
     assert.deepEqual(errors, []);
