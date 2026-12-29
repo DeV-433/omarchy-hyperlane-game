@@ -1106,7 +1106,7 @@ let dashes, shardBatch, shadows;
 const shardTransform = new THREE.Matrix4(), orbitRotation = new THREE.Euler();
 const towers = [];
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
-let pCount = 0, particleColorsDirty = false, particles, trailTimer = 0;
+let pCount = 0, particleColorsDirty = false, particles, trailTimer = 0, trailBeat = 0;
 const _m = new THREE.Matrix4();
 
 function glowMat(color, k = 1, extra = {}) {
@@ -6503,6 +6503,8 @@ function resized() {
 }
 
 function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
+  // Add one spark per eight in a burst, within the existing pool.
+  if (count >= 8 && !reducedMotion.matches) count = Math.min(P,count+Math.floor(count/8));
   particleColorsDirty = true;
   // Keep the newest burst if the pool fills.
   const drop = Math.max(0,pCount+count-P);
@@ -6800,7 +6802,7 @@ function reset() {
     visorGlow.copy(ice);
     visor.material.uniforms.split.value = 0;
   }
-  pCount = trailTimer = 0;
+  pCount = trailTimer = trailBeat = 0;
   particles.visible = false;
   particles.geometry.setDrawRange(0,0);
   playerH = STAND_H;
@@ -7942,7 +7944,12 @@ function draw(dt) {
     if (trailTimer <= 0) {
       trailTimer = 0.02 / (1 + heat * 0.4);
       const trailCol = boosted ? 'orange' : power.double > 0 ? 'yellow' : heat > 0.5 && effectRandom() < Math.min(0.7, heat * 0.15) ? stageTint(tier) : 'runner';
-      emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, base + .085, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
+      const offset = (effectRandom() < .5 ? -.35 : .35)*sx;
+      const spread = .6 + heat*.15, life = .35 + heat*.05;
+      emit(px+offset,base+.085,.65,trailCol,1,spread,0,life);
+      // Occasionally light both jets without changing the trail cadence.
+      trailBeat = (trailBeat+1)%8;
+      if (!still && !trailBeat) emit(px-offset,base+.085,.65,trailCol,1,spread,0,life);
     }
   }
   if (running && pCount) updateParticles(duel.phase==='impact' ? dt*speed/46 : dt,duel.phase==='impact' ? dt*.35 : dt);

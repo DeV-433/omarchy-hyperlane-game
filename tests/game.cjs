@@ -2662,6 +2662,11 @@ function harness() {
     check(invuln > 0 && !obstacles.high.count && !pistons.count &&
       pools.count === 1 && shadows.count === 1,'stale press after shield');
     reset();
+    for (let i=0;i<8;i++) draw(.02);
+    check(pCount===(reducedMotion.matches ? 8 : 9),'exhaust particle density');
+    emit(0,1,0,'cyan',40,6);
+    check(pCount===(reducedMotion.matches ? 48 : 54),'burst particle density');
+    reset();
     emit(0,1,0,'red',4,0,0,.01);
     emit(2,1,0,'cyan',3,0,0,.2);
     updateParticles(0);
