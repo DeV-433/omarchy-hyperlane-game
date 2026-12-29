@@ -1546,11 +1546,11 @@ class Lacquer extends THREE.MeshBasicMaterial {
       toEye = -mvPosition.xyz;`);
     shader.fragmentShader = shared+'uniform sampler2D milled; uniform vec3 laneLight;\n'+
       shader.fragmentShader.replace('#include <color_fragment>',`
-      #include <color_fragment>
       // Derivatives must be evaluated before branching. Keep the same mip
       // and anisotropic footprint even where a bevel meets a flat face.
       vec3 uvw = localPoint*.66;
       vec3 dx = dFdx(uvw), dy = dFdy(uvw);
+      #include <color_fragment>
       if (coating >= .01) {
         vec3 square = localAxis*localAxis;
         vec3 weights = square*square*square;
@@ -1562,7 +1562,8 @@ class Lacquer extends THREE.MeshBasicMaterial {
         vec3 n = normalize(viewAxis+vec3((stock.rg-.5)*.035,0.));
         vec3 v = normalize(toEye);
         vec3 r = reflect(-v,n);
-        float fresnel = pow(1.-clamp(dot(n,v),0.,1.),3.);
+        float grazing = 1.-clamp(dot(n,v),0.,1.);
+        float fresnel = grazing*grazing*grazing;
         float gloss = .6+.62*stock.g;
         float rim = exp(-abs(r.y-.16)*22.);
         float key = pow(max(0.,dot(r,normalize(vec3(-.42,.74,.52)))),54.);
@@ -1728,8 +1729,11 @@ function courseMaterial(material) {
       shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
         coverage = revealRange;`);
+    // Reject hidden pixels after the lacquer derivatives, before sampling
+    // the grain or computing highlights. Other materials use implicit LOD.
+    const stage = this instanceof Lacquer ? '#include <color_fragment>' : '#include <opaque_fragment>';
     shader.fragmentShader = 'flat varying vec2 coverage;\n'+
-      shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader.replace(stage,`
         #ifdef OPAQUE
           if (coverage.x > 0. || coverage.y < 1.) {
             float grain = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -1738,7 +1742,7 @@ function courseMaterial(material) {
         #else
           diffuseColor.a *= coverage.y;
         #endif
-        #include <opaque_fragment>`);
+        ${stage}`);
   };
   return material;
 }
@@ -3354,17 +3358,27 @@ function buildFinale() {
       void main() {
         vec3 p = normalize(ray);
         float h = p.y;
-        float az = atan(p.x,abs(p.z)+.0001);
-        float r = length(vec2(az,h-.153));
-        vec3 c = mix(vec3(1.,.43,.16),vec3(.54,.18,.34),smoothstep(.02,.34,h));
-        c = mix(c,vec3(.058,.082,.26),smoothstep(.27,.82,h));
-        float crest = .052+.016*sin(az*26.)+.009*cos(az*58.)+.002*cos(az*260.);
-        c += vec3(1.,.55,.15)*(.35*exp(-5.*r)+.42*exp(-12.*r));
-        float cloud = sin(186.*h+sin(az*12.))+sin(94.*h-az*6.)+.5*cos(355.*h+az*9.);
-        c += vec3(.22,.16,.095)*smoothstep(1.25,2.2,cloud)*(1.-smoothstep(.3,.52,h));
-        c += vec3(.82,.79,.55)*(1.-smoothstep(.084,.087,r));
-        c += vec3(.58,.35,.14)*exp(-abs(r-.119)*1300.);
-        c = mix(vec3(.37,.17,.32),c,smoothstep(crest-.002,crest+.002,h));
+        // The whole ridge lies between .023 and .081 including
+        // its feather. Only the horizon band needs the three crest waves.
+        vec3 ridge = vec3(.37,.17,.32);
+        vec3 c = ridge;
+        if (h > .022) {
+          float az = atan(p.x,abs(p.z)+.0001);
+          float r = length(vec2(az,h-.153));
+          c = mix(vec3(1.,.43,.16),vec3(.54,.18,.34),smoothstep(.02,.34,h));
+          c = mix(c,vec3(.058,.082,.26),smoothstep(.27,.82,h));
+          c += vec3(1.,.55,.15)*(.35*exp(-5.*r)+.42*exp(-12.*r));
+          if (h < .52) {
+            float cloud = sin(186.*h+sin(az*12.))+sin(94.*h-az*6.)+.5*cos(355.*h+az*9.);
+            c += vec3(.22,.16,.095)*smoothstep(1.25,2.2,cloud)*(1.-smoothstep(.3,.52,h));
+          }
+          c += vec3(.82,.79,.55)*(1.-smoothstep(.084,.087,r));
+          c += vec3(.58,.35,.14)*exp(-abs(r-.119)*1300.);
+          if (h < .082) {
+            float crest = .052+.016*sin(az*26.)+.009*cos(az*58.)+.002*cos(az*260.);
+            c = mix(ridge,c,smoothstep(crest-.002,crest+.002,h));
+          }
+        }
         gl_FragColor = vec4(c,amount);
         #include <colorspace_fragment>
       }`
@@ -4753,6 +4767,41 @@ const edgeMotion = new THREE.Vector4(1,1,0,.5);
 const EDGE_WIDTH = .15;
 let edgePass, edgeStrips;
 
+// At matching resolutions, one linearly filtered sample covers two
+// neighbouring Gaussian taps. Keep separate taps for horizontal passes
+// that also downsample, where the inputs are more than one texel apart.
+function pairBloomTaps(material,downsample) {
+  const weights = material.uniforms.gaussianCoefficients.value;
+  const total = weights.reduce((sum,w,i)=>sum+(i ? 2 : 1)*w,0);
+  const pairs = [];
+  for (let i=1;i<weights.length;i+=2) {
+    const weight = weights[i]+weights[i+1];
+    pairs.push(new THREE.Vector2(i+weights[i+1]/weight,weight/total));
+  }
+  material.uniforms.pairs = {value:pairs};
+  material.uniforms.weights = {value:weights.map(w=>w/total)};
+  material.fragmentShader = `
+    varying vec2 vUv;
+    uniform sampler2D colorTexture;
+    uniform vec2 invSize, direction;
+    uniform float weights[KERNEL_RADIUS];
+    uniform vec2 pairs[${pairs.length}];
+    vec3 taps(vec2 delta) {
+      return texture2D(colorTexture,vUv+delta).rgb + texture2D(colorTexture,vUv-delta).rgb;
+    }
+    void main() {
+      vec2 strideUV = direction*invSize;
+      vec3 sum = texture2D(colorTexture,vUv).rgb*weights[0];
+      ${downsample ? `if (direction.x > 0.) {
+        for (int i=1;i<KERNEL_RADIUS;i++) sum += taps(strideUV*float(i))*weights[i];
+      } else` : ''}
+      {
+        for (int i=0;i<${pairs.length};i++) sum += taps(strideUV*pairs[i].x)*pairs[i].y;
+      }
+      gl_FragColor = vec4(sum,1.);
+    }`;
+}
+
 function makeOutputPass(glow) {
   const pass = new THREE.OutputPass();
   pass.uniforms.edgeMotion = {value:edgeMotion};
@@ -4804,7 +4853,7 @@ function makeEdgeStrips(w,h) {
 // A second view from below the deck supplies the actual cars, skyline,
 // runner and machinery to the brushed, reflective running surface.
 const roadView = new THREE.PerspectiveCamera();
-const reflectedVP = new THREE.Matrix4(), mirrorLook = new THREE.Vector3();
+const mirrorStep = new THREE.Vector2(), mirrorLook = new THREE.Vector3();
 const reflectionGain = {value:0};
 let deckObjects;
 const hiddenForMirror = [];
@@ -4829,8 +4878,6 @@ function reflectDeck() {
   roadView.up.set(0,1,0).applyQuaternion(camera.quaternion);
   roadView.up.y *= -1;
   roadView.lookAt(mirrorLook.add(roadView.position));
-  roadView.updateMatrixWorld();
-  reflectedVP.multiplyMatrices(roadView.projectionMatrix,roadView.matrixWorldInverse);
   deckObjects ??= [track,ground,runway,wind,pools,shadows,recordLine];
   const previous = renderer.getRenderTarget();
   try {
@@ -4849,20 +4896,20 @@ function reflectDeck() {
 }
 
 function finishRoad(shader) {
-  shader.uniforms.reflectedVP = {value:reflectedVP};
+  shader.uniforms.mirrorStep = {value:mirrorStep};
   shader.uniforms.street = {value:reflectedRoad.texture};
   shader.uniforms.grainMap = {value:machined};
   shader.uniforms.wet = reflectionGain;
-  const shared = 'varying vec4 pavementUV; varying vec3 deckEye;\n';
-  shader.vertexShader = shared+'uniform mat4 reflectedVP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  // The mirror and the main view have identical pixel grids. On y=0
+  // they differ only in screen X, even when the camera rolls.
+  const shared = 'varying vec3 deckEye;\n';
+  shader.vertexShader = shared+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
-    vec4 deckWorld = modelMatrix*vec4(transformed,1.);
-    pavementUV = reflectedVP*deckWorld;
-    deckEye = cameraPosition-deckWorld.xyz;`);
-  shader.fragmentShader = shared+'uniform sampler2D street, grainMap; uniform float wet;\n'+
+    deckEye = cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz;`);
+  shader.fragmentShader = shared+'uniform sampler2D street, grainMap; uniform float wet; uniform vec2 mirrorStep;\n'+
     shader.fragmentShader.replace('#include <opaque_fragment>',`
-    if (wet>0. && pavementUV.w>.001) {
-      vec2 p = pavementUV.xy/pavementUV.w*.5+.5;
+    if (wet>0.) {
+      vec2 p = vec2(1.,0.)+gl_FragCoord.xy*mirrorStep;
       vec2 uv = vMapUv*vec2(5.,.5);
       vec3 wear = texture2D(grainMap,uv.yx).rgb;
       vec3 streak = texture2D(grainMap,uv.yx*vec2(.13,1.83)).rgb;
@@ -4873,11 +4920,12 @@ function finishRoad(shader) {
       // image across the grain and soften it more along the road.
       vec2 warp = (wear.rg+streak.rg-1.)*vec2(.008,.041);
       vec2 blur = vec2(.0008,.007+.014*streak.g);
-      vec3 image = texture2D(street,p+warp,1.6).rgb*.38;
+      p += warp;
+      vec3 image = texture2D(street,p,1.6).rgb*.38;
       for (int i=1;i<=3;i++) {
         vec2 delta = blur*float(i);
-        image += (texture2D(street,p+warp+delta,2.).rgb+
-                  texture2D(street,p+warp-delta,2.).rgb)*(.145-.021*float(i));
+        image += (texture2D(street,p+delta,2.).rgb+
+                  texture2D(street,p-delta,2.).rgb)*(.145-.021*float(i));
       }
       float film = wet*sheen*(.5+.88*streak.r)*(.8+.4*wear.g);
       outgoingLight = mix(outgoingLight,image,film)+vec3(.09,.12,.16)*wear.b*sheen;
@@ -5618,12 +5666,13 @@ function buildTunnel() {
   panels.anisotropy = Math.min(4,grid.anisotropy);
   const material = new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
-    uniforms:{panels:{value:panels},lamps:{value:lampPos},glow:{value:lampColour},
+    uniforms:{panels:{value:panels},lamps:{value:lampPos},glow:{value:lampColour},lampCount:{value:0},
       beam:{value:beam},haze:{value:tunnelFog},portals:{value:portals},
       motion:{value:tunnelMotion},echo:{value:new THREE.Color()}},
     vertexShader:`
       uniform vec2 portals;
       uniform vec3 lamps[8], glow[8];
+      uniform int lampCount;
       uniform vec3 beam, motion;
       varying vec2 panel;
       varying vec3 light;
@@ -5646,7 +5695,7 @@ function buildTunnel() {
         light = vec3(.017,.024,.042) * (1.+rib*2.3);
         // Broad pools of coloured bounce light. Evaluate on the ribs and
         // panel corners, independent of resolution and screen coverage.
-        for (int i=0;i<8;i++) {
+        for (int i=0;i<lampCount;i++) {
           vec3 delta = p-lamps[i];
           delta.y *= 1.38;
           float d = 1.+dot(delta,delta)*.105;
@@ -5659,7 +5708,8 @@ function buildTunnel() {
         light += vec3(.09,.63,.82)*inlet*inlet;
         light += vec3(2.4,.71,.31)*sunset*sunset*(1.+rib);
         vec3 q = (p-vec3(beam.x,beam.y,-9.))*vec3(.15,.23,.09);
-        light += vec3(.15,.36,.52)*beam.z/pow(1.+dot(q,q),2.);
+        float falloff = 1.+dot(q,q);
+        light += vec3(.15,.36,.52)*beam.z/(falloff*falloff);
         gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
       }`,
     fragmentShader:`
@@ -5756,15 +5806,17 @@ function buildTunnel() {
       '#include <begin_vertex>\n deck = vec2(position.x,position.y-modelMatrix[3].z);');
     shader.fragmentShader = tunnelShadow+'uniform vec3 beam; varying vec2 deck;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
-      float z = max(0.,deck.y);
-      float dx = abs(deck.x-beam.x);
-      float width = .21 + z*.235;
-      float cone = 1.-smoothstep(width*.46,width*1.26,abs(dx-.27));
-      float edge = 1.-smoothstep(.04,width*.64,abs(dx-.27-width*.78));
-      float throwLight = smoothstep(.15,1.3+beam.y,deck.y)*(1.-smoothstep(5.+beam.y,30.+beam.y*4.,z));
       vec3 road = diffuseColor.rgb;
       vec3 lit = road*${DARK ? '.16' : '.008'} + vec3(.0009,.0016,.003);
-      lit += vec3(.53,.84,1.)*(.22+road*${DARK ? '6.' : '.22'})*(cone+.23*edge)*throwLight*beam.z;
+      float reach = 30.+beam.y*4.;
+      if (beam.z > 0. && deck.y > .15 && deck.y < reach) {
+        float dx = abs(deck.x-beam.x);
+        float width = .21 + deck.y*.235;
+        float cone = 1.-smoothstep(width*.46,width*1.26,abs(dx-.27));
+        float edge = 1.-smoothstep(.04,width*.64,abs(dx-.27-width*.78));
+        float throwLight = smoothstep(.15,1.3+beam.y,deck.y)*(1.-smoothstep(5.+beam.y,reach,deck.y));
+        lit += vec3(.53,.84,1.)*(.22+road*${DARK ? '6.' : '.22'})*(cone+.23*edge)*throwLight*beam.z;
+      }
       // Soft reflections stay anchored to each opening as it passes.
       float inlet = 1.-smoothstep(0.,5.,abs(deck.y-portals.x));
       float sunset = 1.-smoothstep(0.,19.,abs(deck.y-portals.y));
@@ -5838,7 +5890,7 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
     lampColour[i].copy(signals[o.type]).multiplyScalar(courseVisibility(o,z)*rise(z,-64,-50));
     if (++i === lampPos.length) break;
   }
-  for (;i<lampColour.length;i++) lampColour[i].setScalar(0);
+  liningMesh.material.uniforms.lampCount.value = i;
 }
 
 // The Anomaly crossing. The eclipse sits behind the city, while the runner
@@ -6148,6 +6200,7 @@ function build() {
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
     bloom = new THREE.UnrealBloomPass(new THREE.Vector2(32,32), 0.45, 0.35, 0.7);
+    bloom.separableBlurMaterials.forEach((material,i)=>pairBloomTaps(material,i>0));
     // Bloom samples a blurred image, so it needs fewer pixels than the scene.
     const resizeBloom = bloom.setSize.bind(bloom);
     bloom.setSize = (w,h) => {
@@ -6185,6 +6238,7 @@ function resized() {
   edgeStrips = null;
   renderer.setSize(rw,rh,false);
   reflectedRoad.setSize(rw,rh);
+  mirrorStep.set(-1/rw,1/rh);
   composer?.setSize(rw,rh);
 }
 

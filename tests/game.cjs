@@ -445,6 +445,17 @@ function harness() {
   }
 
   function checkScenery() {
+    if (bloom) for (const {uniforms} of bloom.separableBlurMaterials) {
+      const weights = uniforms.weights.value, pairs = uniforms.pairs.value;
+      let energy = weights[0];
+      for (const [i,pair] of pairs.entries()) {
+        const k = 2*i+1, fraction = pair.x-k;
+        check(Math.abs(pair.y*(1-fraction)-weights[k])<1e-7 &&
+          Math.abs(pair.y*fraction-weights[k+1])<1e-7,'bloom tap changed the Gaussian kernel');
+        energy += 2*pair.y;
+      }
+      check(Math.abs(energy-1)<1e-7,'bloom brightness changed');
+    }
     const sharedShape = (a,b) => {
       check(a.index===b.index && a.attributes.color!==b.attributes.color &&
         a.attributes.color.count===b.attributes.color.count &&
@@ -1942,7 +1953,8 @@ function harness() {
     tick();
     check(liningMesh.visible && !skyline.visible && !trains.visible && headlights.visible &&
       track.material === nightRoad && beam.x === px && beam.z === 1, 'tunnel lighting');
-    check(lampColour[0].equals(signals.block) && liningMesh.count <= liningMesh.instanceMatrix.count,
+    check(liningMesh.material.uniforms.lampCount.value===1 && lampColour[0].equals(signals.block) &&
+      liningMesh.count <= liningMesh.instanceMatrix.count,
       'tunnel bounce light and bay capacity');
     const echo = liningMesh.material.uniforms.echo.value;
     const hasEcho = () => echo.r + echo.g + echo.b > 0;
@@ -2556,8 +2568,10 @@ function harness() {
       'missing reflection or unrestored render state');
     for (const x of [-LANE,0,LANE]) {
       const point = new THREE.Vector3(x,0,-8);
-      const a = point.clone().project(camera), b = point.applyMatrix4(reflectedVP);
-      check(Math.abs(a.x+b.x)<1e-5 && Math.abs(a.y-b.y)<1e-5,'road reflection drifted');
+      const a = point.clone().project(camera), b = point.project(roadView);
+      const u = 1+(a.x+1)*.5*canvas.width*mirrorStep.x;
+      const v = (a.y+1)*.5*canvas.height*mirrorStep.y;
+      check(Math.abs(u-(b.x+1)*.5)<1e-5 && Math.abs(v-(b.y+1)*.5)<1e-5,'road reflection drifted');
     }
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
