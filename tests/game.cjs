@@ -835,7 +835,8 @@ function harness() {
       draw(1/60);
       check(dist>runout+41 && score>points+41 && speed<46 && speed>41.5 && lane!==beforeLane &&
         Math.abs(px-lane*LANE)<.1,'run or steering stalled during retreat');
-      check(intercept.warning.visible && intercept.scars.every(s=>s.visible) && !hunter.hits,'retreat');
+      check(intercept.warning.visible && intercept.warning.children.length===2 && intercept.optic.scale.y<.4 &&
+        intercept.scars.every(s=>s.visible) && !hunter.hits,'retreat');
       if (lane) press(lane===1 ? 'ArrowLeft' : 'ArrowRight');
       steps(360);
       draw(1/60);

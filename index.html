@@ -3791,12 +3791,22 @@ function buildIntercept() {
     scar.position.set(x,y,z);
     return scar;
   });
-  const warning = mesh(assembly((plate,add)=>{
-    add(new THREE.TorusGeometry(.94,.08,5,3).rotateZ(Math.PI/2),amber,3);
-    plate(0,.21,0,.13,.55,.07,enamel,0,3);
-    plate(0,-.23,0,.14,.14,.07,enamel,0,3);
-  }),hull);
-  warning.position.set(0,.16,2.5);
+  const warning = new THREE.Group();
+  hull.add(warning);
+  const blade = assembly((plate,add)=>{
+    add(new THREE.CylinderGeometry(.28,.28,.32,10).rotateX(Math.PI/2),steel);
+    add(new THREE.TorusGeometry(.17,.04,5,16).translate(0,0,.17),red,2);
+    plate(1.98,0,0,3.58,.29,.15,iron,.06);
+    plate(2.03,-.095,.075,3.6,.088,.07,red,3);
+    plate(2.15,.07,.08,3.05,.035,.06,enamel,0,1.5);
+    for (let i=0;i<3;i++) plate(.45+.16*i,0,.1,.08,.21,.04,steel);
+    add(new THREE.ConeGeometry(.16,.64,4).rotateZ(-Math.PI/2).translate(4,0,0),red,3);
+  });
+  for (const s of [-1,1]) {
+    const arm = mesh(blade,warning);
+    arm.position.set(-s*2.35,1.31,2.68+s*.16);
+    arm.scale.x = s;
+  }
   const sight = drone.marker.clone(), beam = drone.reply.clone(), laser = drone.laser.clone();
   beam.material = beam.material.clone();
   laser.material = laser.material.clone();
@@ -3976,13 +3986,20 @@ function drawIntercept(still,wipedOut) {
   if (intro && t<2.55 && !director.fixed && prefs.camera==='Directed') {
     hull.position.set(0,34-4*arrive,-208+57*arrive);
   }
-  // A pair of emphatic head shakes and a warning glyph precede the bank away.
-  warning.visible = escape && u>.6 && u<2.18;
-  hull.rotation.y = warning.visible && !still ? .53*Math.sin((u-.6)*Math.PI*2.6) : 0;
+  // The blades whip across the optic, lock in an X, then fold away.
+  warning.visible = escape && u>.44 && u<2.12;
+  const guard = warning.visible ? (still ? 1 : rise(u,.44,.91)*(1-rise(u,1.71,2.12))) : 0;
+  if (warning.visible) for (const arm of warning.children) {
+    const s = Math.sign(arm.scale.x);
+    arm.scale.x = s*Math.max(.001,guard);
+    arm.rotation.z = s*(-1.78+1.32*guard);
+  }
+  hull.rotation.y = still ? 0 : -.32*leave;
   hull.rotation.z = still ? 0 : -.055*sway+.15*recoil+leave*1.12;
   optic.position.set((a ? a.target : lane)*.42,.14,1.9);
   const reload = fight && duel.time%VOLLEY>LAST_SHOT;
   optic.scale.setScalar(reload ? .56 : 1);
+  optic.scale.y *= 1-.65*guard;
   hull.rotation.x = reload && !still ? .14*Math.sin(Math.PI*(duel.time%VOLLEY-LAST_SHOT)/(VOLLEY-LAST_SHOT)) : 0;
   left.visible = duel.hp>155;
   right.visible = duel.hp>120;
