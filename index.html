@@ -634,7 +634,8 @@ const effectRandom = randomStream(_seed ^ 0x9e3779b9);
 // Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: !DARK });
+  // Direct rendering (including the VS poster) uses the canvas samples.
+  renderer = new THREE.WebGLRenderer({ antialias: true });
 } catch (error) {
   for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
   document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
@@ -6384,6 +6385,13 @@ function build() {
   buildFreefall();
   if (DARK) {
     composer = new THREE.EffectComposer(renderer);
+    // Bloom renders the scene offscreen, bypassing canvas anti-aliasing.
+    // Resolve edges in linear colour before extracting the bright highlights.
+    const gl = renderer.getContext();
+    const counts = format => gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
+    const depth = counts(gl.DEPTH_COMPONENT24);
+    composer.readBuffer.samples = counts(gl.RGBA16F).find(n=>n<=4 && depth.includes(n)) ?? 0;
+    composer.readBuffer.resolveDepthBuffer = false;
     composer.addPass(new THREE.RenderPass(scene, camera));
     bloom = new THREE.UnrealBloomPass(new THREE.Vector2(32,32), 0.45, 0.35, 0.7);
     bloom.separableBlurMaterials.forEach((material,i)=>pairBloomTaps(material,i>0));
@@ -6401,7 +6409,11 @@ function build() {
     // into this texture, then blends it over the full-size HDR scene. Do the
     // addition during the existing sRGB output pass to avoid a full-frame write.
     bloom.blendMaterial.visible = false;
-    composer.addPass(makeOutputPass(bloom.renderTargetsHorizontal[0].texture));
+    const output = makeOutputPass(bloom.renderTargetsHorizontal[0].texture);
+    // Output goes straight to the canvas. Reuse the sampled scene target
+    // every frame instead of allocating a second multisampled buffer.
+    output.needsSwap = false;
+    composer.addPass(output);
   }
 }
 

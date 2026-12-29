@@ -69,6 +69,8 @@ The game prepares shaders and textures on the title screen to reduce stutters wh
 
 Dark themes use OLED-friendly defaults. The background is black, bloom is softer, and the HUD and menu text shift a few pixels over three minutes. Reduced motion disables that shift. Menus dim after 45 seconds. To keep the original dark theme background and brightness, open `index.html#oled=0` or append `&oled=0` to an existing URL fragment. Light themes keep their own palette.
 
+The game smooths geometry at your selected resolution. With bloom enabled, it uses up to four samples per pixel on supported hardware before adding the glow.
+
 Press <kbd>C</kbd> or choose **Settings** to change music, sound effects, camera, motion effects and graphics quality. Dark themes also offer bloom and OLED controls. Music starts off. **Mute all** (M) silences both channels without changing their individual settings. System reduced motion takes priority. High, Medium and Low use 100%, 80% and 60% of the capped render dimensions. Quality stays at your selection. <kbd>F3</kbd> shows rendered frames per second, which drop to zero when the scene is frozen.
 
 ### Camera

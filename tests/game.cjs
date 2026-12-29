@@ -608,6 +608,13 @@ function harness() {
     speed = speedAt(elapsed);
     const gl = renderer.getContext();
     const {width:w,height:h} = renderer.domElement;
+    const sceneTarget = composer?.readBuffer;
+    if (sceneTarget) {
+      const samples = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES);
+      const depth = gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES);
+      if (samples.includes(4) && depth.includes(4)) check(sceneTarget.samples===4,'missing scene MSAA');
+      check(sceneTarget.width===w && sceneTarget.height===h,'scene resolution changed');
+    }
     function pixels() {
       renderScene();
       const data = new Uint8Array(w*h*4);
@@ -619,6 +626,7 @@ function harness() {
       draw(0);
       const blurred = pixels();
       edgeMotion.z = 0;
+      if (bloomEnabled) check(composer.readBuffer===sceneTarget,'swapped away from antialiased target');
       const sharp = pixels();
       let left = false, right = false, bottom = false;
       for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
