@@ -222,11 +222,11 @@ Stage 12 lasts until you drive off the Hunter. Times from stage 13 onward are re
 
 In the final five seconds, the **Breach Core** spans all three lanes. Its twin orange rams replace any carried Shield, punch through the wall and power the roof cannon. Even a midair lane change takes you through the pickup and into the crash. The visor stays red until the Hunter leaves.
 
-**Intercept** — The Hunter fires six pulses in quick succession. Jump over the red wave or switch lanes. A slide alone leaves you exposed.
+**Intercept** — The Hunter fires six pulses in quick succession. Jump over the red wave or switch lanes. A slide alone leaves you exposed. One roller or wall arrives during each volley, in a different lane from the pulse.
 
-- **Reload** gives you two chances to shoot. Follow the gold to a cyan pad, jump, then press slide in midair to slam down on it. Use Space then Down, A then B on a controller, or swipe up then down. Each slam fires the roof cannon for 10 damage.
+- **Reload** lasts 3.43 seconds and gives you two chances to shoot. Follow the gold to a cyan pad, jump, then press slide in midair to slam down on it. Use Space then Down, A then B on a controller, or swipe up then down. Each slam fires the roof cannon for 10 damage.
 - **Bonus shot** — One randomly chosen pulse per volley lights a gold pad. Jump over that pulse in the marked lane. Press slide as the wave passes to land on the lit pad for 15 damage.
-- The Hunter starts at 185 HP. Its armour cracks as it takes hits. At 5 HP or less it crosses its blades over its eye and flees. A perfect fight takes 62–67 seconds. Hitting both reload pads each cycle without bonuses takes about 107 seconds. Missed pads extend the fight.
+- The Hunter starts at 245 HP. Its armour cracks as it takes hits. At 5 HP or less it crosses its blades over its eye and flees. A perfect fight takes about 63 seconds. Hitting both reload pads each cycle without bonuses takes about 108 seconds. Missed pads extend the fight.
 - Regular power-ups are disabled. Shards score as usual. You can keep steering as the Hunter flees and the road slows. After the retreat, the city lights return to normal and you get five seconds at stage 11 speed before Reversal.
 
 **Reversal** — The cube makes two trips to the ceiling. Jump pushes you away from the deck. Slide keeps you close to it. Left and right always follow the screen. Watch for walls flanking the rollers and presses on the second trip. Directed mode rolls with you. Chase, Fixed and reduced motion keep the horizon steady.

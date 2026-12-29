@@ -745,8 +745,10 @@ function harness() {
       const lead = p.at-t-(p.bonus ? .24 : 0);
       if (lead<.4 && lead>.2 && grounded) press('Space');
       if (!grounded && !slideQueued && (p.bonus ? p.dodged : lead<.12)) press('ArrowDown');
-    } else if (a && !a.fired && a.target===lane) steer(lane===0 ? 1 : 0);
-    else if (p && !p.bonus) steer(p.target);
+    } else if (a && !a.fired) {
+      const machine = live.find(o=>HIT[o.type] && Math.abs(o.d-dist-(a.at-t)*speed)<1);
+      steer([lane,0,-1,1].find(l=>l!==a.target && l*LANE!==machine?.x));
+    } else if (p && !p.bonus) steer(p.target);
   }
 
   window.checkIntercept = () => {
@@ -816,7 +818,7 @@ function harness() {
     for (const bonus of [true,false]) {
       startRound();
       reach(DUEL_AT+.1);
-      let hits = 0, bonusHits = 0, last = null, attacks = 0, priorBonus = 0;
+      let hits = 0, bonusHits = 0, last = null, attacks = 0, priorBonus = 0, machines = 0;
       for (let n=0;n<120*120 && duel.phase==='fight';n++) {
         if (n%12===0) playIntercept(bonus);
         const hp = duel.hp;
@@ -828,6 +830,14 @@ function harness() {
               'missing, misplaced or repeated bonus');
             priorBonus = duel.index;
           }
+          const machine = live.find(o=>HIT[o.type] && Math.abs(o.d-dist)<1);
+          if (machine) {
+            check(duel.index>=2 && duel.index<=5 && machine.x!==duel.attack.target*LANE &&
+              machine.d-machine.placedAt>speed*1.7 && machine.fadeDistance>0,'unsafe Intercept machine');
+            machines++;
+          }
+          if (duel.index===6) check(machines===duel.round+1,'missing mid-volley obstacle');
+          if (duel.index===1 && last) check(Math.abs(duel.attack.at-last.at-4.25)<STEP,'reload gap');
           last = duel.attack;
           attacks++;
         }
@@ -839,7 +849,7 @@ function harness() {
         if (n%24===0) draw(1/60);
       }
       check(duel.phase==='escape' && duel.hp<=5 && duel.time>=60 && (bonus ?
-        attacks===30+duel.bonusIndex && hits===16 && bonusHits===6 : attacks===54 && hits===18 && !bonusHits),'combat pacing');
+        attacks===42 && hits===21 && bonusHits===7 : attacks===72 && hits===24 && !bonusHits),'combat pacing');
       const runout = dist, points = score, beforeLane = lane;
       press(lane===1 ? 'ArrowLeft' : 'ArrowRight');
       steps(120);

@@ -3583,15 +3583,18 @@ function drawFinale(t,still,shade) {
 // Intercept. Keep the course clock (vaults, forks and subsequent stages)
 // separate from the variable number of volleys needed to drive off the Hunter.
 const BREACH_AT = DUEL_AT-4.2, CORE_AT = BREACH_AT-.74;
-const VOLLEY = 12, FIRST_SHOT = 1.6, CADENCE = .95, LOCK = .82;
-const LAST_SHOT = FIRST_SHOT+5*CADENCE, BONUS_DELAY = .24;
-const RELOAD = [8.45,10.95], PAD_WINDOW = .26, ESCAPE_TIME = 3.8;
-const ARMOUR = 185, RETREAT_HP = 5, SHOT_TIME = .34;
+// The opening delay plays only once. Each cycle starts with a lane lock.
+const OPENING = .78, VOLLEY = 9, CADENCE = .95, LOCK = .82;
+const LAST_SHOT = LOCK+5*CADENCE, BONUS_DELAY = .24;
+const RELOAD = [7.02,8.4], PAD_WINDOW = .26, ESCAPE_TIME = 3.8;
+// Six perfect volleys deal 210, leaving enough armour for all of volley seven.
+const ARMOUR = 245, RETREAT_HP = 5, SHOT_TIME = .32;
+const SCAR_HP = [205,160,110,65,25];
 const duel = {};
 let intercept;
 
 function resetDuel() {
-  Object.assign(duel,{phase:null,armed:false,time:0,hp:ARMOUR,round:-1,attack:null,
+  Object.assign(duel,{phase:null,armed:false,time:0,hp:ARMOUR,round:-1,start:OPENING,attack:null,machine:null,
     pad:null,shot:null,hit:-Infinity,exit:0,extraTime:0,random:randomStream(_seed ^ 0x12c0de)});
   intercept.group.visible = intercept.roof.visible = false;
   intercept.roof.removeFromParent();
@@ -3666,26 +3669,41 @@ function lightPad(target,at,bonus) {
   effect(bonus ? 'goldPad' : 'pad',1,target*.65);
   if (bonus) return;
   const d = dist+(at-duel.time)*speed;
-  for (let i=0;i<3;i++) place('shard',target,d-28+i*4,.8);
-  // One optional roller every other reload, always off the attack line.
-  if (duel.round%2 && duel.slot===1) place('low',target===1 ? 0 : 1,d);
+  for (let i=0;i<3;i++) {
+    const shard = place('shard',target,d-18+i*4,.8);
+    shard.fadeDistance = speed*.16;
+  }
 }
 
 function updateDuel(dt,slam) {
   duel.time += dt;
   const t = duel.time;
-  const round = Math.floor(t/VOLLEY), start = round*VOLLEY;
+  if (t<OPENING) return;
+  const round = Math.floor((t-OPENING)/VOLLEY), start = OPENING+round*VOLLEY;
   if (round!==duel.round) {
     // Pick one of the six pulses without repeating the previous slot.
     const pick = 1+Math.floor(duel.random()*(round ? 5 : 6));
     duel.bonusIndex = round && pick>=duel.bonusIndex ? pick+1 : pick;
     duel.round = round;
+    duel.start = start;
     duel.index = duel.slot = 0;
+    // Time one machine to pulses 2–5. Reserve its lane before the lock
+    // so a clear lane and a jumpable pulse are always available.
+    const index = 2+Math.floor(duel.random()*4);
+    duel.machine = {index,at:start+LOCK+(index-1)*CADENCE,
+      lane:Math.floor(duel.random()*3)-1,placed:false};
   }
-  const at = start+FIRST_SHOT+duel.index*CADENCE;
+  const machine = duel.machine;
+  if (!machine.placed && machine.at-t<=2.6) {
+    place(duel.random()<.65 ? 'low' : 'block',machine.lane,dist+(machine.at-t)*speed);
+    machine.placed = true;
+  }
+  const at = start+LOCK+duel.index*CADENCE;
   if (duel.index<6 && t>=at-LOCK) {
     // Bias toward the runner, but lock a fixed lane for the whole warning.
-    const target = duel.random()<.6 ? lane : Math.floor(duel.random()*3)-1;
+    let target = duel.random()<.6 ? lane : Math.floor(duel.random()*3)-1;
+    if (duel.index+1===machine.index && target===machine.lane)
+      target = (target+2+Math.floor(duel.random()*2))%3-1;
     duel.attack = {at,target,fired:false};
     duel.index++;
     if (duel.index===duel.bonusIndex) lightPad(target,at+BONUS_DELAY,true);
@@ -3705,8 +3723,8 @@ function updateDuel(dt,slam) {
   }
   if (a && t>a.at+.16) duel.attack = null;
   if (t>=start+LAST_SHOT+.17 && t-dt<start+LAST_SHOT+.17) effect('reload');
-  // The sixth pulse's landing window overlaps the first reload preview.
-  if (!duel.pad && duel.slot<2 && t>=start+RELOAD[duel.slot]-1.78) {
+  // Never replace a late gold pad before its landing window closes.
+  if (!duel.pad && duel.slot<2 && t>=start+LAST_SHOT) {
     const due = start+RELOAD[duel.slot++];
     lightPad(Math.floor(duel.random()*3)-1,due,false);
   }
@@ -3732,8 +3750,6 @@ function updateDuel(dt,slam) {
   score += shot.damage*25;
   emit(0,6,-17,'orange',80,9,2,.64);
   effect('armourHit',shot.damage===15 ? .78 : 1);
-  // At most 35 damage per 12 seconds. Even five perfect volleys
-  // leave 10 HP, so the earliest retreat is during volley six.
   if (duel.hp<=RETREAT_HP) {
     duel.phase = 'escape';
     duel.attack = duel.pad = null;
@@ -4076,13 +4092,13 @@ function drawIntercept(still,wipedOut) {
   hull.rotation.y = still ? 0 : -.32*leave;
   hull.rotation.z = still ? 0 : -.055*sway+.15*recoil+leave*1.12;
   optic.position.set((a ? a.target : lane)*.42,.14,1.9);
-  const reload = fight && duel.time%VOLLEY>LAST_SHOT;
+  const reload = fight && duel.time-duel.start>=LAST_SHOT;
   optic.scale.setScalar(reload ? .56 : 1);
   optic.scale.y *= 1-.65*guard;
-  hull.rotation.x = reload && !still ? .14*Math.sin(Math.PI*(duel.time%VOLLEY-LAST_SHOT)/(VOLLEY-LAST_SHOT)) : 0;
-  left.visible = duel.hp>155;
-  right.visible = duel.hp>120;
-  for (let i=0;i<scars.length;i++) scars[i].visible = duel.hp<=[155,120,85,50,20][i];
+  hull.rotation.x = reload && !still ? .14*Math.sin(Math.PI*(duel.time-duel.start-LAST_SHOT)/(VOLLEY-LAST_SHOT)) : 0;
+  left.visible = duel.hp>SCAR_HP[0];
+  right.visible = duel.hp>SCAR_HP[1];
+  for (let i=0;i<scars.length;i++) scars[i].visible = duel.hp<=SCAR_HP[i];
   if (meter) drawDuelMeter(reload,escape);
   if (!fight) return;
   optic.getWorldPosition(target);
@@ -4111,7 +4127,7 @@ function drawIntercept(still,wipedOut) {
 
 function drawDuelMeter(reloading,escape) {
   const since = duel.time-duel.hit+duel.exit;
-  const header = escape ? 'RETREAT' : reloading ? 'RELOAD  '+(VOLLEY-duel.time%VOLLEY).toFixed(1)+'s' :
+  const header = escape ? 'RETREAT' : reloading ? 'RELOAD  '+(duel.start+VOLLEY-duel.time).toFixed(1)+'s' :
     'VOLLEY  '+duel.index+' / 6';
   const hud = $('duel');
   hud.classList.toggle('hit',since<.2);
