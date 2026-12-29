@@ -2664,9 +2664,15 @@ function harness() {
     reset();
     emit(0,1,0,'red',4,0,0,.01);
     emit(2,1,0,'cyan',3,0,0,.2);
+    updateParticles(0);
+    const colors = particles.geometry.attributes.color;
+    const initialVersion = colors.version;
     updateParticles(.02);
-    check(pCount === 3 && pPos[0] === 2 && particles.geometry.drawRange.count === 3,
+    check(pCount === 3 && pPos[0] === 2 && particles.geometry.drawRange.count === 3 &&
+      colors.version===initialVersion+1,
       'expired particles left gaps');
+    updateParticles(.01);
+    check(colors.version===initialVersion+1,'uploaded unchanged particle colours');
     updateParticles(.25);
     check(!particles.visible && !particles.geometry.drawRange.count,'expired particle batch');
     nextRow = Infinity;

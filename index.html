@@ -1106,7 +1106,7 @@ let dashes, shardBatch, shadows;
 const shardTransform = new THREE.Matrix4(), orbitRotation = new THREE.Euler();
 const towers = [];
 const P = 600, pPos = new Float32Array(P * 3), pVel = new Float32Array(P * 3), pLife = new Float32Array(P), pCol = new Float32Array(P * 3);
-let pCount = 0, particles, trailTimer = 0;
+let pCount = 0, particleColorsDirty = false, particles, trailTimer = 0;
 const _m = new THREE.Matrix4();
 
 function glowMat(color, k = 1, extra = {}) {
@@ -6503,6 +6503,7 @@ function resized() {
 }
 
 function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
+  particleColorsDirty = true;
   // Keep the newest burst if the pool fills.
   const drop = Math.max(0,pCount+count-P);
   if (drop) {
@@ -6537,7 +6538,10 @@ function updateParticles(dt,travelTime=dt) {
     pPos[dst] = pPos[src] + pVel[dst]*dt;
     pPos[dst+1] = Math.max(.05,pPos[src+1] + pVel[dst+1]*dt);
     pPos[dst+2] = pPos[src+2] + pVel[dst+2]*dt + drift*travelTime;
-    if (dst !== src) pCol.copyWithin(dst,src,src+3);
+    if (dst !== src) {
+      pCol.copyWithin(dst,src,src+3);
+      particleColorsDirty = true;
+    }
   }
   pCount = kept;
   const geometry = particles.geometry;
@@ -6545,7 +6549,10 @@ function updateParticles(dt,travelTime=dt) {
   particles.visible = kept > 0;
   if (!kept) return;
   uploadPrefix(geometry.attributes.position,kept);
-  uploadPrefix(geometry.attributes.color,kept);
+  if (particleColorsDirty) {
+    uploadPrefix(geometry.attributes.color,kept);
+    particleColorsDirty = false;
+  }
 }
 
 // ---- the track: obstacles and shards ------------------------------------------------
