@@ -93,11 +93,11 @@ Each train has one continuous pass-by sound. The rumble builds on the side of it
 
 Press <kbd>C</kbd> and turn on **Music** for the original 30-second synthwave loop. **Blackout Drive**, a darker 60-second instrumental, takes over at stage 11 and runs continuously through stage 20. The opening track returns at Infinity. The music dips for power-ups, shield breaks and stage changes. It resumes where you paused and starts over on a new run.
 
-**Sound effects** controls wind, trains and action cues separately from music. At the Anomaly crossing, a rising turbine hits its peak at the middle ring. Each ring plays a higher pulse. A switching machine makes a sharp electronic zip that moves with it in stereo. Listen for a rush of air on a near miss and a chime as Infinity appears.
+**Sound effects** controls wind, trains and action cues separately from music. At the Anomaly crossing, a rising turbine hits its peak at the middle ring. Each ring plays a higher pulse. A switching machine makes a sharp electronic zip that moves with it in stereo. The Breach Core locks in with a metallic snap. During Intercept, the lock and pulse follow the targeted lane in stereo. Listen for the reload ratchet and distinct sounds for cyan and gold pads. A rush of air marks a near miss and a chime signals Infinity.
 
 As you enter a tunnel, the music gradually gets quieter and loses its high frequencies. It brightens again as daylight returns. Short echoes bounce between the walls after jumps, pickups and impacts. Wind and trains get a subtler echo so you can still hear individual cues.
 
-The game embeds 24 effects and three stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
+The game embeds 38 effects and three stereo loops as Ogg Opus clips. They play offline through Web Audio in browsers that can decode Ogg Opus. The game still runs if audio is unavailable.
 
 ## How to play
 
