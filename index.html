@@ -2003,7 +2003,7 @@ function drawMachine(o,z,t,still,rig,visibility) {
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const reducedMotion = {get matches() { return !prefs.motion || motionPreference.matches; }};
-let visor, launch = 0, kick = 0, rush = 0, chargeFlash = 0;
+let visor, launch = 0, kick = 0, shake = 0, rush = 0, chargeFlash = 0;
 
 function impulse(amount, boost) {
   kick = Math.max(kick, amount);
@@ -3155,7 +3155,7 @@ function renderReflection() {
     const main = composer.passes[0];
     main.enabled = false;
     try { composer.render(); } finally { main.enabled = true; }
-  }
+  } else blurEdges();
 }
 
 // Pursuit. Aim follows the live lane until lock. The red strip, impact
@@ -3630,7 +3630,7 @@ function breach() {
 
 function settleRunner() {
   flushMoves();
-  lane = px = py = vy = slideTimer = squash = kick = rush = 0;
+  lane = px = py = vy = slideTimer = squash = kick = shake = rush = 0;
   grounded = true;
   slideQueued = false;
   player.rotation.set(0,0,0);
@@ -3749,6 +3749,7 @@ function updateDuel(dt,slam) {
   shot.landed = true;
   duel.hit = t;
   duel.hp = Math.max(1,duel.hp-shot.damage);
+  impulse(shot.damage===15 ? .19 : .13,.38);
   score += shot.damage*25;
   emit(0,6,-17,'orange',38,9,2,.28);
   effect('armourHit',shot.damage===15 ? .78 : 1);
@@ -4951,7 +4952,8 @@ let wind, runway, sideLanes, centreLane;
 const WIND_GROUPS = 30; // Three gusts and one fine filament per group.
 // Viewport in CSS pixels, blur radius and horizontal vanishing point.
 const edgeMotion = new THREE.Vector4(1,1,0,.5);
-const EDGE_WIDTH = .15;
+const edgeSplit = new THREE.Vector2();
+const EDGE_WIDTH = .20, MAX_BLUR = 6.5;
 let edgePass, edgeStrips;
 
 // At matching resolutions, one linearly filtered sample covers two
@@ -4992,6 +4994,7 @@ function pairBloomTaps(material,downsample) {
 function makeOutputPass(glow) {
   const pass = new THREE.OutputPass();
   pass.uniforms.edgeMotion = {value:edgeMotion};
+  pass.uniforms.edgeSplit = {value:edgeSplit};
   pass.uniforms.region = {value:new THREE.Vector4(0,0,1,1)};
   if (glow) pass.uniforms.glow = {value:glow};
   pass.material.depthTest = pass.material.depthWrite = false;
@@ -5000,22 +5003,29 @@ function makeOutputPass(glow) {
     #include <colorspace_pars_fragment>
     uniform sampler2D tDiffuse, glow;
     uniform vec4 edgeMotion, region;
+    uniform vec2 edgeSplit;
     varying vec2 vUv;
     void main() {
-      // Feather the outer 15% on three sides. Use the strongest edge at
+      // Feather the outer edges on three sides. Use the strongest edge at
       // corners so the radius never doubles. No history or camera ghosting.
       vec2 uv = region.xy + vUv*region.zw;
       float side = min(uv.x,1.-uv.x);
       float edge = min(uv.y,side);
       float radius = edgeMotion.z*(1.-smoothstep(0.,${EDGE_WIDTH},edge));
+      // Keep samples on their own side of the moving split-screen divider.
+      if (edgeSplit.x > 0.) radius = min(radius,max(0.,abs(uv.x-edgeSplit.x)*edgeMotion.x-1.));
+      if (edgeSplit.y > 0.) radius = min(radius,max(0.,abs(uv.y-edgeSplit.y)*edgeMotion.y-1.));
       ${glow ? '' : `if (radius <= 0. || (region.z == 1. && side < ${EDGE_WIDTH})) discard;`}
       vec3 rgb = texture2D(tDiffuse,vUv).rgb;
       if (radius > 0.) {
         vec2 ray = (uv-vec2(edgeMotion.w,.61))*edgeMotion.xy;
         vec2 d = normalize(ray)*radius/(edgeMotion.xy*region.zw);
-        rgb = rgb*.4
-          + .2*(texture2D(tDiffuse,vUv-d*.5).rgb+texture2D(tDiffuse,vUv+d*.5).rgb)
-          + .1*(texture2D(tDiffuse,vUv-d).rgb+texture2D(tDiffuse,vUv+d).rgb);
+        // Taper the samples so thin rails keep a continuous streak at speed.
+        rgb = rgb*.2
+          + .16*(texture2D(tDiffuse,vUv-d*.25).rgb+texture2D(tDiffuse,vUv+d*.25).rgb)
+          + .12*(texture2D(tDiffuse,vUv-d*.5).rgb+texture2D(tDiffuse,vUv+d*.5).rgb)
+          + .08*(texture2D(tDiffuse,vUv-d*.75).rgb+texture2D(tDiffuse,vUv+d*.75).rgb)
+          + .04*(texture2D(tDiffuse,vUv-d).rgb+texture2D(tDiffuse,vUv+d).rgb);
       }
       ${glow ? `
         vec4 light = texture2D(glow,vUv);
@@ -5032,8 +5042,9 @@ function makeEdgeStrips(w,h) {
     return {texture,offset:new THREE.Vector2(x,y),region:new THREE.Vector4(x/w,y/h,width/w,height/h)};
   }
   // Allow for the outermost texture sample at the maximum 2x pixel ratio.
-  const sw = Math.min(w,Math.ceil(w*EDGE_WIDTH)+4);
-  const sh = Math.min(h,Math.ceil(h*EDGE_WIDTH)+4);
+  const margin = Math.ceil(MAX_BLUR*2)+1;
+  const sw = Math.min(w,Math.ceil(w*EDGE_WIDTH)+margin);
+  const sh = Math.min(h,Math.ceil(h*EDGE_WIDTH)+margin);
   return [strip(0,0,sw,h),strip(w-sw,0,sw,h),strip(0,0,w,sh)];
 }
 
@@ -5140,6 +5151,10 @@ function renderScene() {
   } finally {
     scene.matrixWorldAutoUpdate = auto;
   }
+  blurEdges();
+}
+
+function blurEdges() {
   if (!edgeMotion.z) return;
   // Without bloom the scene is already on screen. Copy just the three
   // edges before drawing any of them, so corners never blur twice.
@@ -6725,7 +6740,7 @@ function reset() {
   // Only the scenery has been moving in the title shot. Keep its offset.
   if (state !== 'title') idle = visualTime = 0;
   launch = state === 'title' ? 0 : 1;
-  kick = rush = chargeFlash = glareTime = 0;
+  kick = shake = rush = chargeFlash = glareTime = 0;
   if (state !== 'title') {
     lens.copy(restLens);
     visorGlow.copy(ice);
@@ -7194,6 +7209,7 @@ function directCrossing() {
 
 function directCamera(dt,ride,surge,wipedOut,blend) {
   const moving = !director.fixed;
+  const pace = THREE.MathUtils.clamp((speed-14)/32,0,1);
   const steady = tier===10 ? rise(elapsed-ANOMALY_AT,1,2.55) : 0;
   director.chase(dt,ride,surge,steady);
   if (wipedOut) {
@@ -7230,24 +7246,35 @@ function directCamera(dt,ride,surge,wipedOut,blend) {
       camera.lookAt(aim);
     }
     director.compose(elapsed,runnerWorld,blend>=.5 ? CEILING : 0);
-    if (moving && kick > 0) {
-      const shake = kick*(1-steady);
-      camera.position.x += shake*.38*Math.sin(elapsed*109);
-      camera.position.y += shake*.56*Math.sin(elapsed*84);
-      camera.rotateZ(shake*.065*Math.sin(elapsed*62));
+    if (moving) {
+      // Use the run clock even while Intercept holds the stage clock.
+      // Both views get the same displacement, including during a rejoin.
+      const t = elapsed+duel.extraTime;
+      const amplitude = (shake+.014*pace*launch)*(1-.65*steady);
+      const x = amplitude*(.51*Math.sin(t*57)+.15*Math.sin(t*31));
+      const y = amplitude*(.76*Math.sin(t*68)+.17*Math.sin(t*43));
+      const roll = amplitude*.098*Math.sin(t*47);
+      camera.position.x += x;
+      camera.position.y += y;
+      camera.rotateZ(roll);
+      if (splitSize) {
+        secondCamera.position.x += x;
+        secondCamera.position.y += y;
+        secondCamera.rotateZ(roll);
+      }
     }
   }
   camera.updateProjectionMatrix();
-  // Ease in over the opening seconds, then add .15 px per stage up to six.
+  // Follow actual speed, including boosts and the slower handoff to Reversal.
   edgeMotion.z = moving && state === 'playing' ?
-    rise(elapsed,0,3)*(.85+.75*Math.min(1,elapsed/STAGE_START[5])) : 0;
+    rise(elapsed,0,2.2)*Math.min(MAX_BLUR,2.7+2.4*pace+1.4*surge) : 0;
   edgeMotion.w = .5-director.x*.013;
 }
 
 function crashCamera(lookZ) {
   const {time,side,y,fov,shot,face} = wreck;
   const focus = 1-(1-Math.min(1,time/FREEZE))**3;
-  const recoil = (1-rise(time,0,.38))*Math.sin(time*62);
+  const recoil = (1-rise(time,0,.42))*Math.sin(time*52);
   // Back up on portrait screens. Keep the high shot below the gates.
   const reach = shot.back+Math.max(0,2.9/camera.aspect-2.9);
   const lerp = THREE.MathUtils.lerp;
@@ -7257,10 +7284,10 @@ function crashCamera(lookZ) {
   // from the distant vanishing point would lose the cube on the high shot.
   const atVisor = (eye.z-face.position.z)/(eye.z-lookZ);
   const startX = lerp(eye.x,director.x*.6,atVisor), startY = lerp(eye.y,1,atVisor);
-  eye.set(lerp(eye.x,px+side*shot.x,focus)+.11*recoil,
-    lerp(eye.y,THREE.MathUtils.clamp(y+shot.lift,.4,4.76),focus)+.14*recoil,lerp(eye.z,reach,focus));
+  eye.set(lerp(eye.x,px+side*shot.x,focus)+.17*recoil,
+    lerp(eye.y,THREE.MathUtils.clamp(y+shot.lift,.4,4.76),focus)+.21*recoil,lerp(eye.z,reach,focus));
   camera.lookAt(lerp(startX,face.position.x-side*.16,focus),lerp(startY,face.position.y,focus),face.position.z);
-  camera.rotateZ(side*(focus*shot.bank+recoil*.024));
+  camera.rotateZ(side*(focus*shot.bank+recoil*.036));
 }
 
 const impactEye = new THREE.Vector3(), impactRotation = new THREE.Quaternion();
@@ -7304,7 +7331,10 @@ function update(dt) {
   // Anchor the middle ring to the road for the entire deceleration.
   if (crossing >= -4.8 && crossing-dt < -4.8) apertureAt = dist+212;
   if (crossing >= -CROSSING_LEAD && crossing-dt < -CROSSING_LEAD) directCrossing();
-  kick = Math.max(0,kick - dt);
+  // Ease into each kick over a few simulation ticks to avoid a one-frame snap.
+  shake = THREE.MathUtils.damp(shake,kick,55,dt);
+  if (shake<.0001) shake = 0;
+  kick = Math.max(0,kick - dt*.87);
   rush = Math.max(0,rush - dt*1.6);
   chargeFlash = Math.max(0,chargeFlash - dt);
   glareTime = Math.max(0,glareTime - dt);
@@ -7349,7 +7379,7 @@ function update(dt) {
   laneBuffer -= move;
   if (!power.rail && !(rescueEnd && flights.length) && move && Math.abs(lane + move) <= 1) {
     lane += move;
-    impulse(.06,.24);
+    impulse(.095,.24);
     effect('lane',1 + .08*move,.55*move);
   }
   const riding = power.rail > 0;
@@ -7361,13 +7391,13 @@ function update(dt) {
   verticalMove = null;
   if (jumpBuffer > 0 && grounded) {
     jumpBuffer = 0;
-    impulse(.08,.46);
+    impulse(.12,.46);
     vy = JUMP_V; grounded = false; slideTimer = 0;
     mixer?.cancel('slide');
     effect('jump');
   }
   if (down) {
-    impulse(.11,.65);
+    impulse(.14,.65);
     if (!grounded) {
       if (!slideQueued) {
         mixer?.cancel('jump');
@@ -7508,6 +7538,7 @@ function update(dt) {
     const dx = Math.abs(o.x - px);
     if (z >= 0 && z < speed*dt && dx >= hx + .4 && dx < hx + .88) {
       glareTime = .32;
+      impulse(.085,.24);
       effect('graze',1,.72*Math.sign(o.x-px));
     }
     if (invuln === 0 && dx < hx + 0.4 && Math.abs(z) < hz + 0.4 && py < top - 0.05 && py + h > bottom + 0.05) {
@@ -7871,8 +7902,11 @@ function draw(dt) {
   drawFinale(elapsed-PURSUIT_END,still,shade);
   drawInfinity();
   drawIntercept(still,wipedOut);
+  edgeSplit.set(0,0);
   if (splitSize) {
-    edgeMotion.z = 0;
+    const {width,height} = renderer.domElement;
+    if (stacked) edgeSplit.y = splitSize/height;
+    else edgeSplit.x = 1-splitSize/width;
     wind.visible = false;
     const paradox = elapsed-REFLECTION_END;
     if (paradox>=TURN_DOWN && paradox<TURN_DOWN+2.4) gravityHint('REJOIN','GRAVITY RESTORED',false);

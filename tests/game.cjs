@@ -539,9 +539,9 @@ function harness() {
         'speed effects ignored motion preference');
       if (reducedMotion.matches) check(edgeMotion.z === 0,'edge blur ignored reduced motion');
       if (!wind.visible) continue;
-      check(seconds <= STAGE_START[5] ? edgeMotion.z > radius : edgeMotion.z === radius,'blur progression');
+      check(seconds>=ANOMALY_AT ? edgeMotion.z<radius : edgeMotion.z>radius,'blur progression');
       radius = edgeMotion.z;
-      check(radius <= 1.6,'excessive edge blur');
+      check(radius>2 && radius<=MAX_BLUR,'edge blur strength');
       check(seconds>=ANOMALY_AT ? gusts.force.value<strength && runway.scale.y<height :
         gusts.force.value>strength && runway.scale.y>height,'speed effects out of sync');
       check(wind.geometry.instanceCount <= wind.geometry.attributes.path.count,'wind buffer overflow');
@@ -624,17 +624,18 @@ function harness() {
     for (const bloomEnabled of DARK ? [true,false] : [false]) {
       prefs.bloom = bloomEnabled;
       draw(0);
+      check(edgeMotion.z>4,'weak high-speed blur');
       const blurred = pixels();
-      edgeMotion.z = 0;
       if (bloomEnabled) check(composer.readBuffer===sceneTarget,'swapped away from antialiased target');
+      edgeMotion.z = 0;
       const sharp = pixels();
       let left = false, right = false, bottom = false;
       for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
         const i = (y*w+x)*4;
         if (sharp[i] === blurred[i] && sharp[i+1] === blurred[i+1] && sharp[i+2] === blurred[i+2]) continue;
-        if (x < w*.15) left = true;
-        else if (x+1 > w*.85) right = true;
-        else if (y < h*.15) bottom = true;
+        if (x < w*.20) left = true;
+        else if (x+1 > w*.80) right = true;
+        else if (y < h*.20) bottom = true;
         else throw Error('edge blur reached the central view');
       }
       check(left && right && bottom,'missing motion blur at one or more edges');
@@ -645,11 +646,12 @@ function harness() {
   };
   function checkFirstContact() {
     const advance = t => steps(Math.round((ANOMALY_AT+t-elapsed)/STEP));
-    const cameraPose = () => [...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov].join();
     startRound();
     advance(3.5);
     draw(1/60);
-    const view = cameraPose(), bright = siren.y;
+    const eye = camera.position.clone(), facing = camera.quaternion.clone(), fov = camera.fov;
+    const steady = () => camera.position.distanceTo(eye)<.055 && camera.quaternion.angleTo(facing)<.008 && camera.fov===fov;
+    const bright = siren.y;
     check(siren.x===1 && !$('gravity').hidden && $('gravity-hint').textContent.includes('switch'),
       'missing red alert or entry lesson');
     key('Escape');
@@ -676,7 +678,7 @@ function harness() {
     press('ArrowRight');
     advance(5.5);
     draw(1/60);
-    check(first.x===0 && !first.shift && switched.block.count===1 && cameraPose()===view,
+    check(first.x===0 && !first.shift && switched.block.count===1 && steady(),
       'switch missed lane, lost colour or moved camera');
     advance(6);
     check(state==='playing' && lane===1,'vacated lane stayed blocked');
@@ -726,7 +728,7 @@ function harness() {
       if (!(frameIndex%60)) {
         draw(1/60);
         const banking = elapsed>BREACH_AT-.68 && !director.fixed && prefs.camera==='Directed';
-        check((cameraPose()!==view)===banking && !director.shot,'unexpected First Contact camera at '+elapsed);
+        check(steady()!==banking && !director.shot,'unexpected First Contact camera at '+elapsed);
         check($('duel').hidden && phantoms.every(g=>!g.body.visible && !g.panel),'early Hunter or Phantom');
         check($('gravity').hidden===(elapsed>=ANOMALY_AT+15),'First Contact hint duration');
       }

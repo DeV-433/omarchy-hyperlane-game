@@ -258,7 +258,7 @@ Each stage has its own colour. The rails, lane markings and gates shift to it, a
 
 Between stages, light races along the lane seams and rises in ribbons on both sides of the road. Wind streaks grow longer and more frequent as your speed climbs. Jumps, slides and power-ups give them a brief extra push.
 
-A slight outward motion blur fades in along the bottom and sides during the first three seconds. It increases gradually to a maximum radius of 1.6 pixels at stage 6. The centre and HUD stay sharp. Fixed camera and reduced motion both disable the blur.
+Motion blur builds with speed along the sides and bottom. Boosts and fast moves stretch the streaks up to 6.5 pixels while the centre and HUD stay sharp. The camera picks up a light vibration at speed, with stronger kicks on jumps, landings, close calls and impacts. Fixed camera and reduced motion disable both shake and blur.
 
 Both outer lanes start glowing at stage 4 and reach full brightness at stage 5. The centre lane starts glowing gold at stage 7 and brightens through turquoise and violet before reaching full brightness in warm white at stage 10.
 
