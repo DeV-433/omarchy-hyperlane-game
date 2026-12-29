@@ -3579,8 +3579,8 @@ function settleRunner() {
 }
 
 function duelMovie(dt) {
-  flushMoves();
   if (duel.phase==='impact') {
+    flushMoves();
     const t = elapsed-BREACH_AT;
     // Keep the deck, city, distance and score on the same moving clock.
     speed = 2.6+43.4*rise(t,.65,1.81);
@@ -3598,7 +3598,6 @@ function duelMovie(dt) {
   if (duel.exit>=.85 && duel.exit-dt<.85) effect('tick',.65);
   if (duel.exit>=2 && duel.exit-dt<2) effect('shift',.65,[.8,-.9]);
   if (duel.exit>=ESCAPE_TIME) {
-    settleRunner();
     duel.phase = null;
     duel.armed = false;
     speed = speedAt(elapsed);
@@ -3684,7 +3683,6 @@ function updateDuel(dt,slam) {
   if (duel.hp<=RETREAT_HP) {
     duel.phase = 'escape';
     duel.attack = duel.pad = null;
-    settleRunner();
     for (const o of live) recycle(o);
     live.length = 0;
   }
@@ -3911,7 +3909,6 @@ function drawIntercept(still,wipedOut) {
     warning,sight,beam,laser,muzzle,target,tip} = intercept;
   const intro = duel.phase==='impact', escape = duel.phase==='escape';
   const fight = duel.phase==='fight', approach = tier===10 && elapsed>=CORE_AT-3;
-  const movie = intro || escape;
   const t = elapsed-BREACH_AT, u = duel.exit;
   const poster = intro && t>=2.55;
   const meter = (fight && !wipedOut) || (escape && u<.58);
@@ -3922,7 +3919,7 @@ function drawIntercept(still,wipedOut) {
   if (!group.visible) return;
 
   if (approach && duel.armed && !poster) frameIntercept(true,false);
-  if (movie) {
+  if (intro) {
     edgeMotion.z = 0;
     wind.visible = recordLine.visible = false;
     if (poster) $('versus').style.setProperty('--punch',still ? 1 : 1+.85*(1-rise(t,2.55,2.8)));
@@ -6288,7 +6285,7 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
 // Compact in birth order so alpha blending is stable. Only advance, upload
 // and draw the live prefix, including on the frame the last particle dies.
 function updateParticles(dt,travelTime=dt) {
-  const drift = state === 'playing' && duel.phase!=='escape' ? speed : 0;
+  const drift = state === 'playing' ? speed : 0;
   let kept = 0;
   for (let i = 0; i < pCount; i++) {
     const life = pLife[i] - dt;
@@ -7118,11 +7115,9 @@ function railBlend() {
 function update(dt) {
   // Hold the course five seconds before Reversal. Survival stats still
   // count every tick spent fighting and watching the retreat.
-  if (duel.phase==='escape') {
-    duel.extraTime += dt;
-    return duelMovie(dt);
-  }
-  if (duel.phase==='fight' && elapsed+dt>=DUEL_END-5) {
+  const retreat = duel.phase==='escape';
+  if (retreat) duel.extraTime += dt;
+  else if (duel.phase==='fight' && elapsed+dt>=DUEL_END-5) {
     duel.extraTime += elapsed+dt-(DUEL_END-5);
     elapsed = DUEL_END-5;
   } else elapsed += dt;
@@ -7135,7 +7130,8 @@ function update(dt) {
   rush = Math.max(0,rush - dt*1.6);
   chargeFlash = Math.max(0,chargeFlash - dt);
   glareTime = Math.max(0,glareTime - dt);
-  speed = duel.phase==='fight' ? 46 : speedAt(elapsed) * (1 + .5*rise(power.overdrive,0,1));
+  speed = retreat ? 46-4.5*rise(duel.exit,0,1.5) :
+    duel.phase==='fight' ? 46 : speedAt(elapsed) * (1 + .5*rise(power.overdrive,0,1));
   dist += speed * dt;
   if (Math.abs(crossing)<1) for (let i=-2;i<=2;i++) {
     const passed = dist-apertureAt-i*RING_SPACING;
@@ -7241,6 +7237,8 @@ function update(dt) {
   if (comboTimer === 0) combo = 0;
   const h = slideTimer > 0 ? SLIDE_H : STAND_H;
 
+  // The camera follows the Hunter while the runner stays under player control.
+  if (retreat) return duelMovie(dt);
   updateLink();
   if (tier===10) updateFirstContact(crossing);
   if (duel.phase==='fight') {
@@ -7676,7 +7674,7 @@ function draw(dt) {
   dashes.position.z = vd % 4;
 
   // Particles: a trail behind the runner, bursts on hits.
-  if (playing && player.visible && duel.phase!=='impact' && duel.phase!=='escape') {
+  if (playing && player.visible && duel.phase!=='impact') {
     trailTimer -= dt;
     if (trailTimer <= 0) {
       trailTimer = 0.02 / (1 + heat * 0.4);

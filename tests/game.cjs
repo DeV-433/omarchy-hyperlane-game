@@ -829,9 +829,14 @@ function harness() {
       }
       check(duel.phase==='escape' && duel.hp<=5 && duel.time>=60 && (bonus ?
         attacks===30+duel.bonusIndex && hits===16 && bonusHits===6 : attacks===54 && hits===18 && !bonusHits),'combat pacing');
+      const runout = dist, points = score, beforeLane = lane;
+      press(lane===1 ? 'ArrowLeft' : 'ArrowRight');
       steps(120);
       draw(1/60);
+      check(dist>runout+41 && score>points+41 && speed<46 && speed>41.5 && lane!==beforeLane &&
+        Math.abs(px-lane*LANE)<.1,'run or steering stalled during retreat');
       check(intercept.warning.visible && intercept.scars.every(s=>s.visible) && !hunter.hits,'retreat');
+      if (lane) press(lane===1 ? 'ArrowLeft' : 'ArrowRight');
       steps(360);
       draw(1/60);
       check(!duel.phase && !duel.armed && !intercept.group.visible && siren.x===0 && speed===41.5,
