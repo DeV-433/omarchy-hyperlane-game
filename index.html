@@ -1466,11 +1466,12 @@ function lightMap(jet) {
 function buildSpill(footprint) {
   mat.spill = new THREE.MeshBasicMaterial({map:lightMap(false),transparent:true,opacity:DARK ? .77 : .45,depthWrite:false,
     blending:DARK ? THREE.AdditiveBlending : THREE.NormalBlending});
-  pools = batch(footprint,80,mat.spill,signals.runner);
+  pools = courseBatch(footprint,80,courseMaterial(mat.spill),signals.runner);
   pools.renderOrder = -1;
 }
 
-function shadow(x,z,width,length,y=0) {
+function shadow(x,z,width,length,y=0,visibility=1) {
+  reveal(shadows,visibility);
   shadows.setMatrixAt(shadows.count++,_m.makeScale(width,1,length).setPosition(x,y+.005,z));
 }
 
@@ -1478,7 +1479,8 @@ function shadow(x,z,width,length,y=0) {
 // its colours as it approaches, even though its positions change every frame.
 const spillColours = [];
 let spillChanged = false;
-function spill(x,z,tint,length,width=2.24) {
+function spill(x,z,tint,length,width=2.24,visibility=1) {
+  reveal(pools,visibility);
   const i = pools.count++;
   if (spillColours[i] !== tint) {
     spillColours[i] = tint;
@@ -1615,13 +1617,13 @@ function cutPlate(w,h,d,cut) {
   return shape;
 }
 
-// Only the colours change between finishes. All geometry here is immutable
-// after construction, so Three can reuse the same GPU buffers across draws.
-function recolour(source,colors) {
+// Share immutable vertex buffers between finishes and between decks.
+// Each batch owns its reveal data, including during split-screen play.
+function geometryView(source,colors=source.attributes.color) {
   const shape = new THREE.BufferGeometry();
   shape.setIndex(source.index);
   for (const [name,attribute] of Object.entries(source.attributes))
-    shape.setAttribute(name,name==='color' ? colors : attribute);
+    if (!attribute.isInstancedBufferAttribute) shape.setAttribute(name,name==='color' ? colors : attribute);
   return shape;
 }
 
@@ -1681,7 +1683,7 @@ function assembly(buildParts, textured=false, template=null) {
     add(bevels.get(key),tint,power,false,x,y,z-d/2);
   }
   buildParts(plate,add);
-  if (template) return recolour(template,new THREE.Float32BufferAttribute(shades,3));
+  if (template) return geometryView(template,new THREE.Float32BufferAttribute(shades,3));
   // Tower lighting is baked into vertex colours. Only lacquer uses normals and finish.
   if (textured) return indexedGeometry(vertices,indices,{color:shades,uv:uvs});
   const geometry = indexedGeometry(vertices,indices,{color:shades,normal:normals});
@@ -1713,6 +1715,59 @@ function drum() {
     }
   }
   return indexedGeometry(vertices,indices,{color:shades,normal:normals});
+}
+
+// A stationary screen-space threshold gives the two levels of detail
+// complementary pixels. Opaque surfaces still write depth, so a machine's
+// back plates never shine through its face. Soft footprints use real alpha.
+function courseMaterial(material) {
+  const prepare = material.onBeforeCompile;
+  material.onBeforeCompile = function(shader,renderer) {
+    prepare.call(this,shader,renderer);
+    shader.vertexShader = 'attribute vec2 revealRange; flat varying vec2 coverage;\n'+
+      shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        coverage = revealRange;`);
+    shader.fragmentShader = 'flat varying vec2 coverage;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>',`
+        #ifdef OPAQUE
+          if (coverage.x > 0. || coverage.y < 1.) {
+            float grain = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+            if (grain < coverage.x || grain >= coverage.y) discard;
+          }
+        #else
+          diffuseColor.a *= coverage.y;
+        #endif
+        #include <opaque_fragment>`);
+  };
+  return material;
+}
+const machinePaint = courseMaterial(painted.clone());
+
+function courseBatch(geometry,capacity,material=machinePaint,color) {
+  const shape = geometry.attributes.revealRange ? geometryView(geometry) : geometry;
+  const range = new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+  shape.setAttribute('revealRange',range.setUsage(THREE.DynamicDrawUsage));
+  return batch(shape,capacity,material,color);
+}
+
+function reveal(mesh,end,start=0) {
+  const range = mesh.geometry.attributes.revealRange, i = mesh.count;
+  if (range.getX(i)===Math.fround(start) && range.getY(i)===Math.fround(end)) return;
+  range.setXY(i,start,end);
+  range.needsUpdate = true;
+}
+
+// Scripted encounters can create rows well inside the fog. Ease them in
+// over the first stretch of travel, keeping the final reaction window clear.
+function horizonVisibility(z) {
+  return rise(z,-SPAWN_AHEAD,28-SPAWN_AHEAD);
+}
+
+function courseVisibility(o,z) {
+  const horizon = horizonVisibility(z);
+  if (!o.fadeDistance) return horizon;
+  return horizon*rise(dist-o.placedAt,0,o.fadeDistance);
 }
 
 let scanner, rollers, pistons, pools;
@@ -1805,42 +1860,41 @@ function buildMachines() {
     plate(0,-.038,.161,.19,.136,.052,violet,.03,1.7);
     plate(0,-.087,.19,.146,.045,.02,'#ffceff',0,2.5);
   });
-  obstacles.block = batch(block,80);
-  obstacles.low = batch(low,80);
-  obstacles.high = batch(high,80);
-  scanner = batch(eye,80);
-  rollers = batch(rotor,80,new THREE.MeshLambertMaterial({vertexColors:true}));
-  pistons = batch(piston,80*7);
+  obstacles.block = courseBatch(block,80);
+  obstacles.low = courseBatch(low,80);
+  obstacles.high = courseBatch(high,80);
+  scanner = courseBatch(eye,80);
+  rollers = courseBatch(rotor,80,courseMaterial(new THREE.MeshLambertMaterial({vertexColors:true})));
+  pistons = courseBatch(piston,80*7);
 
   // Bake a second finish once. A switch changes only this machine, including
   // its moving parts, even when the neighbouring wall shares its geometry.
   for (const [part,source] of Object.entries({...obstacles,scanner,rollers,pistons})) {
     const colors = source.geometry.attributes.color.clone();
-    const shape = recolour(source.geometry,colors);
+    const shape = geometryView(source.geometry,colors);
     for (let i=0;i<colors.count;i++) {
       const light = Math.max(colors.getX(i),colors.getY(i),colors.getZ(i));
       _c.copy(switchLight).multiplyScalar(light*1.8);
       if (light>1.5) _c.r += light-.9;
       colors.setXYZ(i,_c.r,_c.g,_c.b);
     }
-    switched[part] = batch(shape,part==='pistons' ? 14 : 2,source.material);
+    switched[part] = courseBatch(shape,part==='pistons' ? 14 : 2,source.material);
   }
 
-  // Beyond 95 m the moving parts project to just a few pixels. Keep the
-  // silhouette and signal lights without drawing the individual mechanisms.
-  distant.block = batch(assembly(plate => {
+  // Blend from the silhouette to full detail between 111 and 95 metres.
+  distant.block = courseBatch(assembly(plate => {
     plate(0,0,0,1.9,2.4,.93,iron);
     plate(0,.92,.44,1.54,.51,.06,red);
     for (const x of [-.79,.79]) plate(x,0,.46,.27,2.04,.07,red,0,1.35);
     plate(0,.26,.46,.48,.48,.04,red,0,2.5);
     plate(0,.26,.49,.22,.22,.02,enamel,0,3);
   }),80);
-  distant.low = batch(assembly(plate => {
+  distant.low = courseBatch(assembly(plate => {
     plate(0,0,0,2.1,.7,.44,steel);
     plate(0,0,.19,1.62,.55,.1,gold);
     plate(0,.14,.25,1.6,.07,.04,enamel,0,1.6);
   }),80);
-  distant.high = batch(assembly(plate => {
+  distant.high = courseBatch(assembly(plate => {
     for (const x of [-.85,.85]) plate(x,2.075,0,.07,3.6,.07,steel);
     plate(0,0,0,2.1,.55,.36,iron);
     plate(0,.15,.18,1.76,.17,.06,violet,0,1.7);
@@ -1848,32 +1902,46 @@ function buildMachines() {
   }),80);
 }
 
-function drawMachine(o,z,t,still,rig=null) {
+function drawMachine(o,z,t,still,rig,visibility) {
   const {x,y,type} = o;
   const parts = o.switched ? switched : rig;
-  const body = parts ? parts[type] : z < -95 ? distant[type] : obstacles[type];
-  placeInstance(body,x,y,z);
+  const detail = parts ? 1 : rise(z,-111,-95);
+  const near = visibility*detail;
+  if (detail < 1) {
+    reveal(distant[type],visibility,near);
+    placeInstance(distant[type],x,y,z);
+  }
   const length = type==='high' ? 2.5 : 3.6;
   if (rig) {
+    reveal(rig.shadows,visibility);
+    reveal(rig.lights,visibility);
     rig.shadows.setMatrixAt(rig.shadows.count++,_m.makeScale(2.55,1,type==='block' ? 2.05 : 1.12)
       .setPosition(x-.16,.005,z-.28));
     rig.lights.setColorAt(rig.lights.count,signals[type]);
     rig.lights.setMatrixAt(rig.lights.count++,_m.makeScale(2.24,1,length).setPosition(x,.013,z+length*.25));
-  } else spill(x,z,o.switched ? switchLight : signals[type],length);
-  if (body === distant[type]) return;
+  } else spill(x,z,o.switched ? switchLight : signals[type],length,2.24,visibility);
+  if (!detail) return;
+  const body = parts ? parts[type] : obstacles[type];
+  reveal(body,near);
+  placeInstance(body,x,y,z);
   const phase = still ? 0 : t*3 + o.d*.31 + x;
   if (type === 'block') {
     // Sweep the road, then lock onto the approaching runner.
     const lock = rise(z,-24,-6);
     const aim = THREE.MathUtils.lerp(Math.sin(phase),THREE.MathUtils.clamp((px-x)*.6,-1,1),lock);
-    placeInstance(parts ? parts.scanner : scanner,x+(still ? 0 : aim*.32),y,z);
+    const eye = parts ? parts.scanner : scanner;
+    reveal(eye,near);
+    placeInstance(eye,x+(still ? 0 : aim*.32),y,z);
   } else if (type === 'low') {
     const drum = parts ? parts.rollers : rollers;
+    reveal(drum,near);
     drum.setMatrixAt(drum.count++,_m.makeRotationX(-phase*.72).setPosition(x,y,z));
   } else {
+    const piston = parts ? parts.pistons : pistons;
     for (let j=-3;j<=3;j++) {
       const lift = still ? 0 : .062*Math.sin(phase*2+j*1.12);
-      placeInstance(parts ? parts.pistons : pistons,x+j*.214,y-.103+lift,z);
+      reveal(piston,near);
+      placeInstance(piston,x+j*.214,y-.103+lift,z);
     }
   }
 }
@@ -2908,7 +2976,7 @@ function buildReflection() {
     // Reuse the machine geometry and materials. Each view has its own
     // instance buffers so a second render never overwrites the first.
     const copy = (source,n=12,color) => {
-      const mesh = batch(source.geometry,n,source.material,color);
+      const mesh = courseBatch(source.geometry,n,source.material,color);
       mesh.layers.set(layer);
       mesh.renderOrder = source.renderOrder;
       return mesh;
@@ -5207,9 +5275,10 @@ function buildTransit() {
     }
     plate(0,5.237,.27,3.28,.084,.04,'white',0,1.3);
   });
-  mat.gantry = painted.clone();
-  gantries = batch(gantry,40,mat.gantry);
-  gateLights = dynamicInstances(lamps,painted,40,tierCol);
+  mat.gantry = courseMaterial(painted.clone());
+  gantries = courseBatch(gantry,40,mat.gantry);
+  lamps.setAttribute('revealRange',gantries.geometry.attributes.revealRange);
+  gateLights = dynamicInstances(lamps,machinePaint,40,tierCol);
   gateLights.instanceMatrix = gantries.instanceMatrix;
   scene.add(gateLights);
 
@@ -5296,11 +5365,12 @@ function buildTransit() {
   gems = batch(crystal(.43),32,mat.gem);
 }
 
-function gate(z,colour) {
+function gate(z,colour,visibility=horizonVisibility(z)) {
   // Leave room to cross the support posts on takeoff and landing.
   if (power.rail > 0 && z > -speed*1.2 && z < 32 &&
       (power.rail > POWER_TIME.rail-1.2 || power.rail < 2.3)) return;
   const i = gantries.count;
+  reveal(gantries,visibility);
   placeInstance(gantries,0,0,z);
   if (tunnel && dist-z >= tunnel.entry && dist-z <= tunnel.exit)
     colour = _c.copy(colour).multiplyScalar(.13);
@@ -5765,7 +5835,7 @@ function drawTunnel(cy,wipedOut,eyeHeight) {
     const z = dist-o.d;
     if (!obstacles[o.type] || z < -64 || z > 10 || z > near || z < far) continue;
     lampPos[i].set(o.x,o.y,z);
-    lampColour[i].copy(signals[o.type]);
+    lampColour[i].copy(signals[o.type]).multiplyScalar(courseVisibility(o,z)*rise(z,-64,-50));
     if (++i === lampPos.length) break;
   }
   for (;i<lampColour.length;i++) lampColour[i].setScalar(0);
@@ -5956,7 +6026,7 @@ function build() {
     map:radialTexture(64,[[0,'#020416'],[.54,'#020416b0'],[1,'#02041600']]),
     transparent:true,opacity:DARK ? .58 : .31,depthWrite:false
   });
-  shadows = batch(footprint,256,mat.shadow);
+  shadows = courseBatch(footprint,256,courseMaterial(mat.shadow));
   shadows.renderOrder = -2;
 
   railMat = new THREE.MeshBasicMaterial({ color: col('accent').multiplyScalar(DARK ? 1.15 : 1) });
@@ -5992,7 +6062,7 @@ function build() {
   buildMachines();
   buildSpill(footprint);
   mat.shard = glowMat('yellow', 2.2, { vertexColors:true, metalness:.28, roughness:.16 });
-  shardBatch = batch(crystal(.38),160,mat.shard);
+  shardBatch = courseBatch(crystal(.38),160,courseMaterial(mat.shard));
   geo.shield = new THREE.IcosahedronGeometry(.42,1);
   geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 24, 72, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
@@ -6212,7 +6282,11 @@ function place(type, laneIdx, d, y = 0) {
   // Only power-ups have individual meshes. Shards and hazards render in batches.
   const mesh = free[type] ? free[type].pop() ?? makePickup(type) : null;
   if (mesh) mesh.visible = true;
-  const o = { type, d, x, y, mesh, born:visualTime, gone:false };
+  // Finish the reveal with at least 1.15 s or 30 m left. A hazard
+  // already inside that window must be fully readable on its first frame.
+  const lead = d-dist;
+  const fadeDistance = Math.max(0,Math.min(speed*.42,lead-Math.max(30,speed*1.15)));
+  const o = { type, d, x, y, mesh, born:visualTime, placedAt:dist, fadeDistance, gone:false };
   if (type === 'rail') railPickup = o;
   live.push(o);
   return o;
@@ -7452,9 +7526,11 @@ function draw(dt) {
   for (const o of live) {
     const z = dist - o.d;
     if (o.type === 'charge' || o.type==='strike' || dist<o.revealAt) continue;
+    const visibility = courseVisibility(o,z);
     if (!o.track && !o.railTime && z > -48 && !missingDeck(o.x,o.d)) {
-      if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12);
-      else shadow(o.x-.16,z-.22,.85,.82);
+      const contact = visibility*rise(z,-48,-36);
+      if (obstacles[o.type]) shadow(o.x-.16,z-.28,2.55,o.type === 'block' ? 2.05 : 1.12,0,contact);
+      else shadow(o.x-.16,z-.22,.85,.82,0,contact);
     }
     if (obstacles[o.type]) {
       if (o.type === 'high' && lastPress !== o.d) {
@@ -7462,10 +7538,10 @@ function draw(dt) {
           gantries.layers.set(o.track);
           gateLights.layers.set(o.track);
         }
-        gate(z,o.switched ? switchLight : signals.high);
+        gate(z,o.switched ? switchLight : signals.high,visibility);
         lastPress = o.d;
       }
-      drawMachine(o,z,now,still,o.track ? reflectionTracks[o.track-1] : null);
+      drawMachine(o,z,now,still,o.track ? reflectionTracks[o.track-1] : null,visibility);
       continue;
     }
     if (o.type === 'shard') {
@@ -7478,7 +7554,10 @@ function draw(dt) {
       const y = Math.max(.44, o.y + Math.sin(o.d + now * (10/3)) * .08);
       if (o.unstable) unstable.setMatrixAt(unstable.count++,shardTransform.setPosition(o.x,y,z));
       else if (o.railTime) gems.setMatrixAt(gems.count++,shardTransform.setPosition(o.x,ROOF+y,z));
-      else shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
+      else {
+        reveal(shardBatch,visibility);
+        shardBatch.setMatrixAt(shardBatch.count++,shardTransform.setPosition(o.x,y,z));
+      }
     } else {
       const scale = 1 + .15 * Math.sin(now * 8);
       const haloRadius = (.72 + .045) * scale;

@@ -503,7 +503,8 @@ function harness() {
     check(Object.values(distant).some(mesh => mesh.count > 0),'missing distant machines');
     for (const type of ['block','low','high']) {
       const visible = live.filter(o => o.type === type);
-      check(obstacles[type].count + distant[type].count === visible.length,'machine detail transition');
+      check(obstacles[type].count===visible.filter(o=>o.d-dist<111).length &&
+        distant[type].count===visible.filter(o=>o.d-dist>95).length,'machine detail transition');
     }
     // Sample within each stage, including the extra 20 seconds in stage six.
     const gusts = wind.material.uniforms;
@@ -555,6 +556,29 @@ function harness() {
     check(edgeMotion.z === 0,'blur carried over on restart');
     check(!wind.visible || gusts.force.value < .25,'speed carried over on restart');
     check(!runway.visible || runway.geometry.drawRange.count === sideLanes.start,'lit lanes on restart');
+    // One isolated press, with no earlier row to hide the transition.
+    speed = 46;
+    const press = place('high',0,130);
+    const range = mesh=>mesh.geometry.attributes.revealRange;
+    check(range(gantries)===range(gateLights) && range(obstacles.high)!==range(reflectionTracks[0].high) &&
+      range(reflectionTracks[0].high)!==range(reflectionTracks[1].high),'reveal buffers shared between decks or detached from gantry');
+    for (const t of [0,.25,.5,.75,1]) {
+      dist = press.fadeDistance*t;
+      draw(0);
+      const opacity = t*t*(3-2*t);
+      for (const mesh of [distant.high,gantries,gateLights])
+        check(Math.abs(range(mesh).getY(0)-opacity)<.00001,'press or gantry popped into view');
+    }
+    dist = press.d-103;
+    draw(0);
+    check(range(distant.high).getX(0)===.5 && range(distant.high).getY(0)===1 &&
+      range(obstacles.high).getY(0)===.5 && range(pistons).getY(6)===.5,'incomplete detail blend');
+    dist = press.d-95;
+    draw(0);
+    check(!distant.high.count && range(obstacles.high).getY(0)===1,'detail blend never completed');
+    const close = place('block',1,dist+speed);
+    check(courseVisibility(close,dist-close.d)===1,'urgent hazard hidden');
+    reset();
   }
   window.checkEdgeBlur = () => {
     startRound();
