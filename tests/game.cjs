@@ -616,7 +616,17 @@ function harness() {
       check(sceneTarget.width===w && sceneTarget.height===h,'scene resolution changed');
     }
     function pixels() {
-      renderScene();
+      // Each render to the multisampled scene triggers a resolve, even
+      // when the submitted material is invisible.
+      let sceneWrites = 0;
+      const submit = renderer.render;
+      renderer.render = function(world,view) {
+        if (sceneTarget && this.getRenderTarget()===sceneTarget) sceneWrites++;
+        return submit.call(this,world,view);
+      };
+      try { renderScene(); } finally { renderer.render = submit; }
+      check(sceneWrites===(prefs.bloom ? 1 : 0),'unexpected scene resolves');
+      check(renderer.autoClear && !renderer.getRenderTarget(),'output pass leaked render state');
       const data = new Uint8Array(w*h*4);
       gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
       return data;

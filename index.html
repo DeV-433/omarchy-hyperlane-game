@@ -3152,9 +3152,7 @@ function renderReflection() {
     renderer.setRenderTarget(null);
   }
   if (bloomOn) {
-    const main = composer.passes[0];
-    main.enabled = false;
-    try { composer.render(); } finally { main.enabled = true; }
+    composeScene(true);
   } else blurEdges();
 }
 
@@ -4991,6 +4989,51 @@ function pairBloomTaps(material,downsample) {
     }`;
 }
 
+// Keep the bundled UnrealBloomPass kernels, mip sizes and composite.
+// Stop at the glow texture. Even an invisible final blend would bind and
+// resolve the full-size multisampled scene a second time in Three r180.
+function renderGlow(renderer,writeBuffer,input) {
+  const quad = this._fsQuad;
+  const draw = (target,material) => {
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    quad.render(renderer);
+  };
+  this.highPassUniforms.tDiffuse.value = input.texture;
+  this.highPassUniforms.luminosityThreshold.value = this.threshold;
+  draw(this.renderTargetBright,this.materialHighPassFilter);
+  let source = this.renderTargetBright;
+  for (let i=0;i<this.nMips;i++) {
+    const blur = this.separableBlurMaterials[i];
+    const {colorTexture,direction} = blur.uniforms;
+    const horizontal = this.renderTargetsHorizontal[i];
+    colorTexture.value = source.texture;
+    direction.value.set(1,0);
+    draw(horizontal,blur);
+    source = this.renderTargetsVertical[i];
+    colorTexture.value = horizontal.texture;
+    direction.value.set(0,1);
+    draw(source,blur);
+  }
+  const composite = this.compositeMaterial;
+  composite.uniforms.bloomStrength.value = this.strength;
+  composite.uniforms.bloomRadius.value = this.radius;
+  draw(this.renderTargetsHorizontal[0],composite);
+}
+
+function composeScene(split=false) {
+  // The scene background clears colour and depth. All subsequent passes
+  // overwrite every pixel, with no depth attachment on the blur targets.
+  const auto = renderer.autoClear, main = composer.passes[0];
+  renderer.autoClear = false;
+  main.enabled = !split;
+  try { composer.render(); }
+  finally {
+    main.enabled = true;
+    renderer.autoClear = auto;
+  }
+}
+
 function makeOutputPass(glow) {
   const pass = new THREE.OutputPass();
   pass.uniforms.edgeMotion = {value:edgeMotion};
@@ -5146,7 +5189,7 @@ function renderScene() {
   const auto = scene.matrixWorldAutoUpdate;
   if (reflectionGain.value) scene.matrixWorldAutoUpdate = false;
   try {
-    if (composer && prefs.bloom) return composer.render();
+    if (composer && prefs.bloom) return composeScene();
     renderer.render(scene,camera);
   } finally {
     scene.matrixWorldAutoUpdate = auto;
@@ -6407,7 +6450,9 @@ function build() {
     const depth = counts(gl.DEPTH_COMPONENT24);
     composer.readBuffer.samples = counts(gl.RGBA16F).find(n=>n<=4 && depth.includes(n)) ?? 0;
     composer.readBuffer.resolveDepthBuffer = false;
-    composer.addPass(new THREE.RenderPass(scene, camera));
+    const main = new THREE.RenderPass(scene,camera);
+    main.clear = false;
+    composer.addPass(main);
     bloom = new THREE.UnrealBloomPass(new THREE.Vector2(32,32), 0.45, 0.35, 0.7);
     bloom.separableBlurMaterials.forEach((material,i)=>pairBloomTaps(material,i>0));
     // Bloom samples a blurred image, so it needs fewer pixels than the scene.
@@ -6420,10 +6465,7 @@ function build() {
     // The blur samples only colour. Skip depth attachments and their clears.
     for (const target of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical])
       target.depthBuffer = false;
-    // In the bundled three.js, UnrealBloomPass composites the blurred levels
-    // into this texture, then blends it over the full-size HDR scene. Do the
-    // addition during the existing sRGB output pass to avoid a full-frame write.
-    bloom.blendMaterial.visible = false;
+    bloom.render = renderGlow;
     const output = makeOutputPass(bloom.renderTargetsHorizontal[0].texture);
     // Output goes straight to the canvas. Reuse the sampled scene target
     // every frame instead of allocating a second multisampled buffer.
