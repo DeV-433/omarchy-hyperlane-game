@@ -708,8 +708,9 @@ function harness() {
       steps(1);
       if (!(frameIndex%60)) {
         draw(1/60);
-        check(cameraPose()===view && !director.shot && $('duel').hidden &&
-          phantoms.every(g=>!g.body.visible && !g.panel),'camera or Phantom in First Contact');
+        const banking = elapsed>BREACH_AT-.68 && !director.fixed && prefs.camera==='Directed';
+        check((cameraPose()!==view)===banking && !director.shot,'unexpected First Contact camera at '+elapsed);
+        check($('duel').hidden && phantoms.every(g=>!g.body.visible && !g.panel),'early Hunter or Phantom');
         check($('gravity').hidden===(elapsed>=ANOMALY_AT+15),'First Contact hint duration');
       }
       check(speed>=speedAt(STAGE_START[6]) && speed<=speedAt(STAGE_START[7]),'outside stage seven speeds');
