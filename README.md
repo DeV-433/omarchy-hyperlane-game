@@ -220,7 +220,7 @@ Stage 12 lasts until you drive off the Hunter. Times from stage 13 onward are re
 
 **First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. One machine may start sliding into the next lane 0.55–0.75 seconds before impact. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
 
-In the final five seconds, the **Breach Core** spans all three lanes. It replaces any carried Shield and protects the cube when it hits the wall. Even a midair lane change takes you through the pickup and into the crash. The visor stays red until the Hunter leaves.
+In the final five seconds, the **Breach Core** spans all three lanes. Its twin orange rams replace any carried Shield, punch through the wall and power the roof cannon. Even a midair lane change takes you through the pickup and into the crash. The visor stays red until the Hunter leaves.
 
 **Intercept** — The Hunter fires six pulses in quick succession. Jump over the red wave or switch lanes. A slide alone leaves you exposed.
 

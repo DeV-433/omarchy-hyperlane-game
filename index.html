@@ -3552,7 +3552,7 @@ function breach() {
     power.shield = false;
     for (const type of TIMED) power[type] = 0;
     invuln = 0;
-    banner('BREACH CORE','shield');
+    banner('BREACH CORE','double');
     flashWave(signals.runner);
     emit(px,py+.7,0,signals.runner,54,6,2,.6);
     effect('shield',1.35);
@@ -3707,20 +3707,38 @@ function buildIntercept() {
   });
   const wall = dynamicInstances(tile,painted,30);
   group.add(wall);
+  // A split rail driver, with a hot vertical slug between the jaws.
+  // Repeat its forked profile on the runner and the cannon.
+  const plasma = '#ff7825';
   const key = assembly((plate,add)=>{
-    add(new THREE.OctahedronGeometry(.47),cyan,2.3);
+    plate(0,0,0,.46,1.44,.44,iron,.19);
+    plate(0,0,.2,.29,1.33,.14,plasma,.13,2.8);
+    for (let i=-2;i<=2;i++) plate(0,i*.21,.29,.14,.105,.05,enamel,0,3);
     for (const s of [-1,1]) {
-      add(new THREE.TorusGeometry(.76,.063,5,8,2.72).rotateZ(.21+(s<0 ? Math.PI : 0)),enamel,2);
-      plate(.57*s,0,0,.08,.52,.32,cyan,0,3);
-      plate(.94*s,.65,0,.055,3.7,.05,cyan,0,2);
+      plate(.52*s,0,0,.29,1.42,.53,steel,.12);
+      plate(.51*s,0,.27,.17,1.18,.055,rubber,.06);
+      for (const y of [-1,1]) {
+        add(new THREE.BoxGeometry(.23,.57,.41).rotateZ(-s*y*.57)
+          .translate(.67*s,.78*y,0),amber,2);
+        plate(.46*s,.45*y,.31,.065,.36,.05,plasma,0,3);
+      }
+      for (let j=-1;j<=1;j++) plate(.54*s,j*.136,.32,.32,.058,.06,enamel,0,2);
     }
   });
   const keys = [-1,0,1].map(()=>mesh(key));
   const roof = new THREE.Group();
   player.add(roof);
+  const ram = assembly(plate=>{
+    plate(0,0,0,.16,.38,1.18,steel,.065);
+    plate(0,0,-.67,.14,.25,.57,amber,.045,2);
+    plate(0,0,.58,.14,.32,.09,rubber,.05);
+    for (let j=-1;j<=1;j++) plate(0,j*.086,.64,.11,.034,.035,plasma,0,3);
+    for (const side of [-1,1]) plate(side*.082,0,0,.025,.082,1.12,plasma,0,2.6);
+  });
+  const forks = [-1,1].map(()=>mesh(ram,roof));
   const doors = [-1,1].map(()=>mesh(assembly(plate=>{
     plate(0,0,0,.35,.095,.73,iron,.035);
-    for (let j=-1;j<=1;j++) plate(0,.05,j*.19,.23,.021,.064,cyan,0,2);
+    for (let j=-1;j<=1;j++) plate(0,.05,j*.19,.23,.021,.064,plasma,0,2);
   }),roof));
   const cannon = mesh(assembly((plate,add)=>{
     plate(0,0,0,.29,.37,.3,steel,.06);
@@ -3816,7 +3834,7 @@ function buildIntercept() {
   rival.children.at(-1).visible = false;
   rival.children[0].position.set(-.38,.14,1.9);
   poster.add(hero,rival,new THREE.AmbientLight(0xffffff,2));
-  intercept = {group,wall,keys,roof,doors,cannon,pad,ordinaryPad,bonusPad,wave,hull,optic,left,right,scars,warning,
+  intercept = {group,wall,keys,roof,forks,doors,cannon,pad,ordinaryPad,bonusPad,wave,hull,optic,left,right,scars,warning,
     sight,beam,laser,poster,hero,rival,cut,view:new THREE.OrthographicCamera(-1,1,1,-1,.1,60),
     muzzle:new THREE.Vector3(),target:new THREE.Vector3(),tip:new THREE.Vector3()};
 }
@@ -3904,7 +3922,8 @@ function drawIntercept(still,wipedOut) {
     for (const [i,key] of keys.entries()) {
       key.visible = !duel.armed;
       key.position.set((i-1)*LANE,1.15,(elapsed-CORE_AT)*speed);
-      key.rotation.z = still ? 0 : .12*Math.sin(t*7);
+      key.rotation.y = still ? 0 : .38*Math.sin(t*6);
+      key.position.y += still ? 0 : .085*Math.sin(t*9);
     }
     const breakTime = Math.max(0,t);
     const out = breakTime*.27+breakTime**3*.96;
@@ -3924,6 +3943,11 @@ function drawIntercept(still,wipedOut) {
   const open = fight ? rise(age,0,.12)*(1-rise(age,.39,.59)) : 0;
   for (const [i,door] of doors.entries()) {
     const s = i ? 1 : -1;
+    const fork = intercept.forks[i];
+    const lock = rise(elapsed,CORE_AT,CORE_AT+.28);
+    const drive = rise(t,-.48,-.08)*(1-rise(t,.28,1.15));
+    fork.position.set(s*(.54+(1-lock)*.33),.28-.25*drive,-.05-.42*drive+.12*open);
+    fork.scale.set(1,.74+drive,.68+.58*drive+.23*open);
     door.position.set(s*(.19+.2*open),.54+open*.13,0);
     door.rotation.z = s*open*1.15;
   }
@@ -7443,7 +7467,7 @@ function draw(dt) {
   for (const mesh of batches) mesh.count = 0;
 
   // Power-up gear on the cube.
-  shieldMesh.visible = !wipedOut && (power.shield || (duel.armed && elapsed<BREACH_AT+.88));
+  shieldMesh.visible = !wipedOut && power.shield;
   // Fit the widest corners inside the octagon's flat sides. Keep the
   // shield lip clear of lane markings and the roof below a slide bar.
   const radius = grounded ? Math.hypot(Math.abs(basis[0])+Math.abs(basis[4]),sx)/2

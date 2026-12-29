@@ -765,7 +765,7 @@ function harness() {
       if (side>0) press('Space');
       reach(BREACH_AT+.2);
       draw(1/60);
-      check(duel.phase==='impact' && player.visible && !wreck.group.visible && intercept.roof.visible,
+      check(!shieldMesh.visible && intercept.forks.every(f=>f.scale.z>1) && duel.phase==='impact' && player.visible && !wreck.group.visible && intercept.roof.visible,
         'gate could be escaped or destroyed the cube');
       const d = dist;
       reach(BREACH_AT+2.2);
