@@ -3562,6 +3562,7 @@ function resetDuel() {
   Object.assign(duel,{phase:null,armed:false,time:0,hp:ARMOUR,round:-1,attack:null,
     pad:null,shot:null,hit:-Infinity,exit:0,extraTime:0,random:randomStream(_seed ^ 0x12c0de)});
   intercept.group.visible = intercept.roof.visible = false;
+  intercept.roof.removeFromParent();
   $('versus').hidden = $('duel').hidden = true;
 }
 
@@ -3751,7 +3752,6 @@ function buildIntercept() {
   });
   const keys = [-1,0,1].map(()=>mesh(key));
   const roof = new THREE.Group();
-  player.add(roof);
   const ram = assembly(plate=>{
     plate(0,0,0,.16,.38,1.18,steel,.065);
     plate(0,0,-.67,.14,.25,.57,amber,.045,2);
@@ -3971,6 +3971,9 @@ function drawIntercept(still,wipedOut) {
   if ($('duel').hidden===meter) $('duel').hidden = !meter;
   group.visible = approach || fight || escape;
   roof.visible = duel.armed && !wipedOut;
+  // Hidden meshes still contribute to the runner's world bounds.
+  if (roof.visible && !roof.parent) player.add(roof);
+  else if (!roof.visible) roof.removeFromParent();
   if (!group.visible) return;
 
   if (approach && duel.armed && !poster) frameIntercept(true,false);

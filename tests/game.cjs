@@ -771,7 +771,8 @@ function harness() {
       check(eye.distanceTo(camera.position)<.6 && facing.angleTo(camera.quaternion)<.18,'cut at impact');
       reach(BREACH_AT+.2);
       draw(1/60);
-      check(!shieldMesh.visible && intercept.forks.every(f=>f.scale.z>1) && duel.phase==='impact' && player.visible && !wreck.group.visible && intercept.roof.visible,
+      check(!shieldMesh.visible && intercept.forks.every(f=>f.scale.z>1) && duel.phase==='impact' && player.visible && !wreck.group.visible &&
+        intercept.roof.visible && intercept.roof.parent===player,
         'gate could be escaped or destroyed the cube');
       const d = dist;
       reach(BREACH_AT+2.2);
@@ -840,7 +841,7 @@ function harness() {
       if (lane) press(lane===1 ? 'ArrowLeft' : 'ArrowRight');
       steps(360);
       draw(1/60);
-      check(!duel.phase && !duel.armed && !intercept.group.visible && siren.x===0 && speed===41.5,
+      check(!duel.phase && !duel.armed && !intercept.group.visible && !intercept.roof.parent && siren.x===0 && speed===41.5,
         'road not restored');
       reach(DUEL_END+.2);
       draw(1/60);
