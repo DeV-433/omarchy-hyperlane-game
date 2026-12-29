@@ -2381,7 +2381,7 @@ function stageHintsActive() {
 
 const lessons = [
   ['First Contact','Machines can switch lanes','One machine may shift one lane just before you reach it. Watch the gap and be ready to dodge again. Gold stays clear.'],
-  ['Intercept','Jump, then dive onto cyan','Jump or switch lanes for six red pulses. During reload, jump and press slide in midair to land on each cyan pad. Jump the fourth pulse and dive back onto its lit lane for bonus damage.'],
+  ['Intercept','Jump, then dive onto cyan','Jump or switch lanes for six red pulses. During reload, jump and press slide in midair to land on each cyan pad. Watch for a gold pad on any pulse. Jump the wave and dive onto the pad for bonus damage.'],
   ['Reversal','Auto flip · same controls','You land on the ceiling automatically. Jump pushes you away from the road. Slide hugs it. Left and right stay the same.'],
   ['Polarity','Choose a lane before the gate','The arrow gate takes you to a harder ceiling route. Flat gates keep you on the floor. Three arrows mean everyone flips.'],
   ['Fault Line','Leave cracked lanes early','Move onto solid gold lanes before the deck drops. When all three lanes break, jump as the arrows reach you.'],
@@ -3619,6 +3619,9 @@ function updateDuel(dt,slam) {
   const t = duel.time;
   const round = Math.floor(t/VOLLEY), start = round*VOLLEY;
   if (round!==duel.round) {
+    // Pick one of the six pulses without repeating the previous slot.
+    const pick = 1+Math.floor(duel.random()*(round ? 5 : 6));
+    duel.bonusIndex = round && pick>=duel.bonusIndex ? pick+1 : pick;
     duel.round = round;
     duel.index = duel.slot = 0;
   }
@@ -3628,7 +3631,7 @@ function updateDuel(dt,slam) {
     const target = duel.random()<.6 ? lane : Math.floor(duel.random()*3)-1;
     duel.attack = {at,target,fired:false};
     duel.index++;
-    if (duel.index===4) lightPad(target,at+BONUS_DELAY,true);
+    if (duel.index===duel.bonusIndex) lightPad(target,at+BONUS_DELAY,true);
     effect('tick',1+.08*duel.index,target*.68);
   }
   const a = duel.attack;
@@ -3644,7 +3647,8 @@ function updateDuel(dt,slam) {
     if (duel.pad?.bonus) duel.pad.dodged = true;
   }
   if (a && t>a.at+.16) duel.attack = null;
-  if (duel.slot<2 && t>=start+RELOAD[duel.slot]-1.78) {
+  // The sixth pulse's landing window overlaps the first reload preview.
+  if (!duel.pad && duel.slot<2 && t>=start+RELOAD[duel.slot]-1.78) {
     const due = start+RELOAD[duel.slot++];
     lightPad(Math.floor(duel.random()*3)-1,due,false);
   }
@@ -3741,6 +3745,12 @@ function buildIntercept() {
     for (const r of [.57,.48]) add(new THREE.TorusGeometry(r,.03,5,8)
       .rotateX(Math.PI/2).translate(0,.09,0),cyan,3);
   }),group,painted.clone());
+  // Repaint the actual cyan emitters. Multiplying cyan by gold turns them green.
+  const ordinaryPad = pad.geometry, gold = ordinaryPad.attributes.color.clone();
+  for (let i=0;i<gold.count;i++) {
+    if (gold.getY(i)>gold.getX(i)*3) gold.setXYZ(i,3.5,1.65,.055);
+  }
+  const bonusPad = geometryView(ordinaryPad,gold);
   const wave = mesh(assembly(plate=>{
     plate(0,.33,0,2.12,.63,.54,red,.12,2);
     for (let i=-1;i<=1;i++) plate(0,.33+i*.2,.28,1.85,.065,.06,enamel,0,2);
@@ -3806,7 +3816,7 @@ function buildIntercept() {
   rival.children.at(-1).visible = false;
   rival.children[0].position.set(-.38,.14,1.9);
   poster.add(hero,rival,new THREE.AmbientLight(0xffffff,2));
-  intercept = {group,wall,keys,roof,doors,cannon,pad,wave,hull,optic,left,right,scars,warning,
+  intercept = {group,wall,keys,roof,doors,cannon,pad,ordinaryPad,bonusPad,wave,hull,optic,left,right,scars,warning,
     sight,beam,laser,poster,hero,rival,cut,view:new THREE.OrthographicCamera(-1,1,1,-1,.1,60),
     muzzle:new THREE.Vector3(),target:new THREE.Vector3(),tip:new THREE.Vector3()};
 }
@@ -3968,7 +3978,7 @@ function drawIntercept(still,wipedOut) {
     const z = (duel.time-p.at)*speed;
     pad.position.set(p.target*LANE,p.used ? -.11 : 0,z);
     pad.scale.z = PAD_WINDOW*speed/1.2;
-    pad.material.color.set(p.bonus ? '#ffc44a' : '#ffffff');
+    pad.geometry = p.bonus ? intercept.bonusPad : intercept.ordinaryPad;
   }
 }
 

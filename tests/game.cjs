@@ -799,13 +799,18 @@ function harness() {
     for (const bonus of [true,false]) {
       startRound();
       reach(DUEL_AT+.1);
-      let hits = 0, bonusHits = 0, last = null, attacks = 0;
+      let hits = 0, bonusHits = 0, last = null, attacks = 0, priorBonus = 0;
       for (let n=0;n<120*120 && duel.phase==='fight';n++) {
         if (n%12===0) playIntercept(bonus);
         const hp = duel.hp;
         steps(1);
         check(state==='playing' && !power.shield && !live.some(o=>o.mesh),'combat interrupted '+duel.time);
         if (duel.attack?.fired && duel.attack!==last) {
+          if (duel.index===duel.bonusIndex) {
+            check(duel.pad?.bonus && duel.pad.target===duel.attack.target && priorBonus!==duel.index,
+              'missing, misplaced or repeated bonus');
+            priorBonus = duel.index;
+          }
           last = duel.attack;
           attacks++;
         }
@@ -817,7 +822,7 @@ function harness() {
         if (n%24===0) draw(1/60);
       }
       check(duel.phase==='escape' && duel.hp<=5 && duel.time>=60 && (bonus ?
-        attacks===34 && hits===16 && bonusHits===6 : attacks===54 && hits===18 && !bonusHits),'combat pacing');
+        attacks===30+duel.bonusIndex && hits===16 && bonusHits===6 : attacks===54 && hits===18 && !bonusHits),'combat pacing');
       steps(120);
       draw(1/60);
       check(intercept.warning.visible && intercept.scars.every(s=>s.visible) && !hunter.hits,'retreat');
