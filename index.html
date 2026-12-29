@@ -80,8 +80,6 @@
   #duel section { margin:.35em 0; height:.55em; background:#48253b; transform:skewX(-21deg); }
   #armour { display:block; height:100%; background:linear-gradient(90deg,#ff3055,#ff845e); transform-origin:left; }
   #duel.hit #armour { background:white; }
-  #duel-hint { display:block; text-align:center; color:#ff9fac; }
-  #duel.ready #duel-hint { color:var(--ice); }
   body:has(.screen.show) :is(#versus,#duel) { visibility:hidden; }
   @media(max-height:480px) { #duel { top:34px; width:min(80vw,330px); padding:.25em .85em; } }
   body.cinema :is(#hud,#powers,#banner) { visibility:hidden; }
@@ -346,7 +344,6 @@
 <div id="duel" hidden>
   <header><b>HUNTER</b><span id="volley"></span><span id="health"></span></header>
   <section><i id="armour"></i></section>
-  <span id="duel-hint"></span>
 </div>
 <div id="resolution" hidden>
   <div class="result">ANOMALY<strong>RESOLVED</strong><span>+5,000 · SOLAR CHASSIS</span></div>
@@ -3976,32 +3973,15 @@ function drawIntercept(still,wipedOut) {
 }
 
 function drawDuelMeter(reloading,escape) {
-  const p = duel.pad, a = duel.attack;
-  const dir = l=>l===0 ? 'CENTRE' : l<0 ? 'LEFT' : 'RIGHT';
   const since = duel.time-duel.hit+duel.exit;
   const header = escape ? 'RETREAT' : reloading ? 'RELOAD  '+(VOLLEY-duel.time%VOLLEY).toFixed(1)+'s' :
     'VOLLEY  '+duel.index+' / 6';
-  const press = actionKey('high'), jump = actionKey('low');
-  let hint = reloading ? 'FIND THE CYAN PAD' : 'RED  /  JUMP OR SWITCH LANES';
-  if (a && !a.fired) hint = dir(a.target)+'  /  JUMP OR SWITCH';
-  if (p && !p.used && !(p.dodged && grounded && a && !a.fired)) {
-    const until = p.at-duel.time;
-    const dive = !grounded && (p.bonus ? p.dodged : until<.27);
-    const takeoff = until-(p.bonus ? BONUS_DELAY : 0);
-    const cue = dive ? press+' NOW' : grounded && takeoff<.54 && takeoff>.08 ?
-      jump+' NOW' : jump+' → '+press;
-    hint = (p.bonus ? 'BONUS  ' : 'PAD '+duel.slot+'/2  ')+dir(p.target)+'  /  '+
-      cue;
-  }
-  if (since<.68 && !a) hint = (duel.shot.damage===15 ? 'BONUS  ' : 'HIT  ')+'−'+duel.shot.damage+' HP';
   const hud = $('duel');
-  hud.classList.toggle('ready',!!p && !p.used);
   hud.classList.toggle('hit',since<.2);
   $('armour').style.transform = 'scaleX('+duel.hp/ARMOUR+')';
   const set = (id,label)=>{ if ($(id).textContent!==label) $(id).textContent = label; };
   set('health',duel.hp+' / '+ARMOUR);
   set('volley',header);
-  set('duel-hint',hint);
 }
 
 function buildHunter() {
