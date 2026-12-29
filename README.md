@@ -73,7 +73,7 @@ Choose **Camera** in Settings with <kbd>C</kbd>. Use Left or Right to cycle view
 
 | Mode | What you see |
 |---|---|
-| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. In Reversal the camera rolls 180° with the cube. Paradox banks the amber view while the road turns. Pursuit pulls back for the Hunter’s approach. Last Stand follows the final shot and swings around the cube for sunrise. |
+| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. At the wall it cuts to the impact, follows the Hunter out of the eclipse and later tracks its retreat. In Reversal the camera rolls 180° with the cube. Paradox banks the amber view while the road turns. Pursuit pulls back for the Hunter’s approach. Last Stand follows the final shot and swings around the cube for sunrise. |
 | **Chase** | The familiar lane and jump tracking, speed zoom, impacts and crash shots. Skips scripted angles. |
 | **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows transfers to the train and ceiling with a steady horizon. |
 
@@ -128,7 +128,7 @@ For practice, open `index.html#seed=42` with any numeric seed. Restarting repeat
 | Start near | Practice URL | Lead time |
 |---|---|---|
 | Stage 11 · First Contact | `index.html#seed=45&phase=anomaly` | 6 seconds |
-| Stage 12 · Echo Chamber | `index.html#seed=45&phase=echo` | 2 seconds |
+| Stage 12 · Intercept | `index.html#seed=45&phase=intercept` | 8 seconds, including the crash |
 | Stage 13 · Reversal | `index.html#seed=45&phase=reversal` | 2 seconds |
 | Stage 14 · Polarity | `index.html#seed=45&phase=polarity` | 2 seconds |
 | Stage 15 · Fault Line | `index.html#seed=45&phase=fault` | 2 seconds |
@@ -196,25 +196,34 @@ To try the rare powers in practice, open `index.html#seed=64` for Overdrive in t
 
 **Anomaly** begins at 4 minutes 35 seconds. The city goes dark, the music fades and an eclipse replaces the sunset. The road clears as you slow down through five illuminated rings. You can still steer, jump and slide. Reduced motion keeps the rings stationary as you pass through them and skips the zoom.
 
-From here, a trail of gold leads across each stage boundary. Hints above the road appear only during the first 15 seconds of each stage, including Infinity. The jump cue and markings on the road stay active throughout. **Pause to read the current stage’s instructions** during stages 11–20. After a wipeout, look below the title for a tip about the obstacle that caught you.
+Gold marks the road between stages after the Hunter retreats. Stage lessons appear during the first 15 seconds of each stage. The Hunter’s health and attack cues stay visible throughout the fight. The jump cue and markings on the road stay active throughout. **Pause to read the current stage’s instructions** during stages 11–20. After a wipeout, look below the title for a tip about the obstacle that caught you.
 
-| Stage | Starts at | Duration | First move |
+Stage 12 lasts until you drive off the Hunter. Times from stage 13 onward are relative to the start of Reversal.
+
+| Stage | Start | Duration | First move |
 |---|---:|---:|---|
 | 11 · First Contact | 4:35 | 60 s | Line up with a gap and watch for a late lane switch. |
-| 12 · Echo Chamber | 5:35 | 60 s | Watch both colours on the three-lane display. |
-| 13 · Reversal | 6:35 | 60 s | Let the road flip, then jump the roller. |
-| 14 · Polarity | 7:35 | 60 s | Choose a gate before you reach it. |
-| 15 · Fault Line | 8:35 | 70 s | Leave the cracked centre lane. |
-| 16 · Freefall | 9:45 | 70 s | Jump at the arrows, then steer in the air. |
-| 17 · Reflection | 10:55 | 70 s | Jump both cubes with one press. |
-| 18 · Paradox | 12:05 | 70 s | Jump away from both roads at once. |
-| 19 · Pursuit | 13:15 | 80 s | Wait for red, then move to cyan. |
-| 20 · Last Stand | 14:35 | 120 s | Dodge the Hunter and charge your counterattack. |
-| 21 · Infinity | 16:35 | 30 s each | Follow the gold beneath the ∞ gate. |
+| 12 · Intercept | 5:35 | Variable | Jump over the red pulse or change lanes. |
+| 13 · Reversal | After Intercept | 60 s | Let the road flip, then jump the roller. |
+| 14 · Polarity | +1:00 | 60 s | Choose a gate before you reach it. |
+| 15 · Fault Line | +2:00 | 70 s | Leave the cracked centre lane. |
+| 16 · Freefall | +3:10 | 70 s | Jump at the arrows, then steer in the air. |
+| 17 · Reflection | +4:20 | 70 s | Jump both cubes with one press. |
+| 18 · Paradox | +5:30 | 70 s | Jump away from both roads at once. |
+| 19 · Pursuit | +6:40 | 80 s | Wait for red, then move to cyan. |
+| 20 · Last Stand | +8:00 | 120 s | Dodge the Hunter and charge your counterattack. |
+| 21 · Infinity | +10:00 | 30 s each | Follow the gold beneath the ∞ gate. |
 
 **First Contact** — The camera settles behind the cube and holds steady. Towers on both sides pulse red, or stay red with reduced motion. One machine may start sliding into the next lane 0.55–0.75 seconds before impact. It turns cyan as it moves and its old lane opens up. Shards only appear in lanes that stay empty. As the rows get closer together, more machines switch and you have less time to react.
 
-**Echo Chamber** — The crimson Phantom strikes the lane you occupied two seconds ago. The violet Phantom follows 3.25 seconds behind. During the first 15 seconds, the pointer under the three bars shows your lane. A coloured bar marks a charged plate, stripes mark a wall and gold marks a route. Move off the plate or jump over it. Later, a high gold arc means jump and a low line means slide. When a press follows a plate, get to gold first and slide under the press.
+In the final five seconds, the **Breach Core** spans all three lanes. It replaces any carried Shield and protects the cube when it hits the wall. Even a midair lane change takes you through the pickup and into the crash. The visor stays red until the Hunter leaves.
+
+**Intercept** — The Hunter fires six pulses in quick succession. Jump over the red wave or switch lanes. A slide alone leaves you exposed.
+
+- **Reload** gives you two chances to shoot. Follow the gold to a cyan pad, jump, then press slide in midair to slam down on it. Use Space then Down, A then B on a controller, or swipe up then down. Each slam fires the roof cannon for 10 damage.
+- **Bonus shot** — Jump over pulse four in the marked lane. Press slide as the wave passes to land on the lit pad for 15 damage.
+- The Hunter starts at 185 HP. Its armour cracks as it takes hits. At 5 HP or less it warns you and flees. A perfect fight takes about 65 seconds. Hitting both reload pads each cycle without bonuses takes about 107 seconds. Missed pads extend the fight.
+- Regular power-ups are disabled. Shards score as usual. After the retreat, the city lights return to normal and you get five seconds at stage 11 speed before Reversal.
 
 **Reversal** — The cube makes two trips to the ceiling. Jump pushes you away from the deck. Slide keeps you close to it. Left and right always follow the screen. Watch for walls flanking the rollers and presses on the second trip. Directed mode rolls with you. Chase, Fixed and reduced motion keep the horizon steady.
 
@@ -232,7 +241,7 @@ From here, a trail of gold leads across each stage boundary. Hints above the roa
 
 **Last Stand** — Damage and charge carry over from Pursuit. Escape the Hunter and the Phantom together, ride the ceiling across the break and weave through the machines guarding the exposed core. Each counterattack here earns 500 bonus points.
 
-Survive the last volley and the core feeds your final shot automatically. Each surplus charge is worth 100 points. Defeating the Hunter awards 5,000 points and the gold Solar chassis for the rest of this run. Sunrise marks the start of Infinity at 15 minutes 50 seconds.
+Survive the last volley and the core feeds your final shot automatically. Each surplus charge is worth 100 points. Defeating the Hunter awards 5,000 points and the gold Solar chassis for the rest of this run. Sunrise marks the start of Infinity.
 
 **Stage 21 onward · Infinity** — Pass beneath the glowing ∞ and follow the gold. Your score carries on. Each stage lasts 30 seconds. Most pair two different challenges, with a short breather when the rules change halfway through. Follow the gold in Slipstream, dodge Phantom plates in Afterimage, jump the broken deck in Fracture or find the shared lane in Reflection.
 
@@ -247,7 +256,7 @@ A slight outward motion blur fades in along the bottom and sides during the firs
 
 Both outer lanes start glowing at stage 4 and reach full brightness at stage 5. The centre lane starts glowing gold at stage 7 and brightens through turquoise and violet before reaching full brightness in warm white at stage 10.
 
-The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from stage 2, and a spinning wireframe shell appears from stage 3. A ring sweeps across the track as you enter the early stages. From Echo Chamber through sunrise the view stays steady at stage changes.
+The runner’s visor brightens and its twin exhaust trails lengthen, tapering into a soft glow. Small cubes start orbiting it from stage 2, and a spinning wireframe shell appears from stage 3. A ring sweeps across the track as you enter the early stages. From Reversal through sunrise the view stays steady at stage changes.
 
 The title rolls straight into the run. The camera widens as you accelerate. A single cyan strip tracks your turns and flashes amber as you collect shards. It splits into a narrow glare during slides, close calls and power-ups. Collect three shards in a row to trigger the same reaction.
 
@@ -283,6 +292,6 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. A continuous input replay crosses the Anomaly, plays through all ten stages and reaches sunrise without consuming a Shield. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
+windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Intercept tests cover airborne pickups, the forced crash, dodge-only runs, both damage routes and the retreat. A continuous input replay crosses the Anomaly, plays through all ten stages and reaches sunrise without consuming a Shield. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
 
 Game versions use major.minor.patch in the page metadata.

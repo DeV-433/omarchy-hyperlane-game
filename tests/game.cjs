@@ -565,19 +565,6 @@ function harness() {
     draw(0);
     check(edgeMotion.z === 0,'blur ignored camera motion setting');
   };
-  function followUp() {
-    return live.some(o=>o.type==='high' && Math.abs((o.d-dist)/speed-.35)<STEP/2) ? 'ArrowDown' : '';
-  }
-  function goldInput(panel) {
-    const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-panel.d)<.01);
-    check(shard,'missing gold route');
-    const machine = live.find(o=>HIT[o.type] && o.d===panel.d && o.x===shard.x);
-    check(!machine || ['low','high'].includes(machine.type),'blocked gold route');
-    if (lane*LANE!==shard.x) return lane*LANE<shard.x ? 'ArrowRight' : 'ArrowLeft';
-    if (machine && Math.abs((panel.d-dist)/speed-.35)<STEP/2)
-      return machine.type==='low' ? 'Space' : 'ArrowDown';
-    return '';
-  }
   function checkFirstContact() {
     const advance = t => steps(Math.round((ANOMALY_AT+t-elapsed)/STEP));
     const cameraPose = () => [...camera.position.toArray(),...camera.quaternion.toArray(),camera.fov].join();
@@ -629,7 +616,7 @@ function harness() {
     advance(3.2);
     const course = random.snapshot(), seen = new Set();
     let changes = 0, trails = 0, frameIndex = 0, machines = 0;
-    while (state==='playing' && elapsed<ANOMALY_AT+58.2) {
+    while (state==='playing' && elapsed<CORE_AT+.18) {
       const hazards = live.filter(o=>HIT[o.type]);
       for (const o of hazards) {
         if (seen.has(o.d)) continue;
@@ -660,118 +647,131 @@ function harness() {
       steps(1);
       if (!(frameIndex%60)) {
         draw(1/60);
-        check(cameraPose()===view && !director.shot && $('echo').hidden &&
+        check(cameraPose()===view && !director.shot && $('duel').hidden &&
           phantoms.every(g=>!g.body.visible && !g.panel),'camera or Phantom in First Contact');
         check($('gravity').hidden===(elapsed>=ANOMALY_AT+15),'First Contact hint duration');
       }
       check(speed>=speedAt(STAGE_START[6]) && speed<=speedAt(STAGE_START[7]),'outside stage seven speeds');
     }
-    check(seen.size>=82 && seen.size<=89 && machines>=145 && machines<=175,'First Contact density');
+    check(seen.size>=78 && seen.size<=84 && machines>=135 && machines<=165,'First Contact density');
     check(state==='playing' && changes>12 && changes<seen.size-10 && trails>4 &&
-      live.filter(o=>o.type==='shard').length===9 && random.snapshot()===course,
-      'First Contact replay, exit or course RNG at '+elapsed);
-    check(live.some(o=>o.type==='shield') && !tunnel,'missing recovery pickup');
-    advance(62);
+      !live.length && random.snapshot()===course,'First Contact exit or course RNG at '+elapsed);
+    check(duel.armed && !power.shield && !tunnel,'missing Breach Core');
+    advance(60.25);
     draw(1/60);
-    check(tier===11 && speed===46 && siren.x===0 && phantoms.every(g=>g.body.visible) &&
-      !tunnel,'handoff to Echo Chamber');
+    check(tier===11 && speed===46 && siren.x===1 && !phantoms.some(g=>g.body.visible) &&
+      intercept.hull.visible && !$('duel').hidden,'handoff to Intercept');
   }
-  window.checkEchoChamber = () => {
-    const [red,violet] = phantoms;
-    const reach = t => steps(Math.round((ECHO_AT+t-elapsed)/STEP));
+
+  // React only to a visible warning or pad, with the regular movement keys.
+  function playIntercept(bonus=true,attack=true) {
+    const {attack:a,pad:p,time:t} = duel;
+    const steer = target=>{
+      for (let i=0;i<Math.abs(target-lane);i++) press(target>lane ? 'ArrowRight' : 'ArrowLeft');
+    };
+    if (attack && p && !p.used && (!p.bonus || bonus)) {
+      steer(p.target);
+      const lead = p.at-t-(p.bonus ? .24 : 0);
+      if (lead<.4 && lead>.2 && grounded) press('Space');
+      if (!grounded && !slideQueued && (p.bonus ? p.dodged : lead<.12)) press('ArrowDown');
+    } else if (a && !a.fired && a.target===lane) steer(lane===0 ? 1 : 0);
+    else if (p && !p.bonus) steer(p.target);
+  }
+
+  window.checkIntercept = () => {
     const before = JSON.stringify(localStorage);
-    key('Space',' ');
-    check(tier===10 && elapsed>=ECHO_AT-2 && elapsed<ECHO_AT-1,'Echo practice entry');
-    reach(.5);
-    const past = [];
-    for (let i=0;i<690;i++) {
-      if (i===12 || i===185) press('ArrowLeft');
-      if (i===48 || i===260) press('ArrowRight');
-      if (i===65 || i===192) press('Space');
-      if (i===164) press('ArrowDown');
-      steps(1);
-      past.push({x:px,y:py,slide:slideTimer>0});
-      if (i>=390) {
-        const sample = past[i-390];
-        check(violet.pose.x===sample.x && violet.pose.y===sample.y &&
-          violet.pose.slide===sample.slide,'second replay drift');
-      }
-      if (i===450) {
-        draw(1/60);
-        renderScene();
-        check(tier===11 && red.body.visible && violet.body.visible && red.panel && !violet.panel,
-          'first attack or twin rendering');
-        power.shield = true;
-      }
-    }
-    check(!red.panel && violet.panel,'second attack did not alternate');
-
-    // Test either firing order with identical and distinct historical lanes.
-    for (const merged of [false,true]) for (const order of [0,1]) {
+    const reach = at=>steps(Math.round((at-elapsed)/STEP));
+    for (const side of [-1,0,1]) {
       startRound();
-      reach(3.75);
-      pulseCount = order;
-      red.pose.lane = 0;
-      violet.pose.lane = merged ? 0 : 1;
-      nextPulse = Infinity;
-      discharge(13,true);
-      draw(1/60);
-      const panels = live.filter(o=>o.type==='charge');
-      check(panels.length===(merged?1:2) && (red.panel===violet.panel)===merged &&
-        red.tile.visible && violet.tile.visible===!merged && live.filter(o=>o.type==='shard').length===3,
-        'duplicate tile, warning or rewards');
-      check($('echo-lanes').querySelectorAll('.locked').length===panels.length,'wrong lane map');
+      check(tier===10 && elapsed===DUEL_AT-8 && !duel.armed && !duel.phase,'Intercept practice entry');
+      if (side) press(side<0 ? 'ArrowLeft' : 'ArrowRight');
       power.shield = true;
-      steps(180);
-      check(!power.shield && state==='playing' && invuln>0,'stacked charge hit');
+      reach(CORE_AT-.18);
+      draw(1/60);
+      check(intercept.keys.every(k=>k.visible) && intercept.wall.every(w=>w.part.visible),'incomplete gate');
+      press('Space');
+      reach(CORE_AT+.15);
+      check(duel.armed && !power.shield && !grounded,'missed airborne pickup');
+      if (side===0) press('ArrowDown');
+      reach(BREACH_AT-.26);
+      if (side>0) press('Space');
+      reach(BREACH_AT+.2);
+      draw(1/60);
+      check(duel.phase==='impact' && player.visible && !wreck.group.visible && intercept.roof.visible,
+        'gate could be escaped or destroyed the cube');
+      const d = dist;
+      reach(BREACH_AT+2.2);
+      draw(1/60);
+      check(dist===d && intercept.hull.visible && eclipse.visible,'eclipse reveal');
+      reach(DUEL_AT-.8);
+      draw(1/60);
+      check(!$('versus').hidden && $('duel').hidden && !live.length,'VS shot');
+      renderScene();
+      reach(DUEL_AT+.4);
+      draw(1/60);
+      check(duel.phase==='fight' && duel.hp===ARMOUR && !$('duel').hidden && $('versus').hidden &&
+        !Object.values(power).some(Boolean) && visorGlow.r>visorGlow.g,'combat handoff');
     }
-
+    key('Escape');
+    const frozen = duel.time;
+    tick(.25);
+    check(duel.time===frozen && $('brief-tip').textContent.includes('six'),'pause or lesson');
+    resume();
+    steps(120*13);
+    check(state==='over' && $('lesson').textContent.includes('pulse'),'unanswered attack');
     startRound();
-    const script = [];
-    let pairs = 0, merges = 0, last = 0;
-    while (state==='playing' && elapsed < ECHO_AT+58.2) {
-      const p = live.find(o=>o.type==='charge' && o.d > dist+1);
-      let key = '';
-      if (p) {
-        key = goldInput(p);
-        if (last!==p.d && red.panel && violet.panel) {
-          last = p.d;
-          if (p.merged) merges++;
-          else pairs++;
+    reach(DUEL_AT+.1);
+    for (let i=0;i<650;i++) {
+      playIntercept(false,false);
+      if (duel.pad && !duel.pad.bonus && grounded) press('ArrowDown');
+      steps(12);
+    }
+    check(state==='playing' && tier===11 && duel.time>60 && duel.hp===ARMOUR,
+      'ground slides dealt damage or elapsed time ended combat');
+    for (const bonus of [true,false]) {
+      startRound();
+      reach(DUEL_AT+.1);
+      let hits = 0, bonusHits = 0, last = null, attacks = 0;
+      for (let n=0;n<120*120 && duel.phase==='fight';n++) {
+        if (n%12===0) playIntercept(bonus);
+        const hp = duel.hp;
+        steps(1);
+        check(state==='playing' && !power.shield && !live.some(o=>o.mesh),'combat interrupted '+duel.time);
+        if (duel.attack?.fired && duel.attack!==last) {
+          last = duel.attack;
+          attacks++;
         }
+        if (duel.hp!==hp) {
+          hits++;
+          if (duel.shot.damage===15) bonusHits++;
+          check(duel.hp>0 && duel.hp===Math.max(1,hp-duel.shot.damage),'damage cap');
+        }
+        if (n%24===0) draw(1/60);
       }
-      if (!p) key = followUp();
-      script.push(key);
-      if (key) press(key);
-      steps(1);
+      check(duel.phase==='escape' && duel.hp<=5 && duel.time>=60 && (bonus ?
+        attacks===34 && hits===16 && bonusHits===6 : attacks===54 && hits===18 && !bonusHits),'combat pacing');
+      steps(120);
+      draw(1/60);
+      check(intercept.warning.visible && intercept.scars.every(s=>s.visible) && !hunter.hits,'retreat');
+      steps(360);
+      draw(1/60);
+      check(!duel.phase && !duel.armed && !intercept.group.visible && siren.x===0 && speed===41.5,
+        'road not restored');
+      reach(DUEL_END+.2);
+      draw(1/60);
+      check(tier===12 && gravityTunnel.visible && !tunnel && !duel.armed,'Reversal handoff');
     }
-    draw(0);
-    check(pairs && merges && state==='playing' && !red.body.visible && !violet.body.visible &&
-      !red.panel && !violet.panel && live.filter(o=>o.type==='shard').length===9,'Echo exit');
-    const result = [score,dist,shards,pulseCount];
-    startRound();
-    for (const key of script) {
-      if (key) press(key);
-      steps(1);
-    }
-    check(JSON.stringify(result)===JSON.stringify([score,dist,shards,pulseCount]),'Echo replay changed');
-    reach(59);
-    check(!live.some(o=>HIT[o.type]),'blocked approach to Reversal');
-    reach(60.5);
-    draw(1/60);
-    check(tier===12 && !tunnel && gravityTunnel.visible && $('echo').hidden && !$('gravity').hidden,
-      'missing handoff to Reversal');
-    check(before===JSON.stringify(localStorage),'Echo practice changed saves');
+    check(before===JSON.stringify(localStorage),'Intercept practice changed saves');
   };
   window.checkReversal = () => {
     const savedBefore = JSON.stringify(localStorage);
-    const reach = t => steps(Math.round((PHANTOM_END+t-elapsed)/STEP));
+    const reach = t => steps(Math.round((DUEL_END+t-elapsed)/STEP));
     const project = point => {
       camera.updateMatrixWorld();
       return point.clone().project(camera);
     };
     startRound();
-    check(tier===11 && elapsed===PHANTOM_END-2,'reversal practice entry');
+    check(tier===11 && elapsed===DUEL_END-2,'reversal practice entry');
     reach(2.9);
     draw(1/60);
     const during = elapsed;
@@ -826,7 +826,7 @@ function harness() {
       const script = [];
       for (const [at,kind] of reversalRows) {
         reach(at-(kind==='low' ? .35 : .3));
-        const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-dist-(PHANTOM_END+at-elapsed)*speed)<.01);
+        const shard = live.find(o=>o.type==='shard' && Math.abs(o.d-dist-(DUEL_END+at-elapsed)*speed)<.01);
         check(shard && !tunnel && !railPickup,'missing gold path '+at);
         const action = kind==='low' ? 'Space' : kind==='high' ? 'ArrowDown' :
           shard.x>lane*LANE ? 'ArrowRight' : 'ArrowLeft';
@@ -1613,7 +1613,7 @@ function harness() {
         reach(at+.1);
         if (half) {
           draw(1/60);
-          check($('gravity').hidden && $('echo').hidden,'mid-stage hint reset '+stage);
+          check($('gravity').hidden && $('duel').hidden,'mid-stage hint reset '+stage);
         }
         check(remix.kind===kind && !hunter.attack && !phantoms[0].panel,'encounter cleanup '+stage);
         if (kind==='express') move(0);
@@ -1682,6 +1682,7 @@ function harness() {
     };
     const jump = lead => { if (lead<.4 && lead>.25 && grounded) press('Space'); };
     function react() {
+      if (duel.phase==='fight') return playIntercept();
       const f = flights[nextFlight], gap = faults[nextFault];
       if (f?.lit) {
         const lead = (f.centre-dist)/speed;
@@ -1718,22 +1719,25 @@ function harness() {
     }
     let boundaries = 0;
     for (let tick=1;elapsed<INFINITY_AT+3;tick++) {
+      check(duel.time<120,'duel stalled');
       if (!(tick%12)) react();
       const stage = tier, previous = dist;
       update(STEP);
       check(state==='playing' && !invuln && !rescueEnd,'course interrupted at '+elapsed);
       const age = elapsed-STAGE_START[tier];
-      if (tier>=10 && tier<20 && age>=15 && age<15+STEP) {
+      if (tier>=10 && tier!==11 && tier<20 && age>=15 && age<15+STEP) {
         draw(1/60);
-        check($('gravity').hidden && $('echo').hidden,'late stage help '+(tier+1));
+        check($('gravity').hidden && $('duel').hidden,'late stage help '+(tier+1));
       }
       if (stage!==tier) {
         draw(1/60);
         check(tier===stage+1 && Math.abs(dist-previous-speedAt(elapsed)*STEP)<.0001,'stage travel '+tier);
-        if (tier>10 && tier<20) {
+        if (tier===11) {
+          check(duel.armed && !$('duel').hidden && !live.length,'missing duel');
+        } else if (tier>11 && tier<20) {
           check(live.some(o=>o.type==='shard' && o.d>dist) && !live.some(o=>HIT[o.type]),
             'missing clear link at '+tier);
-          check(!$('gravity').hidden || !$('echo').hidden,'missing entry lesson '+tier);
+          check(!$('gravity').hidden || !$('duel').hidden,'missing entry lesson '+tier);
           check(kick<.1,'stage camera kick '+tier);
         }
         boundaries++;
@@ -1781,7 +1785,7 @@ function harness() {
     steps(305);
     draw(1/60);
     check(state === 'playing' && $('phase').hidden && !aperture.visible && eclipse.visible &&
-      !director.shot && recorded > 240 && live.some(o=>o.d-dist>140 && HIT[o.type]) &&
+      !director.shot && recorded===0 && live.some(o=>o.d-dist>140 && HIT[o.type]) &&
       live.every(o=>o.d-dist>95),'handoff to First Contact');
     checkFirstContact();
     startRound();
@@ -1814,6 +1818,8 @@ function harness() {
       if (i) check(Math.abs(speedAt(starts[i]-STEP)-pace)<.003,'speed jump at stage '+(i+1));
     });
     while (elapsed < INFINITY_AT+8*LOOP_TIME) {
+      if (duel.phase==='fight') playIntercept();
+      check(state==='playing' && duel.time<120,'tunnel replay interrupted');
       invuln = 1; // Isolate tunnel scheduling from encounter collisions.
       if (fracturing() || (elapsed>=FAULT_END && elapsed<FREEFALL_END)) power.shield = true;
       const stage = tier, before = tunnel;
@@ -2026,7 +2032,7 @@ function harness() {
     const night = await render(()=>{},()=>{
       const source = mixer.music.source;
       check(source.buffer===clips.get('night') && source.loopEnd-source.loopStart===60,'dark loop length');
-      for (const [at,depth] of [[ECHO_AT+1,0],[PHANTOM_END+5,1],[PURSUIT_END+25,1],[INFINITY_AT-5,0]]) {
+      for (const [at,depth] of [[DUEL_AT+1,0],[DUEL_END+5,1],[PURSUIT_END+25,1],[INFINITY_AT-5,0]]) {
         elapsed = at;
         mixer.drive();
         check(mixer.music.source===source && mixer.depth===depth,'music or tunnel depth at '+at);
@@ -2426,7 +2432,7 @@ function harness() {
       }
     }
     reset();
-    elapsed = ECHO_AT+30;
+    elapsed = DUEL_AT+30;
     place('block', 0, 3);
     steps(15);
     check(state === 'over', 'max-speed collision');
@@ -2578,9 +2584,9 @@ function harness() {
       await page.reload();
       await page.evaluate(() => window.checkAnomaly());
       await page.evaluate(() => window.checkContinuity());
-      await page.goto(url + '&seed=45&phase=echo');
+      await page.goto(url + '&seed=45&phase=intercept');
       await page.reload();
-      await page.evaluate(() => window.checkEchoChamber());
+      await page.evaluate(() => window.checkIntercept());
       await page.goto(url + '&seed=45&phase=reversal');
       await page.reload();
       await page.evaluate(() => window.checkReversal());
