@@ -3549,6 +3549,7 @@ function breach() {
   // space between lanes. Crossing its plane equips exactly one core.
   if (!duel.armed && elapsed>=CORE_AT) {
     duel.armed = true;
+    duel.side = px>0 ? -1 : 1;
     power.shield = false;
     for (const type of TIMED) power[type] = 0;
     invuln = 0;
@@ -3560,7 +3561,7 @@ function breach() {
   if (!duel.armed || elapsed<BREACH_AT) return;
   duel.phase = 'impact';
   duel.height = py;
-  duel.side = px>0 ? -1 : 1;
+  duel.wallAt = dist;
   flushMoves();
   emit(px,py+.6,-.48,'orange',170,12,4,1);
   emit(px,py+.7,-.42,signals.runner,90,8,3,.86);
@@ -3581,6 +3582,10 @@ function duelMovie(dt) {
   flushMoves();
   if (duel.phase==='impact') {
     const t = elapsed-BREACH_AT;
+    // Keep the deck, city, distance and score on the same moving clock.
+    speed = 2.6+43.4*rise(t,.65,1.81);
+    dist += speed*dt;
+    score += speed*dt;
     py = duel.height*(1-rise(t,.3,1.18));
     if (t>=1.25 && t-dt<1.25) effect('crossing',1.38);
     if (t>=2.55 && t-dt<2.55) {
@@ -3872,16 +3877,21 @@ function frameIntercept(intro,escape) {
   if (director.fixed || prefs.camera!=='Directed') return;
   const {position:eye,aspect} = camera;
   if (intro) {
-    // Cut tight on impact, then fly through the broken centre toward the corona.
-    const t = elapsed-BREACH_AT, fly = rise(t,.88,2.48);
-    const angle = duel.side*(1.18-.54*rise(t,0,1.14));
-    const r = Math.max(3.25,2.5/aspect);
-    eye.set(px+r*Math.sin(angle),player.position.y+.58,r*Math.cos(angle));
-    eye.lerp(filmEye.set(0,27,-132),fly);
-    filmAim.set(px,player.position.y,-.16).lerp(filmAimEnd.set(0,34,-206),fly);
-    camera.fov = 51+9*fly;
-    camera.lookAt(filmAim);
-    camera.rotateZ(-.13*duel.side*(1-fly));
+    // Roll out of the live chase before contact. Turn into the flight
+    // path before overtaking the runner so the lens never looks back.
+    const t = elapsed-BREACH_AT;
+    const close = rise(t,-.68,.18), turn = rise(t,.52,1.29), fly = rise(t,.98,2.38);
+    const angle = duel.side*(1.04-.61*rise(t,-.08,1.18));
+    const radius = Math.max(3.25,2.48/aspect);
+    filmEye.set(px+radius*Math.sin(angle),player.position.y+.55,radius*Math.cos(angle));
+    filmAim.set(px,player.position.y,-.16).sub(filmEye).normalize();
+    filmAim.lerp(filmAimEnd.set(0,7,-74).normalize(),turn);
+    filmEye.lerp(filmAimEnd.set(0,27,-132),fly);
+    eye.lerp(filmEye,close);
+    filmAimEnd.copy(director.aim).sub(eye).normalize().lerp(filmAim,close);
+    camera.lookAt(filmAimEnd.add(eye));
+    camera.fov += (51+9*fly-camera.fov)*close;
+    camera.rotateZ(-.12*duel.side*close*(1-turn));
   } else if (escape) {
     const t = duel.exit, close = rise(t,0,.58)*(1-rise(t,2.35,3.75));
     const pan = rise(t,.6,1.92);
@@ -3911,10 +3921,10 @@ function drawIntercept(still,wipedOut) {
   roof.visible = duel.armed && !wipedOut;
   if (!group.visible) return;
 
+  if (approach && duel.armed && !poster) frameIntercept(true,false);
   if (movie) {
     edgeMotion.z = 0;
-    jets.visible = wind.visible = recordLine.visible = false;
-    if (intro) frameIntercept(true,false);
+    wind.visible = recordLine.visible = false;
     if (poster) $('versus').style.setProperty('--punch',still ? 1 : 1+.85*(1-rise(t,2.55,2.8)));
   }
   if (duel.armed) shell.visible = satellites.visible = false;
@@ -3929,11 +3939,11 @@ function drawIntercept(still,wipedOut) {
     const out = breakTime*.27+breakTime**3*.96;
     wall.count = 0;
     if (approach && t<(still ? .08 : 1.35)) {
-      const z = Math.min(0,t)*speed-1.02;
+      const z = (intro ? dist-duel.wallAt : t*speed)-1.02;
       for (let i=0;i<6;i++) for (let j=0;j<5;j++) {
         const x = (i-2.5)*1.2, y = .59+j*1.18, side = x<px ? -1 : 1;
         _m.makeRotationFromEuler(orbitRotation.set(out*y,out*side*2,-out*x));
-        _m.setPosition(x+out*side*(2.5+y),y+out*(y+1),z-out*(3+Math.abs(x-px)));
+        _m.setPosition(x+(out+.18*rise(breakTime,0,.27))*side*(2.5+y),y+out*(y+1),z-out*(3+Math.abs(x-px)));
         wall.setMatrixAt(wall.count++,_m);
       }
     }
@@ -6277,8 +6287,8 @@ function emit(x, y, z, color, count, spd, up = 0, life = 0.8) {
 
 // Compact in birth order so alpha blending is stable. Only advance, upload
 // and draw the live prefix, including on the frame the last particle dies.
-function updateParticles(dt) {
-  const drift = state === 'playing' && duel.phase!=='impact' && duel.phase!=='escape' ? speed : 0;
+function updateParticles(dt,travelTime=dt) {
+  const drift = state === 'playing' && duel.phase!=='escape' ? speed : 0;
   let kept = 0;
   for (let i = 0; i < pCount; i++) {
     const life = pLife[i] - dt;
@@ -6290,7 +6300,7 @@ function updateParticles(dt) {
     pVel[dst+2] = pVel[src+2];
     pPos[dst] = pPos[src] + pVel[dst]*dt;
     pPos[dst+1] = Math.max(.05,pPos[src+1] + pVel[dst+1]*dt);
-    pPos[dst+2] = pPos[src+2] + (pVel[dst+2]+drift)*dt;
+    pPos[dst+2] = pPos[src+2] + pVel[dst+2]*dt + drift*travelTime;
     if (dst !== src) pCol.copyWithin(dst,src,src+3);
   }
   pCount = kept;
@@ -7674,7 +7684,7 @@ function draw(dt) {
       emit(px + (effectRandom() < .5 ? -.35 : .35)*sx, base + .085, .65, trailCol, 1, 0.6 + heat * 0.15, 0, 0.35 + heat * 0.05);
     }
   }
-  if (running && pCount) updateParticles(duel.phase==='impact' && elapsed<BREACH_AT+1.2 ? dt*.065 : dt);
+  if (running && pCount) updateParticles(duel.phase==='impact' ? dt*speed/46 : dt,duel.phase==='impact' ? dt*.35 : dt);
 
   drawTunnel(cy,wipedOut,camera.position.y);
   drawAnomaly(crossing,still);

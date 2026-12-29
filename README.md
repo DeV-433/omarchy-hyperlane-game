@@ -77,7 +77,7 @@ Choose **Camera** in Settings with <kbd>C</kbd>. Use Left or Right to cycle view
 
 | Mode | What you see |
 |---|---|
-| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. At the wall it cuts to the impact, follows the Hunter out of the eclipse and later tracks its retreat. In Reversal the camera rolls 180° with the cube. Paradox banks the amber view while the road turns. Pursuit pulls back for the Hunter’s approach. Last Stand follows the final shot and swings around the cube for sunrise. |
+| **Directed** (default) | The chase camera can move to a new angle during a clear stretch. At the Anomaly crossing it arcs out over the city, drops towards the road through the rings and settles behind the cube before First Contact. It sweeps alongside the cube through impact, flies ahead to the Hunter at the eclipse and later tracks its retreat. In Reversal the camera rolls 180° with the cube. Paradox banks the amber view while the road turns. Pursuit pulls back for the Hunter’s approach. Last Stand follows the final shot and swings around the cube for sunrise. |
 | **Chase** | The familiar lane and jump tracking, speed zoom, impacts and crash shots. Skips scripted angles. |
 | **Fixed** | A centred view with a steady field of view. Steering, jumping and impacts leave the camera still. It follows transfers to the train and ceiling with a steady horizon. |
 

@@ -763,6 +763,12 @@ function harness() {
       if (side===0) press('ArrowDown');
       reach(BREACH_AT-.26);
       if (side>0) press('Space');
+      reach(BREACH_AT-STEP);
+      draw(STEP);
+      const eye = camera.position.clone(), facing = camera.quaternion.clone();
+      steps(2);
+      draw(STEP*2);
+      check(eye.distanceTo(camera.position)<.6 && facing.angleTo(camera.quaternion)<.18,'cut at impact');
       reach(BREACH_AT+.2);
       draw(1/60);
       check(!shieldMesh.visible && intercept.forks.every(f=>f.scale.z>1) && duel.phase==='impact' && player.visible && !wreck.group.visible && intercept.roof.visible,
@@ -770,7 +776,7 @@ function harness() {
       const d = dist;
       reach(BREACH_AT+2.2);
       draw(1/60);
-      check(dist===d && !wall.visible && !wall.count && intercept.hull.visible && eclipse.visible,'eclipse reveal');
+      check(dist>d+30 && !wall.visible && !wall.count && intercept.hull.visible && eclipse.visible,'eclipse reveal');
       reach(DUEL_AT-.8);
       draw(1/60);
       check(!$('versus').hidden && $('duel').hidden && !live.length,'VS shot');
