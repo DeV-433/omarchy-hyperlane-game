@@ -2055,7 +2055,7 @@ function harness() {
     liveMixer.prepare();
     await Promise.all([liveMixer.effectsReady,liveMixer.musicReady]);
     const clips = liveMixer.buffers;
-    for (const name of [...Object.keys(EFFECT_GAIN),'wind','music','night']) {
+    for (const name of [...Object.keys(EFFECT_GAIN),'wind',...Object.keys(MUSIC_SECONDS)]) {
       const clip = clips.get(name);
       check(clip && clip.duration > .05, 'missing clip '+name);
       const first = clip.getChannelData(0).subarray(0,clip.sampleRate*.03);
@@ -2138,6 +2138,35 @@ function harness() {
       mixer.drive();
       check(mixer.music.name==='music' && !mixer.musicOffset && mixer.voices.size===1,'Infinity handoff');
     },{unlocked:true});
+    elapsed = DUEL_AT-BATTLE_LEAD/2;
+    duel.phase = 'impact';
+    await render(()=>{},()=>{
+      const course = mixer.music.source, battle = mixer.battle.source;
+      check(mixer.battleMix>.49 && mixer.battleMix<.51 && mixer.voices.size===2 &&
+        Math.abs(mixer.courseLevel.gain.value-Math.SQRT1_2)<.01,'poster crossfade');
+      duel.phase = 'fight';
+      elapsed = DUEL_AT;
+      mixer.drive();
+      check(mixer.battle.source===battle && mixer.battleMix===1,'restarted battle music');
+      duel.phase = 'escape';
+      duel.exit = 2.7;
+      mixer.drive();
+      check(mixer.battleMix>.49 && mixer.battleMix<.51,'retreat crossfade');
+      resetDuel();
+      mixer.drive();
+      check(mixer.music.source===course && !mixer.battle && mixer.voices.size===1,'lost course music');
+    },{drive:true});
+    duel.phase = 'fight';
+    duel.time = 63;
+    const battle = await render(()=>{},()=>{
+      check(mixer.courseLevel.gain.value<.001 && mixer.battle.source.loopEnd===64.15,'battle mix');
+      mixer.clear();
+      check(!mixer.battle && !mixer.voices.size,'battle voice survived pause');
+      mixer.drive();
+      check(mixer.battle && mixer.voices.size===2 && mixer.courseLevel.gain.value<.001,'battle resume');
+    },{drive:true,seconds:63.7});
+    check(battle(63.4,63.44)>.01 && battle(63.46,63.54)>.01 && battle(0,63.7)<.4,'battle loop');
+    resetDuel();
     elapsed = 0;
     // Probe the music path with a single high frequency. The same source
     // should lose treble on the way in and recover it on the way out.
