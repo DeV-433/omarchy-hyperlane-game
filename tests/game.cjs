@@ -9,9 +9,18 @@ const root = path.resolve(__dirname, '..');
 
 function harness() {
   const check = (ok, msg) => { if (!ok) throw Error(msg); };
-  function tick(seconds = 1 / 60) {
+  // Input and layout ticks run the complete simulation, HUD and scene update.
+  // Only submit a frame to SwiftShader when the check needs WebGL. Explicit
+  // renderScene calls (including pixel readbacks) always use the real renderer.
+  const updateCamera = () => camera.updateMatrixWorld();
+  function renderTick(seconds = 1 / 60) {
     _clock.getDelta = () => seconds;
     frame();
+  }
+  function tick(seconds) {
+    const submit = renderScene;
+    renderScene = updateCamera;
+    try { renderTick(seconds); } finally { renderScene = submit; }
   }
   function key(code, key = code) {
     window.dispatchEvent(new KeyboardEvent('keydown', { code, key }));
@@ -238,7 +247,7 @@ function harness() {
     const still = reducedMotion.matches;
     const shot = wreck.shot;
     check(crashShots.includes(shot),'missing crash camera');
-    tick(.02);
+    renderTick(.02);
     check($('over').classList.contains('reveal') === !still,'wipeout motion preference');
     check($('over-score').textContent === formatScore(score) && $('over-record').textContent === formatScore(best) &&
       $('over-distance').textContent === formatScore(dist)+' m' && $('over-stage').textContent === String(tier+1) &&
@@ -259,7 +268,7 @@ function harness() {
     check(wreck.shot === shot && wreck.time === FREEZE && !wreck.ring.visible &&
       camera.fov === (still ? 58 : shot.fov),'final camera');
     const frame = renderer.info.render.frame;
-    tick(.1);
+    renderTick(.1);
     check(renderer.info.render.frame === frame,'still scene rendered again');
     check([score,dist,elapsed,visualTime,random.snapshot(),stats.runs].every((v,i) => v === frozen[i]),
       'wipeout changed the course or recorded a second run');
@@ -1833,6 +1842,17 @@ function harness() {
     check(boundaries===11 && finale.won && tier===20,'sunrise handoff');
   };
 
+  // These replays use the same palette and seed. Each starts its own
+  // round, which resets the course and camera RNGs. Restore menu choices
+  // changed by previous camera tests without rebuilding the WebGL context.
+  const practicePrefs = {...prefs, music:saved.get('music',false)};
+  window.checkPractice = ([phase,test]) => {
+    Object.assign(prefs,practicePrefs);
+    launchParams.set('phase',phase);
+    launchParams.delete('music');
+    return window[test]();
+  };
+
   window.checkAnomaly = () => {
     const savedBefore = JSON.stringify(localStorage);
     check(prefs.music,'practice music override');
@@ -1969,7 +1989,7 @@ function harness() {
     dist = 155;
     lane = 1;
     place('block',-1,dist+9);
-    tick();
+    renderTick();
     check(liningMesh.visible && !skyline.visible && !trains.visible && headlights.visible &&
       track.material === nightRoad && beam.x === px && beam.z === 1, 'tunnel lighting');
     check(liningMesh.material.uniforms.lampCount.value===1 && lampColour[0].equals(signals.block) &&
@@ -2380,7 +2400,7 @@ function harness() {
     $('best').textContent = formatScore(score);
     $('shards').textContent = '12345 shards';
     Object.assign(power,{ shield:true, magnet:1.8, double:10 });
-    tick();
+    renderTick();
     const canvas = renderer.domElement;
     check(canvas.width * canvas.height <= 3686400, 'GPU pixel budget');
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'resize fit');
@@ -2411,7 +2431,7 @@ function harness() {
     check(pools.count === 1 && gantries.count === gateLights.count,'runner light and gate lamps after restart');
     key('Escape');
     const frames = renderer.info.render.frame;
-    tick();
+    renderTick();
     check(renderer.info.render.frame === frames, 'paused rendering');
     inside($('paused').firstElementChild);
     show('over');
@@ -2608,7 +2628,7 @@ function harness() {
       reflectedCalls += this.info.render.calls-calls;
       reflectedPoints += this.info.render.points-points;
     };
-    try { tick(); } finally { renderer.render = originalRender; }
+    try { renderTick(); } finally { renderer.render = originalRender; }
     const canvas = renderer.domElement;
     check(reusedTransforms && scene.matrixWorldAutoUpdate,'world transforms recomputed or left frozen');
     check(reflectedCalls>0 && reflectedPoints===500+pCount && track.visible && ground.visible &&
@@ -2684,7 +2704,12 @@ function harness() {
     browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/chromium',
       args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
     const errors = [];
-    for (const [width, height, light] of [[1260, 540, false], [420, 720, true]]) {
+    const views = {landscape:[1260,540,false], portrait:[420,720,true]};
+    const selected = process.env.TEST_VIEW;
+    if (selected && !Object.hasOwn(views,selected)) throw Error('TEST_VIEW must be landscape or portrait');
+    for (const name of selected ? [selected] : Object.keys(views)) {
+      const [width,height,light] = views[name];
+      console.time(name);
       const page = await browser.newPage({ deviceScaleFactor: light ? 2 : 1, viewport: { width, height } });
       await page.emulateMedia({ reducedMotion: light ? 'reduce' : 'no-preference' });
       page.on('pageerror', error => errors.push(error.message));
@@ -2727,37 +2752,18 @@ function harness() {
       await page.reload();
       await page.evaluate(() => window.checkAnomaly());
       await page.evaluate(() => window.checkContinuity());
-      await page.goto(url + '&seed=45&phase=intercept');
-      await page.reload();
-      await page.evaluate(() => window.checkIntercept());
-      await page.goto(url + '&seed=45&phase=reversal');
-      await page.reload();
-      await page.evaluate(() => window.checkReversal());
-      await page.goto(url + '&seed=45&phase=polarity');
-      await page.reload();
-      await page.evaluate(() => window.checkPolarity());
-      await page.goto(url + '&seed=45&phase=fault');
-      await page.reload();
-      await page.evaluate(() => window.checkFaultLine());
-      if (!light) await page.setViewportSize({width:1000,height:560});
-      await page.goto(url + '&seed=45&phase=freefall');
-      await page.reload();
-      await page.evaluate(() => window.checkFreefall());
-      await page.goto(url + '&seed=45&phase=reflection');
-      await page.reload();
-      await page.evaluate(() => window.checkReflection());
-      await page.goto(url + '&seed=45&phase=paradox');
-      await page.reload();
-      await page.evaluate(() => window.checkParadox());
-      await page.goto(url + '&seed=45&phase=pursuit');
-      await page.reload();
-      await page.evaluate(() => window.checkPursuit());
-      await page.goto(url + '&seed=45&phase=stand');
-      await page.reload();
-      await page.evaluate(() => window.checkStand());
-      await page.goto(url + '&seed=45&phase=infinity');
-      await page.reload();
-      console.log(await page.evaluate(() => window.checkInfinity()));
+      for (const test of [
+        ['intercept','checkIntercept'], ['reversal','checkReversal'], ['polarity','checkPolarity'],
+        ['fault','checkFaultLine'], ['freefall','checkFreefall'], ['reflection','checkReflection'],
+        ['paradox','checkParadox'], ['pursuit','checkPursuit'], ['stand','checkStand'], ['infinity','checkInfinity'],
+      ]) {
+        if (!light && test[0]==='freefall') {
+          await page.setViewportSize({width:1000,height:560});
+          await page.evaluate(() => new Promise(requestAnimationFrame));
+        }
+        const result = await page.evaluate(test => window.checkPractice(test),test);
+        if (result) console.log(result);
+      }
       await page.goto(url + '&seed=3&phase=infinity&stage=1000');
       await page.reload();
       await page.evaluate(() => window.checkInfinity(1002));
@@ -2767,6 +2773,7 @@ function harness() {
         await page.evaluate(() => window.checkInfinity(24));
       }
       await page.close();
+      console.timeEnd(name);
     }
     assert.deepEqual(errors, []);
   } finally {

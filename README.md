@@ -294,7 +294,14 @@ npm install --prefix "$deps" --ignore-scripts --no-save playwright-core@1.56.1
 NODE_PATH="$deps/node_modules" node tests/game.cjs
 ```
 
-Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
+The default run covers both displays and prints a time for each. Set
+`TEST_VIEW=landscape` or `TEST_VIEW=portrait` to run just one. Set `CHROME`
+and `THREE_JS` to override the executable and renderer paths.
+
+Practice replays with the same seed reuse a WebGL context. Input-only ticks
+advance the game and update the HUD without submitting a frame. The layout,
+shader, pixel and draw-call checks use real WebGL renders.
+
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
 windows. It exercises keyboard response at 30–240 Hz, simulated controllers and swipes, long frames, countdowns, restarts, display settings, saved scores and statistics. Rendering checks cover gradual acceleration effects, the skyline loop, trail transparency, obstacle placement, animation, piston clearance, reduced motion, particle cleanup and draw calls on a busy track. Rare pickup checks cover the shared cooldown, shield preservation, boost speed, all four train jumps and a clear return to the road. Offline Web Audio checks cover clip decoding, stereo placement, continuous train passes, pickup bursts, the music loop, speed changes, muting and sound cleanup on pause and restart. Intercept tests cover airborne pickups, the forced crash, dodge-only runs, both damage routes and the retreat. A continuous input replay crosses the Anomaly, plays through all ten stages and reaches sunrise without consuming a Shield. Finale replays cover empty and full charge routes, camera modes, pause during the final shot and the one-time reward. Infinity checks cover Stages 21–41, both rare Express pickups and a practice run starting at Stage 1,000.
 
