@@ -55,11 +55,15 @@ Everything runs offline; nothing is fetched from the internet. Outside Omarchy t
 
 The camera keeps all three lanes in view and rises on narrow portrait screens. On ultrawides, the score and best stay near the track. The 3D scene uses up to 3.69 million pixels (2560 × 1440 at 16:9), so very large displays may look softer. Text stays at the display’s native resolution.
 
-The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, neon rooflines and antenna beacons. The game skips buildings outside the camera view and draws each of the four skyline batches from front to back so the GPU can skip hidden windows.
+The road stretches 170 metres ahead. Three rows of towers line each side, with lit offices, mechanical floors, neon rooflines and antenna beacons. Elevated trains run on truss spans beside the highway.
+
+The deck reflects the runner, traffic and skyline in a second camera view. Brushed metal, tyre wear and drainage channels break up the reflections. Split views and broken stretches use their own road markings. The cube, machines and Hunter share a metal finish that catches light along bevelled edges while their signal colours stay bright.
 
 From stage 3, the road sometimes runs through a dark tunnel. The cube’s headlights follow lane changes and reach farther when you jump. The broad lane glow fades into pairs of reflectors along the floor. A glint climbs the ribs on either side, brighter on the side you steer toward. Jump to carry it overhead or slide to keep it low. Sentinels cast red light on the walls, rollers cast amber and presses cast violet. You’ll always be back in the open at least four seconds before the next stage. In Infinity, tunnels return on Express stages.
 
 Hyperlane batches obstacles, shards and orbiting cubes by type and draws only live particles. Each press and its suspension cables share one mesh. Gate lights share their support frames’ transforms. Shards in each trail share a rotation calculation. Soft contact shadows share one draw call. The wind runs in WebGL alongside the track. Dark themes combine bloom with the final colour conversion to save a full-screen rendering pass.
+
+The main camera and the deck reflection share one update of the scene’s transforms. When both cameras are behind a whole group of towers, the renderer skips the faces pointing away down the course. Colour variants share geometry buffers, and all 30 tiles of the breach wall move independently in a single draw per view.
 
 The game prepares shaders and textures on the title screen to reduce stutters when you start a run or crash for the first time.
 

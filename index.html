@@ -1072,6 +1072,15 @@ function texture(w, h, paint) {
   return map;
 }
 
+// Keep authored coordinates in design units, including gradients and masks.
+function detailMap(w,h,scale,paint) {
+  const map = texture(w*scale,h*scale,g=>{
+    g.scale(scale,scale);
+    paint(g,w,h);
+  });
+  map.userData.designScale = scale;
+  return map;
+}
 function gradient(fill,stops) {
   for (const [offset,color] of stops) fill.addColorStop(offset,color);
   return fill;
@@ -1092,6 +1101,15 @@ function sunset(g,w,h) {
     [.84,PALETTE.orange], [1,PALETTE.background]
   ]);
   g.fillRect(0,0,w,h);
+  // Thin bands of backlit haze above the mountains. Keep a clean silhouette
+  // through the middle for the striped sun and the eclipse.
+  const sky = randomStream(0x729ad);
+  for (let i=0;i<105;i++) {
+    const x = sky()*w, y = h*(.4+.31*sky()), len = 35+sky()*300;
+    g.fillStyle = gradient(g.createLinearGradient(x-len,y,x+len,y),[
+      [0,'#ffc3b700'],[.48,i%4 ? '#ff93ae12' : '#7155ad29'],[1,'#fb84b100']]);
+    g.beginPath(); g.ellipse(x,y,len,.5+sky()**3*6,-.018,0,2*Math.PI); g.fill();
+  }
   g.translate(w/2,h*.69);
   g.fillStyle = gradient(g.createRadialGradient(0,0,64,0,0,260),[[0,'#ff8654cc'],[1,'#ff446600']]);
   g.fillRect(-260,-260,520,520);
@@ -1101,6 +1119,19 @@ function sunset(g,w,h) {
   g.fillRect(-84,-84,168,70);
   for (let i = 0; i < 9; i++) g.fillRect(-84,-11+i*11,168,9-i*.9);
   g.restore();
+  // The distant district has a finer scale than the moving foreground.
+  for (let i=0;i<550;i++) {
+    const x = (sky()-.5)*w, width = 3+sky()*15;
+    const y = 61-sky()**2*112*rise(Math.abs(x),65,238);
+    g.fillStyle = i%3===0 ? '#44215d83' : '#27164669';
+    g.fillRect(x,y,width,130);
+    if (sky()<.35) {
+      g.fillRect(x+2,y-12,.8,12);
+      g.fillStyle = '#ff908b';g.fillRect(x+1.6,y-13,1.6,1.3);
+    }
+    g.fillStyle = '#ffc0ad66';
+    for (let k=0;k<6;k++) g.fillRect(x+sky()*width,y+sky()*55,1,.9);
+  }
   // Distant mountain ridges, drawn behind the streaming towers.
   for (let layer = 0; layer < 3; layer++) {
     g.fillStyle = mix('background','magenta',(.16-.06*layer)).getStyle();
@@ -1117,8 +1148,9 @@ function sunset(g,w,h) {
 // Four tower silhouettes, each with a facade baked once for the current
 // theme. Reserve a white swatch for untextured roof trim and antennae.
 function facade(style,neon) {
-  return texture(256,1024,(g,w,h) => {
+  return detailMap(256,1024,3,(g,w,h) => {
     const rng = randomStream(5234 + style);
+    const detail = randomStream(434+style);
     const base = DARK ? '#101329' : '#56567d';
     g.fillStyle = gradient(g.createLinearGradient(0,0,w,0),[
       [0,base], [.37,mix(base,neon,.12).getStyle()], [.44,mix(base,'accent',.1).getStyle()], [1,base]
@@ -1139,6 +1171,11 @@ function facade(style,neon) {
           g.fillStyle = '#090b2f';
           g.fillRect(x,y+9,dx-4,5);
           if (rng()>.5) g.fillRect(x+dx*.44,y,2,14);
+          // Suspended ceilings, workstations and partially drawn blinds.
+          g.fillStyle = '#fff1d8'; g.fillRect(x+2,y+2,dx*.51,.8);
+          g.fillStyle = '#0b1035';
+          g.fillRect(x+detail()*(dx-11),y+6,5,3);
+          if (detail()<.32) for (let k=0;k<4;k++) g.fillRect(x,y+3+k*1.35,dx-4,.52);
         }
       }
       g.globalAlpha = 1;
@@ -1150,8 +1187,17 @@ function facade(style,neon) {
       g.fillStyle = '#070920'; g.fillRect(j*dx-3,80,6,h);
       g.fillStyle = '#ffffff3a'; g.fillRect(j*dx,80,2,h);
     }
+    g.save();
+    g.globalAlpha = .14;
+    g.transform(1,0,-.35,1,0,0);
+    for (let x=0;x<750;x+=89) {
+      g.fillStyle = gradient(g.createLinearGradient(x,0,x+80,0),
+        [[0,'#e5f9ff00'],[.9,'#a3c1ec'],[1,'#c4e0ff00']]);
+      g.fillRect(x,80,80,h);
+    }
+    g.restore();
     g.shadowColor = g.fillStyle = neon.getStyle();
-    g.shadowBlur = 9;
+    g.shadowBlur = 24;
     if (style === 0 || style === 3) {
       for (const x of [6,w-10]) g.fillRect(x,80,4,style===0 ? 760 : 318);
     } else {
@@ -1183,6 +1229,30 @@ function towerDesign(style,count) {
       add(new THREE.BoxGeometry(w,h,w).translate(x,y+h/2,0),'white',0,true);
       plate(x,y+h,0,w+.12,.22,w+.12,cladding);
       plate(x,y+h-.16,0,w+.05,.085,w+.05,tint,0,1.05);
+      for (const side of [-1,1]) {
+        const edge = x+side*w/2;
+        for (const z of [-1,1]) {
+          plate(edge,y+h*.5,z*(w/2-.075),.12,h,.15,cladding);
+          plate(edge+side*.065,y+h*.64,z*(w/2-.074),.026,h*.58,.03,tint,0,1.2);
+        }
+        if (h<7) continue;
+        // Separate the mechanical floors from the glazed office stacks.
+        for (let level=2.8;level<h-.65;level+=3.3) {
+          plate(edge,y+level,0,.21,.43,w+.1,cladding);
+          for (let k=-1;k<=1;k++)
+            plate(edge+side*.11,y+level+k*.124,0,.065,.045,w,steel);
+          plate(x,y+level,side*w*.5,w,.43,.18,cladding);
+          plate(x,y+level+.17,side*(w*.5+.095),w,.04,.035,tint,0,.72);
+        }
+        if (style===1 || style===3) {
+          const z = -.25*w, top = y+.76*h;
+          plate(edge+side*.13,top,z,.26,2.46,.82,rubber);
+          for (let k=0;k<6;k++) {
+            plate(edge+side*.27,top+.89-k*.35,z,.025,.12,k===4 ? .26 : .57,tint,0,1.6);
+            plate(edge+side*.27,top+.84-k*.35,z+.256,.026,.22,.07,tint,0,1.5);
+          }
+        }
+      }
     }
     if (style === 0) {
       floor(0,4,10);
@@ -1215,6 +1285,22 @@ function towerDesign(style,count) {
 }
 
 const CITY_BLOCKS = 35, CITY_LOOP = 252;
+// Put faces pointing straight down the course last. When the cameras are
+// behind the whole batch those faces would all fail GPU back-face culling.
+function sortTowerFaces(geometry) {
+  const p = geometry.attributes.position, ids = geometry.index.array;
+  const front = [], back = [];
+  for (let i=0;i<ids.length;i+=3) {
+    const a = ids[i], b = ids[i+1], c = ids[i+2];
+    const rear = p.getZ(a)===p.getZ(b) && p.getZ(a)===p.getZ(c) &&
+      (p.getX(b)-p.getX(a))*(p.getY(c)-p.getY(a)) < (p.getX(c)-p.getX(a))*(p.getY(b)-p.getY(a));
+    (rear ? back : front).push(a,b,c);
+  }
+  ids.set(front);
+  ids.set(back,front.length);
+  return front.length;
+}
+
 function buildCity() {
   // Keep the original five course RNG draws per near building. The rest
   // of the skyline has its own seed, independent of track generation.
@@ -1244,7 +1330,7 @@ function buildCity() {
       box.applyMatrix4(_m.makeScale(b.width,b.height,b.width).setPosition(b.x,0,0));
       b.bounds = box;
     }
-    towers.push({mesh,blocks});
+    towers.push({mesh,blocks,frontCount:sortTowerFaces(mesh.geometry),nearestZ:-Infinity});
     scene.add(mesh);
   }
 }
@@ -1257,7 +1343,9 @@ function drawCity(vd) {
   // city blocks behind the runner as the camera crosses the side rail.
   const reverse = elapsed>INFINITY_AT-6 && elapsed<INFINITY_AT && camera.position.z<0;
   const scroll = vd % CITY_LOOP;
-  for (const {mesh,blocks} of towers) {
+  for (const district of towers) {
+    const {mesh,blocks} = district;
+    district.nearestZ = -Infinity;
     const matrices = mesh.instanceMatrix.array;
     mesh.count = 0;
     let first = 0;
@@ -1272,6 +1360,7 @@ function drawCity(vd) {
       buildingBounds.min.set(bounds.min.x,y+bounds.min.y,z+bounds.min.z);
       buildingBounds.max.set(bounds.max.x,y+bounds.max.y,z+bounds.max.z);
       if (buildingBounds.max.y <= 0 || !cityView.intersectsBox(buildingBounds)) continue;
+      district.nearestZ = Math.max(district.nearestZ,buildingBounds.max.z);
       // InstancedMesh starts with identity matrices. Only scale and translation change.
       const k = 16*mesh.count++;
       matrices[k] = matrices[k+10] = width;
@@ -1309,6 +1398,39 @@ function asphalt(g,w,h) {
     g.fillStyle = PALETTE.accent;
     g.fillRect(x,0,2,h);
     for (let y=0;y<h;y+=32) g.fillRect(x-4,y,9,15);
+  }
+  // Recessed fasteners, water channels, milled traction ribs and patches
+  // of directional wear. Leave the middle of the lane free for cues.
+  const marks = randomStream(781);
+  for (let lane=-1;lane<=1;lane++) {
+    const x = w/2+lane*w*LANE/7.8;
+    for (const side of [-1,1]) {
+      g.save();
+      g.translate(x,0);
+      g.scale(side,1);
+      const tyre = gradient(g.createLinearGradient(12,0,54,0),[
+        [0,'#070b1800'],[.42,'#03071842'],[.66,'#09172e36'],[1,'#080b2000']]);
+      g.fillStyle = tyre; g.fillRect(12,2,42,h-4);
+      for (let i=0;i<340;i++) {
+        g.fillStyle = marks()<.46 ? '#07092124' : '#d5f8ff0e';
+        g.fillRect(14+marks()*36,marks()*h,.14+marks()*.32,5+marks()*94);
+      }
+      g.fillStyle = '#04081d8c'; g.fillRect(54,20,6,h-40);
+      for (let y=22;y<h-22;y+=5) {
+        g.fillStyle = '#899dcc66'; g.fillRect(54,y,6,.7);
+        g.fillStyle = '#445073'; g.fillRect(54,y+.7,6,2.2);
+      }
+      for (const y of [10,h-10]) {
+        for (const [radius,paint] of [[3.2,'#7985a6'],[2.8,'#070c24'],[1.75,'#576688'],[.78,'#101426']]) {
+          g.fillStyle = paint;
+          g.beginPath(); g.arc(58,y,radius,0,2*Math.PI); g.fill();
+        }
+      }
+      g.strokeStyle = '#aecfff38'; g.lineWidth = .65;
+      g.beginPath();g.moveTo(0,3);g.lineTo(36,3);g.lineTo(46,13);g.lineTo(52,13);g.stroke();
+      g.fillStyle = '#090e2066'; g.fillRect(0,h-4,44,2);
+      g.restore();
+    }
   }
   const grain = randomStream(194);
   for (let i=0;i<2400;i++) {
@@ -1366,9 +1488,93 @@ function spill(x,z,tint,length,width=2.24) {
   pools.setMatrixAt(i,_m.makeScale(width,1,length).setPosition(x,.013,z+length*.25));
 }
 
-// Assemble each rigid part once. Bake the soft overhead light and edge
-// highlights into vertex colours so an entire row shares a single draw.
-const painted = new THREE.MeshBasicMaterial({vertexColors:true});
+// Shared machining marks. Red is brushed grain, green is roughness, blue
+// holds occasional sharp scratches. Keep these channels in linear space.
+function millFinish() {
+  const rng = randomStream(0x715fc);
+  const map = texture(1024,1024,(g,w,h)=>{
+    const pixels = g.createImageData(w,h);
+    for (let y=0;y<h;y++) {
+      const band = rng()*96;
+      for (let x=0;x<w;x++) {
+        const i = (x+y*w)*4;
+        pixels.data[i] = 14+band+rng()*132;
+        pixels.data[i+1] = 50+120*rng()+45*Math.sin(x*.13+y*.017);
+        pixels.data[i+3] = 255;
+      }
+    }
+    g.putImageData(pixels,0,0);
+    for (let i=0;i<1350;i++) {
+      const x = rng()*w, y = rng()*h, len = 3+90*rng()**4;
+      g.strokeStyle = i%4 ? '#a6c0ff7a' : '#514285a6';
+      g.lineWidth = .4+1.1*rng();
+      g.beginPath(); g.moveTo(x,y); g.lineTo(x+len,y+(rng()-.5)*len*.48); g.stroke();
+    }
+  });
+  map.colorSpace = THREE.NoColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = grid.anisotropy;
+  return map;
+}
+let machined;
+
+// Keep signal strips self-lit. The solid parts catch a moving sunset,
+// a cool overhead softbox and a grazing strip of reflected lane light.
+// Object-space sampling keeps the texture attached through rolls and dives.
+class Lacquer extends THREE.MeshBasicMaterial {
+  onBeforeCompile(shader) {
+    shader.uniforms.milled = {value:machined};
+    shader.uniforms.laneLight = {value:tierCol};
+    const shared = `
+      varying vec3 localPoint, localAxis, viewAxis, toEye;
+      varying float coating;
+    `;
+    shader.vertexShader = shared+'attribute float finish;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      vec3 axis = normal;
+      #ifdef USE_INSTANCING
+        mat3 basis = mat3(instanceMatrix);
+        axis = basis*(axis / max(vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),
+          dot(basis[2],basis[2])),vec3(.000001)));
+      #endif
+      viewAxis = normalize(normalMatrix*axis);
+      localPoint = position;
+      localAxis = abs(normal);
+      coating = finish;
+      toEye = -mvPosition.xyz;`);
+    shader.fragmentShader = shared+'uniform sampler2D milled; uniform vec3 laneLight;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      // Derivatives must be evaluated before branching. Keep the same mip
+      // and anisotropic footprint even where a bevel meets a flat face.
+      vec3 uvw = localPoint*.66;
+      vec3 dx = dFdx(uvw), dy = dFdy(uvw);
+      if (coating >= .01) {
+        vec3 square = localAxis*localAxis;
+        vec3 weights = square*square*square;
+        weights /= max(.0001,dot(weights,vec3(1.)));
+        vec3 stock = vec3(0.);
+        if (weights.x > 0.) stock += textureGrad(milled,uvw.zy,dx.zy,dy.zy).rgb*weights.x;
+        if (weights.y > 0.) stock += textureGrad(milled,uvw.xz,dx.xz,dy.xz).rgb*weights.y;
+        if (weights.z > 0.) stock += textureGrad(milled,uvw.xy,dx.xy,dy.xy).rgb*weights.z;
+        vec3 n = normalize(viewAxis+vec3((stock.rg-.5)*.035,0.));
+        vec3 v = normalize(toEye);
+        vec3 r = reflect(-v,n);
+        float fresnel = pow(1.-clamp(dot(n,v),0.,1.),3.);
+        float gloss = .6+.62*stock.g;
+        float rim = exp(-abs(r.y-.16)*22.);
+        float key = pow(max(0.,dot(r,normalize(vec3(-.42,.74,.52)))),54.);
+        float strip = exp(-abs(abs(r.x)-.86)*35.);
+        vec3 sheen = vec3(.43,.7,1.)*(.19*strip+.38*key+.09*max(r.y,0.))
+                   + vec3(1.,.42,.24)*rim*.13 + laneLight*(.04+.32*fresnel)*max(-r.y,0.);
+        vec3 base = diffuseColor.rgb*(.91+.18*stock.r);
+        base += gloss*sheen*(.44+.56*coating+fresnel);
+        base += vec3(.42,.61,.88)*(.16*fresnel+.18*stock.b);
+        diffuseColor.rgb = base;
+      }`);
+  }
+}
+const painted = new Lacquer({vertexColors:true});
 const iron = '#242944', steel = '#576189', alloy = '#9caace', rubber = '#090d21';
 const enamel = '#f1f7ff', amber = '#ffae2c';
 const signals = {
@@ -1385,35 +1591,49 @@ function indexedGeometry(positions,indices,{uv,color,normal}) {
   return shape;
 }
 
-// Every cut plate is a convex octagon. Share vertices within each flat
-// face, keeping the hard normals at its edges. No path extrusion needed.
+// Four rings form a flat-sided case, with real chamfers on both lips.
+// The front/back planes and the maximum outer dimensions stay unchanged.
 function cutPlate(w,h,d,cut) {
   const a = w/2, b = h/2;
-  const rim = [[-a+cut,-b],[a-cut,-b],[a,-b+cut],[a,b-cut],
-    [a-cut,b],[-a+cut,b],[-a,b-cut],[-a,-b+cut]];
+  const bevel = Math.min(.045,cut*.5,d*.19);
   const positions = [], indices = [];
-  for (const z of [0,d]) for (const [x,y] of rim) positions.push(x,y,z);
-  // Keep the original face diagonals where thin luminous plates overlap.
-  const cap = [0,7,6, 2,1,0, 4,3,2, 6,5,4, 2,0,6, 6,4,2];
-  indices.push(...cap);
-  for (let i=0;i<cap.length;i+=3) indices.push(8+cap[i+2],8+cap[i+1],8+cap[i]);
-  for (let i=0;i<8;i++) {
-    const k = positions.length/3;
-    const [x,y] = rim[i], [u,v] = rim[(i+1)%8];
-    positions.push(x,y,0, u,v,0, x,y,d, u,v,d);
-    indices.push(k,k+1,k+2, k+1,k+3,k+2);
+  function ring(inset,z) {
+    const x = a-inset, y = b-inset, c = cut-inset*(2-Math.SQRT2);
+    return [[-x+c,-y,z],[x-c,-y,z],[x,-y+c,z],[x,y-c,z],
+      [x-c,y,z],[-x+c,y,z],[-x,y-c,z],[-x,-y+c,z]];
+  }
+  const rings = [ring(bevel,0),ring(0,bevel),ring(0,d-bevel),ring(bevel,d)];
+  for (const face of [rings[0],rings[3]]) for (const p of face) positions.push(...p);
+  for (let i=1;i<7;i++) indices.push(0,i+1,i,8,8+i,9+i);
+  for (let j=0;j<3;j++) for (let i=0;i<8;i++) {
+    const k = positions.length/3, next = (i+1)%8;
+    positions.push(...rings[j][i],...rings[j][next],...rings[j+1][next],...rings[j+1][i]);
+    indices.push(k,k+1,k+2,k,k+2,k+3);
   }
   const shape = indexedGeometry(positions,indices,{});
   shape.computeVertexNormals();
   return shape;
 }
 
-function assembly(buildParts, textured=false) {
-  const uvs = [];
+// Only the colours change between finishes. All geometry here is immutable
+// after construction, so Three can reuse the same GPU buffers across draws.
+function recolour(source,colors) {
+  const shape = new THREE.BufferGeometry();
+  shape.setIndex(source.index);
+  for (const [name,attribute] of Object.entries(source.attributes))
+    shape.setAttribute(name,name==='color' ? colors : attribute);
+  return shape;
+}
+
+const plateBox = new THREE.BoxGeometry();
+function assembly(buildParts, textured=false, template=null) {
+  const bevels = new Map();
+  const uvs = [], normals = [], finish = [];
   const vertices = [], shades = [], indices = [];
-  function add(shape, tint, power = 0, windows = false) {
+  function add(shape, tint, power=0, windows=false, x=0,y=0,z=0, w=1,h=1,d=1) {
     const {position:p,normal:n} = shape.attributes;
     const c = new THREE.Color(tint);
+    const coat = power ? 0 : tint===rubber ? .12 : tint===steel || tint===alloy ? 1 : .65;
     // Self-lit trim has the same colour and UV on every face. A corner
     // only needs one vertex, even where the face normals differ.
     const corners = power && !windows ? new Map() : null;
@@ -1425,28 +1645,48 @@ function assembly(buildParts, textured=false) {
           remap.push(corners.get(key));
           continue;
         }
-        corners.set(key,vertices.length/3);
+        corners.set(key,shades.length/3);
       }
-      remap.push(vertices.length/3);
       const light = power || Math.max(.15,.48 + .59*n.getY(i) + .28*n.getZ(i) + .21*n.getX(i));
+      shades.push(c.r*light,c.g*light,c.b*light);
+      if (template) continue;
+      remap.push(vertices.length/3);
       if (textured) {
         const uv = shape.attributes.uv;
         if (windows && !n.getY(i)) uvs.push(uv.getX(i),.92*uv.getY(i));
         else uvs.push(.5,.97);
       }
-      vertices.push(p.getX(i),p.getY(i),p.getZ(i));
-      shades.push(c.r*light,c.g*light,c.b*light);
+      // Match BoxGeometry's float32 coordinates before translation.
+      vertices.push(Math.fround(p.getX(i)*w)+x,Math.fround(p.getY(i)*h)+y,Math.fround(p.getZ(i)*d)+z);
+      if (!textured) {
+        normals.push(n.getX(i),n.getY(i),n.getZ(i));
+        finish.push(coat);
+      }
     }
+    if (template) return;
     const index = shape.index;
     for (let i=0;i<(index ? index.count : p.count);i++) indices.push(remap[index ? index.getX(i) : i]);
   }
   // Cut the corners off a plate in the plane facing the player.
   function plate(x,y,z,w,h,d,tint,cut=0,power=0) {
-    if (!cut) return add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),tint,power);
-    add(cutPlate(w,h,d,cut).translate(x,y,z-d/2),tint,power);
+    if (!cut && !power && Math.min(w,h,d)>.13) cut = Math.min(.05,w*.12,h*.12,d*.18);
+    cut = Math.min(cut,w*.49,h*.49);
+    if (!cut) return add(plateBox,tint,power,false,x,y,z,w,h,d);
+    const key = `${w},${h},${d},${cut}`;
+    if (!bevels.has(key)) {
+      const shape = cutPlate(w,h,d,cut);
+      shape.normalizeNormals();
+      bevels.set(key,shape);
+    }
+    add(bevels.get(key),tint,power,false,x,y,z-d/2);
   }
   buildParts(plate,add);
-  return indexedGeometry(vertices,indices,{color:shades,uv:textured ? uvs : null});
+  if (template) return recolour(template,new THREE.Float32BufferAttribute(shades,3));
+  // Tower lighting is baked into vertex colours. Only lacquer uses normals and finish.
+  if (textured) return indexedGeometry(vertices,indices,{color:shades,uv:uvs});
+  const geometry = indexedGeometry(vertices,indices,{color:shades,normal:normals});
+  geometry.setAttribute('finish',new THREE.Float32BufferAttribute(finish,1));
+  return geometry;
 }
 
 // A ribbed drum with helical grips. Build stripes into the surface so they
@@ -1459,11 +1699,12 @@ function drum() {
   for (let tooth=0;tooth<6;tooth++) for (let k=0;k<colours.length;k++) {
     const c = new THREE.Color(colours[k]).multiplyScalar(powers[k]);
     const base = vertices.length/3;
-    for (let j=0;j<=12;j++) {
-      const u = j/12;
+    for (let j=0;j<=64;j++) {
+      const u = j/64;
       for (let edge=0;edge<2;edge++) {
         const a = (tooth+stops[k+edge]+u*1.8)*Math.PI/3;
-        vertices.push((u-.5)*1.65,.25*Math.cos(a),.25*Math.sin(a));
+        const radius = [.234,.255,.251,.255,.247,.234][k+edge]-.013*Math.cos(18*Math.PI*u)**16;
+        vertices.push((u-.5)*1.65,radius*Math.cos(a),radius*Math.sin(a));
         shades.push(c.r,c.g,c.b);
         normals.push(0,Math.cos(a),Math.sin(a));
       }
@@ -1482,7 +1723,7 @@ function buildMachines() {
   // A 180 m window at the minimum 7 m spacing holds at most 26 rows
   // of three machines, each with up to two cables and seven pistons.
   // Sentinel. Recessed optical carriage, cooling fins and split red armour.
-  const block = assembly(plate => {
+  const block = assembly((plate,add) => {
     plate(0,0,-.09,1.77,2.32,.82,iron,.2);
     plate(0,.26,.32,1.65,.84,.14,rubber,.18);
     plate(0,.26,.399,1.42,.075,.015,red,0,1.4);
@@ -1493,6 +1734,19 @@ function buildMachines() {
     for (let i=0;i<4;i++) plate(0,-.38-i*.16,.45,1.04-i*.08,.088,.055,steel,.035);
     for (const side of [-1,1]) {
       const x = side*.786;
+      for (const y of [-.91,-.31,.05,.92]) {
+        add(new THREE.CylinderGeometry(.041,.041,.024,6).rotateX(Math.PI/2)
+          .translate(x+side*.094,y,.489),alloy);
+        plate(x+side*.094,y,.502,.039,.012,.006,rubber);
+      }
+      // Recessed servo housings on the flanks and a glowing heat exchanger.
+      plate(.947*side,.04,-.06,.015,1.51,.51,rubber);
+      for (let j=0;j<8;j++) {
+        plate(.96*side,.58-j*.15,-.06,.02,.053,.43,alloy);
+        plate(.959*side,.5-j*.15,-.06,.014,.018,.34,red,0,1.25);
+      }
+      plate(.49*side,1.175,.01,.31,.028,.43,rubber);
+      for (let j=-2;j<=2;j++) plate(.49*side,1.19,.078*j,.24,.016,.031,steel);
       plate(x,0,.01,.325,2.4,.94,steel,.12);
       plate(x,-.64,.37,.34,.9,.24,red,.08);
       plate(x,.5,.425,.325,1.02,.13,red,.07);
@@ -1505,8 +1759,12 @@ function buildMachines() {
   const eye = assembly((plate,add) => {
     for (const [r,z,c,gain] of [[.343,.418,steel,1],[.29,.435,rubber,1],[.244,.45,red,2.5],
         [.163,.465,'#ff193a',2],[.115,.48,'#fff5dc',3]]) {
-      add(new THREE.CircleGeometry(r,24).translate(0,.26,z),c,gain);
+      add(new THREE.CircleGeometry(r,56).translate(0,.26,z),c,gain);
     }
+    add(new THREE.TorusGeometry(.304,.021,10,48).translate(0,.26,.447),alloy);
+    for (let j=0;j<12;j++) add(new THREE.BoxGeometry(.033,.059,.028)
+      .translate(0,.299,.461).rotateZ(j*Math.PI/6).translate(0,.26,0),j%3 ? iron : enamel);
+    add(new THREE.SphereGeometry(.099,24,14).scale(1,1,.24).translate(0,.26,.483),enamel,3.5);
   });
   // Roller. Low side bearings hold a rotating amber cylinder above a skid.
   const low = assembly(plate => {
@@ -1538,6 +1796,8 @@ function buildMachines() {
       plate(cable,.505,0,.166,.46,.19,iron,.04);
       plate(cable,.485,.097,.14,.082,.018,violet,0,2);
       plate(cable,.8,0,.112,.184,.114,alloy);
+      for (let i=0;i<5;i++) plate(cable,1+i*.58,0,.095,.07,.099,alloy,.012);
+      for (let j=0;j<4;j++) plate(side*(.26+.127*j),.25,.012,.07,.055,.23,steel,.014);
     }
   });
   const piston = assembly(plate => {
@@ -1555,8 +1815,8 @@ function buildMachines() {
   // Bake a second finish once. A switch changes only this machine, including
   // its moving parts, even when the neighbouring wall shares its geometry.
   for (const [part,source] of Object.entries({...obstacles,scanner,rollers,pistons})) {
-    const shape = source.geometry.clone();
-    const colors = shape.attributes.color;
+    const colors = source.geometry.attributes.color.clone();
+    const shape = recolour(source.geometry,colors);
     for (let i=0;i<colors.count;i++) {
       const light = Math.max(colors.getX(i),colors.getY(i),colors.getZ(i));
       _c.copy(switchLight).multiplyScalar(light*1.8);
@@ -1630,18 +1890,26 @@ function impulse(amount, boost) {
 // Round a box by projecting its edge vertices onto a smaller box plus a
 // spherical fillet. Keep everything inside the same 1 x 1 x 1 flip envelope.
 function casing(w,h,d,r) {
-  const box = new THREE.BoxGeometry(w,h,d,7,7,7);
+  const box = new THREE.BoxGeometry(w,h,d,17,17,17);
   const p = box.attributes.position;
   const inner = new THREE.Vector3(w/2-r,h/2-r,d/2-r);
   const v = new THREE.Vector3(), centre = new THREE.Vector3();
-  const edge = n => Math.sign(n)*Math.max(0,(7*Math.abs(n)-.5)/3);
+  const edge = n => Math.sign(n)*Math.max(0,(17*Math.abs(n)-.5)/8);
   for (let i=0;i<p.count;i++) {
     v.fromBufferAttribute(p,i);
     centre.set(Math.sign(v.x)*inner.x,Math.sign(v.y)*inner.y,Math.sign(v.z)*inner.z);
     v.set(edge(v.x/w),edge(v.y/h),edge(v.z/d)).normalize().multiplyScalar(r).add(centre);
     p.setXYZ(i,v.x,v.y,v.z);
   }
-  box.computeVertexNormals();
+  // Identical radial normals on the six face seams keep highlights continuous.
+  const normals = box.attributes.normal;
+  for (let i=0;i<p.count;i++) {
+    v.fromBufferAttribute(p,i);
+    centre.set(THREE.MathUtils.clamp(v.x,-inner.x,inner.x),
+      THREE.MathUtils.clamp(v.y,-inner.y,inner.y),THREE.MathUtils.clamp(v.z,-inner.z,inner.z));
+    v.sub(centre).normalize();
+    normals.setXYZ(i,v.x,v.y,v.z);
+  }
   return box;
 }
 
@@ -1698,7 +1966,7 @@ function resetPhantoms() {
 }
 
 function makePhantom(chassis,delay,colour,second=false) {
-  const body = new THREE.Mesh(chassis('#0c0b21','#18132f',colour,colour,false),painted);
+  const body = new THREE.Mesh(chassis('#0c0b21','#18132f',colour,colour,false,geo.runner),painted);
   const face = assembly((plate,add) => {
     for (const s of [-1,1]) {
       for (const y of second ? [-.105,.105] : [0]) {
@@ -3056,8 +3324,7 @@ function buildFinale() {
   }
   wreckage = indices.map(ids=>{
     const piece = new THREE.BufferGeometry();
-    piece.setAttribute('position',hull.attributes.position);
-    piece.setAttribute('color',hull.attributes.color);
+    for (const [name,data] of Object.entries(hull.attributes)) piece.setAttribute(name,data);
     piece.setIndex(ids);
     return new THREE.Mesh(piece,painted);
   });
@@ -3345,6 +3612,8 @@ function buildIntercept() {
   };
   const cyan = signals.runner, red = signals.charge;
   const tile = assembly((plate,add)=>{
+    for (const x of [-.46,.46]) for (const y of [-.4,.4])
+      add(new THREE.CylinderGeometry(.043,.043,.048,6).rotateX(Math.PI/2).translate(x,y,.49),alloy);
     plate(0,0,0,1.2,1.18,.7,iron,.08);
     plate(0,0,.36,1.14,1.12,.12,steel,.14);
     plate(0,0,.44,1.03,.99,.09,rubber,.11);
@@ -3353,9 +3622,8 @@ function buildIntercept() {
       plate(0,.48*s,.5,.82,.045,.04,amber,0,2);
     }
   });
-  const wall = [];
-  for (let i=0;i<6;i++) for (let j=0;j<5;j++)
-    wall.push({part:mesh(tile),x:(i-2.5)*1.2,y:.59+j*1.18});
+  const wall = dynamicInstances(tile,painted,30);
+  group.add(wall);
   const key = assembly((plate,add)=>{
     add(new THREE.OctahedronGeometry(.47),cyan,2.3);
     for (const s of [-1,1]) {
@@ -3373,6 +3641,10 @@ function buildIntercept() {
   }),roof));
   const cannon = mesh(assembly((plate,add)=>{
     plate(0,0,0,.29,.37,.3,steel,.06);
+    for (let i=0;i<4;i++) {
+      add(new THREE.TorusGeometry(.099,.018,8,28).translate(0,.22,.04-i*.118),cyan,2.4);
+      plate(0,-.09+i*.069,.15,.19,.028,.02,iron);
+    }
     for (const s of [-1,1]) plate(s*.14,.2,-.18,.11,.14,.72,enamel,.025);
     add(new THREE.OctahedronGeometry(.18).translate(0,.24,-.37),cyan,4);
   }),roof);
@@ -3539,7 +3811,7 @@ function drawIntercept(still,wipedOut) {
     if (poster) $('versus').style.setProperty('--punch',still ? 1 : 1+.85*(1-rise(t,2.55,2.8)));
   }
   if (duel.armed) shell.visible = satellites.visible = false;
-  if (approach || keys[0].visible || wall[0].part.visible) {
+  if (approach || keys[0].visible || wall.visible) {
     for (const [i,key] of keys.entries()) {
       key.visible = !duel.armed;
       key.position.set((i-1)*LANE,1.15,(elapsed-CORE_AT)*speed);
@@ -3547,13 +3819,17 @@ function drawIntercept(still,wipedOut) {
     }
     const breakTime = Math.max(0,t);
     const out = breakTime*.27+breakTime**3*.96;
-    for (const {part,x,y} of wall) {
-      part.visible = approach && t<(still ? .08 : 1.35);
-      if (!part.visible) continue;
-      const side = x<px ? -1 : 1;
-      part.position.set(x+out*side*(2.5+y),y+out*(y+1),Math.min(0,t)*speed-1.02-out*(3+Math.abs(x-px)));
-      part.rotation.set(out*y,out*side*2,-out*x);
+    wall.count = 0;
+    if (approach && t<(still ? .08 : 1.35)) {
+      const z = Math.min(0,t)*speed-1.02;
+      for (let i=0;i<6;i++) for (let j=0;j<5;j++) {
+        const x = (i-2.5)*1.2, y = .59+j*1.18, side = x<px ? -1 : 1;
+        _m.makeRotationFromEuler(orbitRotation.set(out*y,out*side*2,-out*x));
+        _m.setPosition(x+out*side*(2.5+y),y+out*(y+1),z-out*(3+Math.abs(x-px)));
+        wall.setMatrixAt(wall.count++,_m);
+      }
     }
+    uploadInstances(wall);
   }
   const age = duel.shot ? duel.time-duel.shot.at : Infinity;
   const open = fight ? rise(age,0,.12)*(1-rise(age,.39,.59)) : 0;
@@ -3665,7 +3941,21 @@ function buildHunter() {
     for (const s of [-1,1]) {
       const fin = (x,y,z,w,h,d,c,k) =>
         add(new THREE.BoxGeometry(w,h,d).rotateZ(s*.42).translate(s*x,y,z),c,k);
+      // Separate leading-edge armour, overlapping wing tips and actuator rods.
       fin(3.7,1,-.45,5,1.05,1.35,iron);
+      for (let j=0;j<5;j++) {
+        fin(3.28+j*.59,.57+j*.266,.26,.53,.49,.15,j%2 ? steel : iron);
+        fin(3.28+j*.59,.53+j*.266,.345,.32,.035,.02,alloy);
+      }
+      for (let j=0;j<3;j++) {
+        fin(5.1+j*.39,1.94+j*.18,-.68,.32,.54,1.4,steel);
+        fin(5.1+j*.39,2.08+j*.18,.038,.17,.13,.05,red,2.4);
+      }
+      add(new THREE.CylinderGeometry(.092,.092,2.09,16).rotateZ(1.9)
+        .translate(s*3.14,-.35,.17),alloy);
+      for (let i=0;i<5;i++) plate(s*(.89+i*.142),-.59,1.318,.075,.325,.12,steel,.026);
+      plate(s*1.19,1.16,.32,.9,.16,1.31,steel,.07);
+      for (let j=-2;j<=2;j++) plate(s*1.19,1.247,.29+j*.22,.69,.04,.127,rubber);
       fin(4.4,1.54,.27,3.5,.24,.19,steel);
       fin(4.4,1.33,.31,3.5,.078,.15,red,3);
       fin(4.45,.18,-.62,3.7,.26,.7,rubber);
@@ -3676,11 +3966,28 @@ function buildHunter() {
       fin(1.05,.18,1.8,1.11,.18,.08,red,3);
       plate(2.42*s,.23,.24,1.33,1.33,1.3,iron,.36);
       plate(2.42*s,.23,.94,1.13,1.13,.22,rubber,.3);
+      // Deep fan wells behind the sacrificial blue sockets.
+      add(new THREE.TorusGeometry(.527,.059,12,48).translate(2.42*s,.23,1.055),steel);
+      for (let j=0;j<14;j++) {
+        add(new THREE.BoxGeometry(.09,.251,.048).rotateY(.45).rotateZ(.44*s)
+          .translate(0,.217,1.077).rotateZ(j*Math.PI/7).translate(s*2.42,.23,0),alloy);
+      }
+      add(new THREE.CylinderGeometry(.135,.19,.126,24).rotateX(Math.PI/2)
+        .translate(s*2.42,.23,1.11),iron);
+      add(new THREE.TorusGeometry(.092,.017,8,24).translate(s*2.42,.23,1.18),red,2.7);
       for (let j=0;j<3;j++) fin(2.18+j*.72,1.25+j*.33,-.4,.2,1.2,.6,alloy);
     }
   }));
-  const optic = part(new THREE.IcosahedronGeometry(.42,1),glowMat(red,3),hull);
-  const ring = new THREE.TorusGeometry(.43,.085,6,12);
+  const optic = part(assembly((plate,add)=>{
+    add(new THREE.CylinderGeometry(.47,.525,.29,48).rotateX(Math.PI/2).translate(0,0,-.03),iron);
+    add(new THREE.TorusGeometry(.41,.048,12,48).translate(0,0,.115),alloy);
+    add(new THREE.TorusGeometry(.33,.04,10,48).translate(0,0,.144),red,3);
+    add(new THREE.SphereGeometry(.28,36,20).scale(1,1,.57).translate(0,0,.14),red,2.6);
+    add(new THREE.SphereGeometry(.145,32,16).scale(.64,1.38,.54).translate(0,0,.24),enamel,4);
+    for (let j=0;j<12;j++) add(new THREE.BoxGeometry(.049,.076,.05)
+      .translate(0,.414,.156).rotateZ(j*Math.PI/6),j%3 ? iron : red, j%3 ? 0 : 2);
+  }),painted,hull);
+  const ring = new THREE.TorusGeometry(.43,.085,16,56);
   const joints = [-1,1].map(s=>{
     const socket = part(ring,glowMat(cyan,2),hull);
     socket.position.set(s*2.42,.23,1.09);
@@ -3976,6 +4283,10 @@ function buildPanels() {
     for (const s of [-1,1]) {
       plate(s*1.12,.012,0,.04,.022,.95,signals.runner,0,1.24);
       plate(s*.94,.014,.35,.14,.024,.085,enamel,0,1.1);
+      plate(s*.93,.002,0,.13,.009,.51,rubber);
+      for (let j=-5;j<=5;j++) plate(s*.93,.009,j*.043,.11,.009,.017,steel);
+      plate(s*1.185,-.32,0,.048,.23,.83,rubber);
+      plate(s*1.205,-.3,0,.028,.061,.64,signals.runner,0,.85);
     }
   });
   panels = dynamicInstances(tile,painted,216);
@@ -4060,6 +4371,16 @@ function buildReversal() {
       plate(6.25*s,6,0,.2,3.4,11.6,rubber);
       plate(6.1*s,6,0,.15,.055,12,aqua,0,1.6);
       plate(6*s,6,0,.58,12,.75,steel);
+      for (const sign of [-1,1]) for (let j=0;j<4;j++) {
+        const z = sign*(.91+j*1.41);
+        plate(6.27*s,3.17,z,.16,3.52,1.26,rubber);
+        plate(6.16*s,3.17,z,.12,3.34,1.14,steel);
+        plate(6.09*s,3.17,z,.05,2.9,.89,iron);
+        for (let k=-2;k<=2;k++) plate(6.05*s,3.17+k*.34,z,.08,.113,.71,steel);
+        plate(6.23*s,9.18,z,.2,2.54,1.3,rubber);
+        plate(6.08*s,9.18,z,.15,2.23,.98,steel);
+        plate(5.99*s,9.18,z,.03,.09,.84,amber,0,1.4);
+      }
       plate(5.68*s,6,.1,.16,5,.82,rubber);
       for (let j=-1;j<=1;j++) plate(5.64*s,6+j*.47,.55,.22,.24,.12,enamel,0,1.6);
       for (const k of [-1,1]) {
@@ -4163,11 +4484,26 @@ function drawReversal(t,cy,blend) {
 }
 
 function buildRunner() {
-  const chassis = (body,roof,stripe,jet,armoured) => assembly((plate,add) => {
-    add(casing(.96,.945,.86,.16).translate(0,.02,-.047),body);
-    add(casing(.98,.34,.91,.12).translate(0,.325,-.035),roof);
-    add(casing(.998,.796,.239,.115).translate(0,-.017,.365),body);
-    add(casing(.868,.602,.149,.07).translate(0,.005,.422),rubber);
+  const shell = casing(.96,.945,.86,.16).translate(0,.02,-.047);
+  const lid = casing(.98,.34,.91,.12).translate(0,.325,-.035);
+  const frame = casing(.998,.796,.239,.115).translate(0,-.017,.365);
+  const seal = casing(.868,.602,.149,.07).translate(0,.005,.422);
+  const chassis = (body,roof,stripe,jet,armoured,template) => assembly((plate,add) => {
+    add(shell,body);
+    add(lid,roof);
+    add(frame,body);
+    add(seal,rubber);
+    // Countersunk lid, four quarter-turn fasteners and a louvred intake.
+    plate(-.168,.495,-.045,.32,.009,.48,iron);
+    plate(-.168,.5,-.045,.296,.006,.458,roof);
+    for (let j=-2;j<=2;j++) {
+      plate(-.17,.504,j*.064-.095,.196,.006,.041,rubber);
+      plate(-.17,.508,j*.064-.081,.183,.006,.012,steel);
+    }
+    for (const x of [-.299,-.038]) for (const z of [-.245,.154]) {
+      add(new THREE.CylinderGeometry(.015,.016,.008,12).translate(x,.506,z),alloy);
+      plate(x,.51,z,.019,.002,.005,iron);
+    }
     for (const x of [.13,.246]) {
       plate(x,.496,-.025,.078,.008,.683,stripe);
       plate(x,.428,.421,.078,.059,.005,stripe);
@@ -4177,7 +4513,17 @@ function buildRunner() {
       plate(x,-.353,.23,.265,.27,.52,body,.064);
       plate(x,-.382,.461,.217,.147,.072,iron,.035);
       plate(x,-.382,.498,.151,.068,.004,jet,.02,2.5);
+      // Shrouded exhaust ports with ceramic vanes and side vent ribs.
+      for (let j=-1;j<=1;j++) plate(x+j*.047,-.382,.501,.009,.069,.004,steel);
+      plate(x,-.328,.496,.158,.012,.011,alloy);
       plate(sign*.47,-.036,-.029,.043,.47,.52,iron);
+      for (const z of [-.249,.182]) {
+        plate(sign*.491,-.036,z,.013,.374,.019,steel);
+        for (const y of [-.18,.116]) add(new THREE.CylinderGeometry(.019,.019,.009,8)
+          .rotateZ(Math.PI/2).translate(sign*.497,y,z),alloy);
+      }
+      plate(sign*.488,.302,-.045,.009,.061,.51,iron);
+      plate(sign*.494,.302,-.042,.007,.022,.38,jet,0,1.7);
       for (let j=0;j<3;j++) plate(sign*.49,-.135+j*.093,-.028,.02,.036,.35,alloy);
     }
     plate(0,-.425,.443,.41,.133,.094,iron,.038);
@@ -4191,10 +4537,10 @@ function buildRunner() {
       plate(.4*s,-.366,.495,.195,.048,.016,enamel,.012,2);
       add(new THREE.BoxGeometry(.32,.056,.048).rotateZ(s*.26).translate(s*.271,.307,.49),amber,2);
     }
-  });
+  },false,template);
   geo.runner = chassis(enamel,amber,iron,signals.runner,false);
   geo.solar = chassis('#f7b532','#ffca65','#7a3711',goldLight,true);
-  geo.warrior = chassis('#ed321a','#d91c14',enamel,goldLight,true);
+  geo.warrior = chassis('#ed321a','#d91c14',enamel,goldLight,true,geo.solar);
   makePhantom(chassis,240,signals.charge);
   makePhantom(chassis,390,mix('magenta','#a648ff',.86),true);
   player = new THREE.Mesh(geo.runner,painted);
@@ -4205,8 +4551,7 @@ function buildRunner() {
 }
 
 function visorMap() {
-  return texture(384,256,g => {
-    g.scale(2,2);
+  return detailMap(192,128,6,g => {
     g.beginPath(); g.roundRect(0,0,192,128,20); g.clip();
     function panel(fill,...points) {
       g.fillStyle = fill;
@@ -4221,6 +4566,18 @@ function visorMap() {
     g.fillRect(0,0,192,128);
     panel('#080e21',0,9, 47,9, 63,25, 129,25, 145,9, 192,9, 192,82, 134,112, 58,112, 0,82);
     panel('#020612',0,22, 64,36, 128,36, 192,22, 192,77, 133,96, 59,96, 0,77);
+    // Laminated glass, a reflected horizon and a matrix of inset emitters.
+    g.save();
+    g.beginPath();g.roundRect(5,22,182,71,12);g.clip();
+    g.fillStyle = gradient(g.createLinearGradient(0,20,0,85),
+      [[0,'#89c5ff64'],[.56,'#186ab017'],[1,'#090f2904']]);
+    g.fillRect(0,20,192,74);
+    for (let y=25;y<93;y+=3) for (let x=5;x<190;x+=3) {
+      g.fillStyle = '#77cfff1c'; g.fillRect(x,y,1.1,1.1);
+    }
+    panel('#a3d9ff10',0,22, 57,22, 26,84, 0,84);
+    panel('#ffffff0d',63,22, 72,22, 42,84, 33,84);
+    g.restore();
     panel('#687999',48,0, 144,0, 126,17, 66,17);
     panel('#202c49',52,0, 140,0, 126,13, 66,13);
     for (const side of [-1,1]) {
@@ -4376,11 +4733,110 @@ function makeEdgeStrips(w,h) {
   return [strip(0,0,sw,h),strip(w-sw,0,sw,h),strip(0,0,w,sh)];
 }
 
+// A second view from below the deck supplies the actual cars, skyline,
+// runner and machinery to the brushed, reflective running surface.
+const roadView = new THREE.PerspectiveCamera();
+const reflectedVP = new THREE.Matrix4(), mirrorLook = new THREE.Vector3();
+const reflectionGain = {value:0};
+let deckObjects;
+const hiddenForMirror = [];
+const reflectedRoad = new THREE.WebGLRenderTarget(1,1,{
+  generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter
+});
+
+function reflectDeck() {
+  reflectionGain.value = 0;
+  // The split decks have separate orientations. Never reuse the previous
+  // frame's image on a different road or over a broken section.
+  if (!track.visible || splitSize || twinGravity || camera.position.y<.05 || rearDeck.visible) return;
+  roadView.projectionMatrix.copy(camera.projectionMatrix);
+  roadView.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  roadView.layers.mask = camera.layers.mask;
+  roadView.near = camera.near;
+  roadView.far = camera.far;
+  roadView.position.copy(camera.position);
+  roadView.position.y *= -1;
+  mirrorLook.set(0,0,-1).applyQuaternion(camera.quaternion);
+  mirrorLook.y *= -1;
+  roadView.up.set(0,1,0).applyQuaternion(camera.quaternion);
+  roadView.up.y *= -1;
+  roadView.lookAt(mirrorLook.add(roadView.position));
+  roadView.updateMatrixWorld();
+  reflectedVP.multiplyMatrices(roadView.projectionMatrix,roadView.matrixWorldInverse);
+  deckObjects ??= [track,ground,runway,wind,pools,shadows,recordLine];
+  const previous = renderer.getRenderTarget();
+  try {
+    for (const o of deckObjects) if (o.visible) {
+      hiddenForMirror.push(o);
+      o.visible = false;
+    }
+    renderer.setRenderTarget(reflectedRoad);
+    renderer.render(scene,roadView);
+    reflectionGain.value = DARK ? .31 : .24;
+  } finally {
+    renderer.setRenderTarget(previous);
+    for (const o of hiddenForMirror) o.visible = true;
+    hiddenForMirror.length = 0;
+  }
+}
+
+function finishRoad(shader) {
+  shader.uniforms.reflectedVP = {value:reflectedVP};
+  shader.uniforms.street = {value:reflectedRoad.texture};
+  shader.uniforms.grainMap = {value:machined};
+  shader.uniforms.wet = reflectionGain;
+  const shared = 'varying vec4 pavementUV; varying vec3 deckEye;\n';
+  shader.vertexShader = shared+'uniform mat4 reflectedVP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    vec4 deckWorld = modelMatrix*vec4(transformed,1.);
+    pavementUV = reflectedVP*deckWorld;
+    deckEye = cameraPosition-deckWorld.xyz;`);
+  shader.fragmentShader = shared+'uniform sampler2D street, grainMap; uniform float wet;\n'+
+    shader.fragmentShader.replace('#include <opaque_fragment>',`
+    if (wet>0. && pavementUV.w>.001) {
+      vec2 p = pavementUV.xy/pavementUV.w*.5+.5;
+      vec2 uv = vMapUv*vec2(5.,.5);
+      vec3 wear = texture2D(grainMap,uv.yx).rgb;
+      vec3 streak = texture2D(grainMap,uv.yx*vec2(.13,1.83)).rgb;
+      vec3 eye = normalize(deckEye);
+      float grazing = 1.-clamp(eye.y,0.,1.);
+      float sheen = .36+.64*grazing*grazing;
+      // Polish follows the direction of travel. Break up the reflected
+      // image across the grain and soften it more along the road.
+      vec2 warp = (wear.rg+streak.rg-1.)*vec2(.008,.041);
+      vec2 blur = vec2(.0008,.007+.014*streak.g);
+      vec3 image = texture2D(street,p+warp,1.6).rgb*.38;
+      for (int i=1;i<=3;i++) {
+        vec2 delta = blur*float(i);
+        image += (texture2D(street,p+warp+delta,2.).rgb+
+                  texture2D(street,p+warp-delta,2.).rgb)*(.145-.021*float(i));
+      }
+      float film = wet*sheen*(.5+.88*streak.r)*(.8+.4*wear.g);
+      outgoingLight = mix(outgoingLight,image,film)+vec3(.09,.12,.16)*wear.b*sheen;
+    }
+    #include <opaque_fragment>`);
+}
+
 function renderScene() {
   if (!$('versus').hidden) return renderVersus();
+  // Cinematics can move the camera after city placement. The mirrored
+  // view shares its Z coordinate, while split views have independent eyes.
+  for (const {mesh,frontCount,nearestZ} of towers) {
+    const trim = !splitSize && camera.position.z > nearestZ+.01;
+    mesh.geometry.setDrawRange(0,trim ? frontCount : mesh.geometry.index.count);
+  }
+  reflectDeck();
   if (splitSize) return renderReflection();
-  if (composer && prefs.bloom) return composer.render();
-  renderer.render(scene,camera);
+  // The mirror render already updated the entire scene, including hidden
+  // deck objects. The camera changes between passes, the world does not.
+  const auto = scene.matrixWorldAutoUpdate;
+  if (reflectionGain.value) scene.matrixWorldAutoUpdate = false;
+  try {
+    if (composer && prefs.bloom) return composer.render();
+    renderer.render(scene,camera);
+  } finally {
+    scene.matrixWorldAutoUpdate = auto;
+  }
   if (!edgeMotion.z) return;
   // Without bloom the scene is already on screen. Copy just the three
   // edges before drawing any of them, so corners never blur twice.
@@ -4635,8 +5091,27 @@ function makeShield() {
   ].map(([r,y]) => new THREE.Vector2(r,y));
   const canopy = new THREE.LatheGeometry(profile,8,Math.PI/8);
   const cyan = col('cyan');
+  // Four cells per octagonal face. Fade the lattice at the pole where
+  // the canopy UVs converge, leaving the reinforced shoulder visible.
+  const lattice = texture(1536,512,(g,w,h)=>{
+    g.fillStyle = '#464646';
+    g.fillRect(0,0,w,h);
+    g.strokeStyle = gradient(g.createLinearGradient(0,0,0,h),[
+      [0,'#464646'],[.21,'#818181'],[.48,'#f6f6f6'],[1,'#a9a9a9']]);
+    g.lineWidth = 2.6;
+    for (let row=0;row<13;row++) for (let col=-1;col<=32;col++) {
+      const x = (col+row%2*.5)*w/32, y = row*42;
+      g.beginPath();
+      for (let i=0;i<6;i++) {
+        const a = i*Math.PI/3;
+        g.lineTo(x+26*Math.sin(a),y+26*Math.cos(a));
+      }
+      g.closePath(); g.stroke();
+    }
+  });
+  lattice.colorSpace = THREE.NoColorSpace;
   const shield = new THREE.Mesh(canopy, new THREE.MeshBasicMaterial({
-    color:cyan, transparent:true, opacity:.12, depthWrite:false,
+    color:cyan, alphaMap:lattice, transparent:true, opacity:.38, depthWrite:false,
     side:THREE.DoubleSide, forceSinglePass:true,
   }));
   const seams = new THREE.LineSegments(new THREE.EdgesGeometry(canopy,8),
@@ -4650,9 +5125,20 @@ function makeShield() {
 }
 
 function paintGrid(g) {
-    g.fillStyle = OLED ? '#000000' : DARK ? '#080922' : PALETTE.background; g.fillRect(0,0,128,128);
-    g.fillStyle = mix('magenta',OLED ? '#000000' : DARK ? '#080922' : 'background',.62).getStyle();
-    g.fillRect(0,0,128,2); g.fillRect(0,0,2,128);
+  const base = OLED ? '#000000' : DARK ? '#080922' : PALETTE.background;
+  g.fillStyle = base;
+  g.fillRect(0,0,128,128);
+  g.strokeStyle = mix('magenta',base,.91).getStyle();
+  g.lineWidth = .8;
+  g.beginPath(); g.roundRect(5,5,120,120,7); g.stroke();
+  g.fillStyle = mix('magenta',base,.67).getStyle();
+  g.fillRect(0,0,128,1.35); g.fillRect(0,0,1.35,128);
+  g.fillStyle = mix('cyan',base,.56).getStyle();
+  for (const x of [8,113]) {
+    g.fillRect(x,0,9,1.35); g.fillRect(0,x,1.35,9);
+  }
+  g.fillStyle = mix('accent',base,.86).getStyle();
+  for (let i=0;i<4;i++) g.fillRect(13+i*3.5,11,1.6,5);
 }
 
 // Keep moving instances out of the scene graph. Their bounds change each
@@ -4698,7 +5184,7 @@ function batch(geometry,capacity,material=painted,initialColor) {
 
 // The presses hang from their own gantries. Regular gates share the same
 // frame and leave space for a press wherever one crosses the road.
-let gantries, gateLights, trains;
+let gantries, gateLights, trains, viaduct;
 function buildTransit() {
   const gantry = assembly((plate,add) => {
     plate(0,5.25,0,8.52,.37,.51,iron,.13);
@@ -4733,9 +5219,44 @@ function buildTransit() {
       plate(s*8.25,1.1,-84,1.9,.28,204,iron);
       plate(s*7.29,1.14,-84,.04,.068,204,signals.runner,0,.62);
       plate(s*8.25,1.26,-84,1.62,.12,204,steel);
+      for (const r of [-1,1]) {
+        plate(s*8.25+r*.57,1.326,-84,.08,.02,204,alloy);
+        plate(s*8.25+r*.82,1.01,-84,.12,.32,204,rubber);
+      }
+      plate(s*7.28,.87,-84,.095,.12,204,steel);
+      plate(s*7.18,.77,-84,.075,.042,204,signals.runner,0,.85);
     }
   });
   sideTracks = new THREE.Mesh(tracks,painted);
+  // Twelve-metre truss spans follow the scrolling road, including the
+  // drop below Freefall. The upper rails remain clear of the Express.
+  const span = assembly((plate,add)=>{
+    for (const s of [-1,1]) {
+      const x = s*8.25;
+      plate(x,.43,0,.94,.96,1.18,iron,.09);
+      plate(x,.9,0,2.14,.25,1.72,steel,.1);
+      plate(x,.13,0,1.36,.26,1.82,rubber,.08);
+      for (const k of [-1,1]) {
+        add(new THREE.BoxGeometry(.24,.23,3.23).rotateX(-k*.25).translate(x-s*.6,.54,k*1.78),steel);
+        plate(x-s*.964,1.065,k*.55,.12,.45,.32,alloy,.04);
+        plate(x-s*1.03,1.09,k*.55,.025,.19,.23,signals.runner,0,2.2);
+      }
+      for (let j=0;j<12;j++) {
+        const z = j-5.5;
+        plate(x,1.32,z,1.6,.012,.19,iron);
+        plate(s*7.278,1.03,z,.033,.11,.7,rubber);
+        plate(s*4.14,.02,z,.35,.074,.97,iron);
+        if (j%3===0) plate(s*4.14,.067,z,.19,.018,.43,alloy);
+      }
+      plate(s*4.35,.025,0,.094,.12,12,steel);
+      plate(s*4.03,.13,0,.15,.19,.82,steel,.043);
+      plate(s*4.03,.23,0,.125,.03,.49,enamel,0,1.7);
+    }
+  });
+  viaduct = new THREE.InstancedMesh(span,painted,20);
+  for (let i=0;i<20;i++) viaduct.setMatrixAt(i,_m.makeTranslation(0,0,24-i*12));
+  viaduct.frustumCulled = false;
+  sideTracks.add(viaduct);
   scene.add(sideTracks);
   const carriage = expressRoof => assembly(plate => {
     plate(0,0,0,1.62,1.35,7.36,steel,.24);
@@ -4751,17 +5272,28 @@ function buildTransit() {
     for (const s of [-1,1]) {
       plate(.84*s,-.22,0,.032,.076,7.19,signals.runner,0,1.6);
       plate(.51*s,-.33,3.7,.35,.081,.04,enamel,0,2.5);
+      plate(.32*s,.11,3.706,.57,.38,.036,'#172541',.09);
+      plate(.32*s,.214,3.728,.48,.036,.012,'#5687b0');
+      plate(.56*s,-.51,3.676,.28,.103,.048,rubber,.03);
+      for (const z of [-2.35,2.35]) {
+        plate(s*.832,-.403,z,.06,.21,1.23,iron);
+        for (let i=-3;i<=3;i++) plate(s*.868,-.406,z+.14*i,.02,.116,.038,alloy);
+      }
       for (let j=0;j<8;j++) {
         const lamp = j%3 === 1 ? '#93c6ef' : '#ffe2bc';
-        plate(.832*s,.131,j*.85-2.975,.024,.345,.67,lamp,0,.88);
+        const z = j*.85-2.975;
+        plate(.832*s,.131,z,.024,.345,.67,lamp,0,.88);
+        plate(.85*s,.05,z,.015,.18,.035,rubber);
+        plate(.85*s,.286,z,.018,.025,.68,enamel,0,1.35);
+        plate(.85*s,.006,z-.12,.018,.1,.17,iron);
       }
     }
   });
   trains = dynamicInstances(carriage(false),painted,8);
   scene.add(trains);
   express = batch(carriage(true),18);
-  mat.gem = glowMat('#cb4aff',2.3);
-  gems = batch(new THREE.OctahedronGeometry(.43),32,mat.gem);
+  mat.gem = glowMat('#cb4aff',2.3,{vertexColors:true,roughness:.17});
+  gems = batch(crystal(.43),32,mat.gem);
 }
 
 function gate(z,colour) {
@@ -4776,6 +5308,7 @@ function gate(z,colour) {
 }
 
 function drawTransit(vd,now,still = reducedMotion.matches) {
+  viaduct.position.z = vd%12;
   // The express and its shard trails share one speed relative to the cube.
   // Show the tail coming alongside as the pickup approaches.
   const passing = railPickup || elapsed-expressExit < 3;
@@ -4894,6 +5427,14 @@ function lining(g) {
     rect('#172238',x+29,436,132,136);
     rect('#405171',x+32,439,126,130);
     for (let j=0;j<5;j++) rect('#19243d',x+53,462+10*j,85,5);
+    for (let j=0;j<5;j++) rect('#677c94',x+53,462+10*j,85,1);
+    for (let j=0;j<15;j++) rect('#1d2739',x+41+j*7,705,3,25);
+    for (const y of [185,357,665]) for (let k=0;k<3;k++) {
+      const at = y+k*7;
+      rect('#111b33',x+8,at,176,6);
+      rect('#59728a',x+8,at,176,2);
+      for (let a=26;a<180;a+=49) rect('#9aacc1',x+a,at,4,5);
+    }
     rect('#95a7bc',x+52,535,34,3);
     for (let j=0;j<3;j++) rect('#b8895d',x+96+j*9,534,5,7);
   }
@@ -4926,9 +5467,13 @@ function lining(g) {
 // between raised structural ribs, keeping the service walk level.
 function tunnelBay() {
   const positions = [], uv = [], index = [];
-  const profile = [[3.85,0,1024],[4.18,.33,1004],[5.95,.33,892],[6.4,.83,848],
-    [6.4,2.15,764],[6.4,3.9,652],[6.4,5.25,566],[4.8,6.85,421],
-    [3.2,8.45,276],[1.65,8.45,142],[0,8.45,0]];
+  const profile = [[3.85,0,1024],[4.18,.33,1004],[4.34,.33,990],[4.38,.29,984],
+    [4.65,.29,970],[4.7,.33,966],[5.95,.33,892],[6.4,.83,848],
+    [6.4,1.87,787],[6.17,1.96,783],[6.17,2.18,761],[6.4,2.28,754],
+    [6.4,3.9,652],[6.4,4.44,614],[6.25,4.49,608],[6.25,4.62,599],
+    [6.4,4.69,595],[6.4,5.25,566],[4.8,6.85,421],
+    [3.2,8.45,276],[2.72,8.45,240],[2.66,8.26,235],[2.5,8.26,225],
+    [2.43,8.45,216],[1.65,8.45,142],[1.37,8.45,122],[1.29,8.29,115],[0,8.29,0]];
   const rings = [[0,.32],[.16,.32],[.24,.23],[.47,.23],[.6,0],[2,0],[4,0],[6,0],[8,0],[10,0],
     [11.4,0],[11.53,.23],[11.76,.23],[11.84,.32],[12,.32]];
   const n = profile.length;
@@ -4999,7 +5544,7 @@ const lampPos = Array.from({length:8},()=>new THREE.Vector3());
 const lampColour = Array.from({length:8},()=>new THREE.Color());
 const tunnelFog = col('#050814');
 function buildTunnel() {
-  const panels = texture(768,1024,lining);
+  const panels = detailMap(768,1024,2,lining);
   panels.anisotropy = Math.min(4,grid.anisotropy);
   const material = new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
@@ -5132,6 +5677,7 @@ function buildTunnel() {
       ahead = -(modelMatrix*vec4(transformed,1.)).z;`);
     shader.fragmentShader = 'varying float ahead;\n'+shader.fragmentShader;
     trimRoad(shader);
+    finishRoad(shader);
   };
   nightRoad.onBeforeCompile = shader => {
     shader.uniforms.beam = {value:beam};
@@ -5154,6 +5700,7 @@ function buildTunnel() {
       float sunset = 1.-smoothstep(0.,19.,abs(deck.y-portals.y));
       vec3 reflection = vec3(.008,.11,.15)*inlet*inlet + vec3(.30,.085,.032)*sunset*sunset;
       diffuseColor.rgb = mix(road,lit,cover(deck.y)) + reflection*(.42+.58*abs(deck.x)/3.9);`);
+    finishRoad(shader);
   };
 }
 
@@ -5271,7 +5818,7 @@ function paintEclipse(g,w,h) {
 
 function buildAnomaly() {
   eclipse = new THREE.Mesh(new THREE.PlaneGeometry(380,190),new THREE.MeshBasicMaterial({
-    map:texture(2048,1024,paintEclipse), fog:false, transparent:true, depthWrite:false
+    map:detailMap(2048,1024,2,paintEclipse), fog:false, transparent:true, depthWrite:false
   }));
   eclipse.position.set(0,34,-221);
   eclipse.renderOrder = -4;
@@ -5356,7 +5903,7 @@ function drawAnomaly(t,still) {
 
 function build() {
   skyline = new THREE.Mesh(new THREE.PlaneGeometry(720,240),
-    new THREE.MeshBasicMaterial({ map:texture(2160,720,sunset), fog:false }));
+    new THREE.MeshBasicMaterial({ map:detailMap(2160,720,2,sunset), fog:false }));
   skyline.position.set(0,80,-224);
   scene.add(skyline);
   buildAnomaly();
@@ -5364,9 +5911,10 @@ function build() {
   scene.fog = new THREE.Fog(PALETTE.background, 24, 176);
 
   groundMat = new THREE.MeshBasicMaterial({ color: PALETTE.background });
-  grid = texture(128,128,paintGrid);
+  grid = detailMap(128,128,4,paintGrid);
   // Reserve the strongest filtering for the ground at grazing angles.
-  grid.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  grid.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  machined = millFinish();
   grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
   grid.repeat.set(100,100);
   groundMat.map = grid;
@@ -5374,7 +5922,7 @@ function build() {
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   scene.add(ground);
-  roadway = texture(512,256,asphalt);
+  roadway = detailMap(512,256,4,asphalt);
   roadway.anisotropy = grid.anisotropy;
   roadway.wrapT = THREE.RepeatWrapping;
   roadway.repeat.y = DECK_LENGTH/4;
@@ -5443,23 +5991,23 @@ function build() {
 
   buildMachines();
   buildSpill(footprint);
-  mat.shard = glowMat('yellow', 2.2, { metalness: 0.3, roughness: 0.2 });
-  shardBatch = batch(new THREE.OctahedronGeometry(0.38),160,mat.shard);
-  geo.shield = new THREE.IcosahedronGeometry(0.42, 0);
-  geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 10, 24, Math.PI * 1.3);
+  mat.shard = glowMat('yellow', 2.2, { vertexColors:true, metalness:.28, roughness:.16 });
+  shardBatch = batch(crystal(.38),160,mat.shard);
+  geo.shield = new THREE.IcosahedronGeometry(.42,1);
+  geo.magnet = new THREE.TorusGeometry(0.34, 0.13, 24, 72, Math.PI * 1.3);
   geo.double = new THREE.DodecahedronGeometry(0.42);
   // A bolt and a pair of rails stay face-on inside the rare pickup rings.
   const bolt = new THREE.Shape();
   bolt.moveTo(-.06,.53);
   for (const [x,y] of [[.34,.53],[.06,.1],[.31,.1],[-.23,-.54],[-.08,-.08],[-.36,-.08]])
     bolt.lineTo(x,y);
-  geo.overdrive = new THREE.ExtrudeGeometry(bolt,{depth:.11,bevelEnabled:false}).center();
+  geo.overdrive = new THREE.ExtrudeGeometry(bolt,{depth:.08,bevelEnabled:true,bevelSize:.014,bevelThickness:.015,bevelSegments:4}).center();
   geo.rail = assembly(plate => {
     for (const s of [-1,1]) plate(s*.245,0,0,.1,.94,.12,enamel);
     for (const y of [-.3,0,.3]) plate(0,y,0,.8,.085,.09,enamel);
   });
   geo.rail.computeVertexNormals();
-  geo.halo = new THREE.TorusGeometry(0.72, 0.045, 8, 40);
+  geo.halo = new THREE.TorusGeometry(.72,.045,18,96);
   for (const p of Object.keys(POWER_COLOR)) { mat[p] = glowMat(POWER_COLOR[p], 2.0, { roughness: 0.25 }); mat[p + 'Halo'] = new THREE.MeshBasicMaterial({ color: col(POWER_COLOR[p]) }); }
 
   buildWind();
@@ -5504,7 +6052,7 @@ function build() {
   shell = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.55, 1.55, 1.55)), new THREE.LineBasicMaterial({ color: col('accent'), transparent: true, opacity: 0 }));
   scene.add(shell);
   mat.satellite = glowMat('accent',2);
-  satellites = batch(new THREE.BoxGeometry(.24,.24,.24),3,mat.satellite);
+  satellites = batch(casing(.24,.24,.24,.04),3,mat.satellite);
 
   const spark = radialTexture(32,[[0,'white'],[.32,'#ffffffef'],[.6,'#ffffff4a'],[1,'#ffffff00']]);
   const pGeo = new THREE.BufferGeometry();
@@ -5566,6 +6114,7 @@ function resized() {
   if (edgeStrips) for (const strip of edgeStrips) strip.texture.dispose();
   edgeStrips = null;
   renderer.setSize(rw,rh,false);
+  reflectedRoad.setSize(rw,rh);
   composer?.setSize(rw,rh);
 }
 
@@ -5616,6 +6165,32 @@ function updateParticles(dt) {
 }
 
 // ---- the track: obstacles and shards ------------------------------------------------
+// A girdle, short crown and long pavilion break the silhouette into
+// alternating polished facets. The tip heights still match the pickup arcs.
+function crystal(radius) {
+  const profile = [[0,-1],[.8,-.095],[.8,.055],[.43,.63],[0,1]];
+  const points = [], colors = [];
+  const at = (level,i)=>{
+    const [r,y] = profile[level], a = Math.PI*(i+(level===3 ? .5 : 0))/6;
+    return [r*Math.cos(a)*radius,y*radius,r*Math.sin(a)*radius];
+  };
+  for (let j=0;j<4;j++) for (let i=0;i<12;i++) {
+    const a = at(j,i), b = at(j+1,i), c = at(j+1,i+1), d = at(j,i+1);
+    const value = j===1 ? 2 : [1.45,.54,1,.78][i%4];
+    const face = (a,b,c,gain)=>{
+      points.push(...a,...b,...c);
+      for (let n=0;n<3;n++) colors.push(gain,gain,gain);
+    };
+    if (j!==3) face(a,b,c,value);
+    if (j!==0) face(a,c,d,value*.82);
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  shape.computeVertexNormals();
+  return shape;
+}
+
 function makePickup(type) {
   const group = new THREE.Group();
   const core = new THREE.Mesh(geo[type], mat[type]);
@@ -6759,7 +7334,7 @@ function draw(dt) {
   if (shieldMesh.visible) {
     shieldMesh.position.set(px, base + .035, 0);
     shieldMesh.scale.set(width, halfHeight*2 + .19, width);
-    shieldMesh.material.opacity = .12 + .035 * Math.sin(now * 6);
+    shieldMesh.material.opacity = .38 + (still ? 0 : .07*Math.sin(now*6));
   }
   magnetRing.visible = !wipedOut && power.magnet > 0 && (power.magnet > 2 || Math.floor(now * 8) % 2 === 0);
   if (magnetRing.visible) {
@@ -7056,7 +7631,9 @@ function changeOption(direction) {
       for (const [map,paint] of [[grid,paintGrid],[skyline.material.map,sunset]]) {
         const canvas = map.image, g = canvas.getContext('2d');
         g.resetTransform();
-        paint(g,canvas.width,canvas.height);
+        const scale = map.userData.designScale;
+        g.scale(scale,scale);
+        paint(g,canvas.width/scale,canvas.height/scale);
         map.needsUpdate = true;
       }
     }

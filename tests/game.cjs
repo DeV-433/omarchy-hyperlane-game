@@ -445,6 +445,24 @@ function harness() {
   }
 
   function checkScenery() {
+    const sharedShape = (a,b) => {
+      check(a.index===b.index && a.attributes.color!==b.attributes.color &&
+        a.attributes.color.count===b.attributes.color.count &&
+        ['position','normal','finish'].every(k=>a.attributes[k]===b.attributes[k]),
+        'colour variant duplicated geometry or overwrote the original finish');
+    };
+    sharedShape(geo.solar,geo.warrior);
+    for (const ghost of phantoms) sharedShape(geo.runner,ghost.body.geometry);
+    for (const [name,machine] of Object.entries({...obstacles,scanner,rollers,pistons}))
+      sharedShape(machine.geometry,switched[name].geometry);
+    for (const geometry of [geo.runner,geo.solar,geo.warrior,drone.hull.geometry,
+      obstacles.block.geometry,obstacles.low.geometry,obstacles.high.geometry,viaduct.geometry]) {
+      const {position,normal,finish} = geometry.attributes;
+      check(normal.count===position.count && finish.count===position.count &&
+        normal.array.every(Number.isFinite) && finish.array.some(v=>v>0),'incomplete surface data');
+    }
+    check(roadway.image.width===2048 && roadway.image.height===1024 &&
+      machined.colorSpace===THREE.NoColorSpace,'road detail or grain colour space');
     for (const map of [mat.spill.map,jets.children[0].material.map]) {
       const {width:w,height:h} = map.image;
       const pixels = map.image.getContext('2d').getImageData(0,0,w,h).data;
@@ -456,9 +474,17 @@ function harness() {
     drawCity(0);
     const start = towers.map(({mesh}) => mesh.instanceMatrix.array.slice());
     drawCity(CITY_LOOP);
-    towers.forEach(({mesh,blocks},i) => {
+    towers.forEach(({mesh,blocks,frontCount},i) => {
       check(mesh.instanceMatrix.count === blocks.length,'tower buffer capacity');
       check(mesh.instanceMatrix.array.every((v,j) => Math.abs(start[i][j]-v)<.0001),'skyline loop');
+      const g = mesh.geometry, p = g.attributes.position, ids = g.index.array;
+      check(frontCount>0 && frontCount<ids.length && frontCount%3===0,'tower index partition');
+      const point = k=>new THREE.Vector3().fromBufferAttribute(p,ids[k]);
+      const n = new THREE.Vector3();
+      for (let j=frontCount;j<ids.length;j+=3) {
+        THREE.Triangle.getNormal(point(j),point(j+1),point(j+2),n);
+        check(n.z<-.99999 && !n.x && !n.y,'tower trim removed a side or front face');
+      }
     });
     check(towers.some(({mesh,blocks}) => mesh.count > 0 && mesh.count < blocks.length),'tower culling');
     for (const scroll of [0,.25,.62,.99]) {
@@ -688,7 +714,14 @@ function harness() {
       power.shield = true;
       reach(CORE_AT-.18);
       draw(1/60);
-      check(intercept.keys.every(k=>k.visible) && intercept.wall.every(w=>w.part.visible),'incomplete gate');
+      const wall = intercept.wall;
+      check(intercept.keys.every(k=>k.visible) && wall.isInstancedMesh && wall.visible &&
+        wall.count===30,'incomplete gate');
+      for (let j=0;j<wall.count;j++) {
+        const v = wall.instanceMatrix.array, k = j*16;
+        check(Math.abs(v[k+12]-(Math.floor(j/5)-2.5)*1.2)<.0001 &&
+          Math.abs(v[k+13]-(.59+j%5*1.18))<.0001,'gap in the crash wall');
+      }
       press('Space');
       reach(CORE_AT+.15);
       check(duel.armed && !power.shield && !grounded,'missed airborne pickup');
@@ -702,7 +735,7 @@ function harness() {
       const d = dist;
       reach(BREACH_AT+2.2);
       draw(1/60);
-      check(dist===d && intercept.hull.visible && eclipse.visible,'eclipse reveal');
+      check(dist===d && !wall.visible && !wall.count && intercept.hull.visible && eclipse.visible,'eclipse reveal');
       reach(DUEL_AT-.8);
       draw(1/60);
       check(!$('versus').hidden && $('duel').hidden && !live.length,'VS shot');
@@ -2477,8 +2510,31 @@ function harness() {
     }
     renderer.info.autoReset = false;
     renderer.info.reset();
-    tick();
+    // Measure the two views separately so the reflection cannot hide
+    // a duplicate particle batch or runaway draw calls in the main view.
+    const originalRender = renderer.render;
+    let reflectedCalls = 0, reflectedPoints = 0, reusedTransforms = false;
+    renderer.render = function(world,view) {
+      if (world===scene && view===camera) reusedTransforms = !scene.matrixWorldAutoUpdate;
+      if (view!==roadView) return originalRender.call(this,world,view);
+      check(this.getRenderTarget()===reflectedRoad && !track.visible && !ground.visible,
+        'reflection includes its own receiver');
+      const {calls,points} = this.info.render;
+      originalRender.call(this,world,view);
+      reflectedCalls += this.info.render.calls-calls;
+      reflectedPoints += this.info.render.points-points;
+    };
+    try { tick(); } finally { renderer.render = originalRender; }
     const canvas = renderer.domElement;
+    check(reusedTransforms && scene.matrixWorldAutoUpdate,'world transforms recomputed or left frozen');
+    check(reflectedCalls>0 && reflectedPoints===500+pCount && track.visible && ground.visible &&
+      !renderer.getRenderTarget() && reflectedRoad.width===canvas.width && reflectedRoad.height===canvas.height,
+      'missing reflection or unrestored render state');
+    for (const x of [-LANE,0,LANE]) {
+      const point = new THREE.Vector3(x,0,-8);
+      const a = point.clone().project(camera), b = point.applyMatrix4(reflectedVP);
+      check(Math.abs(a.x+b.x)<1e-5 && Math.abs(a.y-b.y)<1e-5,'road reflection drifted');
+    }
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
     check(shardBatch.count === 24, 'shards batched');
@@ -2501,8 +2557,9 @@ function harness() {
     }
     check(tips.has(-1) && tips.has(1),'both cables reach the gantry');
     check(press.attributes.position.count < press.index.count*.65,'unshared press vertices');
-    check(renderer.info.render.points === 500 + pCount && pCount < 10,'unused trail slots drawn');
-    check(renderer.info.render.calls <= (DARK ? 43 : 27), 'dense track draw call budget');
+    check(renderer.info.render.points-reflectedPoints===500+pCount && pCount<10,'unused trail slots drawn');
+    // The truss spans add one instanced draw to each view.
+    check(renderer.info.render.calls-reflectedCalls <= (DARK ? 44 : 28), 'dense track draw call budget');
     const colours = pools.instanceColor.version;
     draw(0);
     check(pools.instanceColor.version === colours, 'unchanged road lighting reuploaded');
