@@ -3590,6 +3590,7 @@ const RELOAD = [7.02,8.4], PAD_WINDOW = .26, ESCAPE_TIME = 3.8;
 // Six perfect volleys deal 210, leaving enough armour for all of volley seven.
 const ARMOUR = 245, RETREAT_HP = 5, SHOT_TIME = .32;
 const SCAR_HP = [205,160,110,65,25];
+const WAVE_TIME = .48, WAVE_SPEED = 24, CANNON_OPEN = .08;
 const duel = {};
 let intercept;
 
@@ -3713,7 +3714,7 @@ function updateDuel(dt,slam) {
   if (a && !a.fired && t>=a.at) {
     a.fired = true;
     const x = a.target*LANE;
-    emit(x,.15,0,'strike',28,6,2,.32);
+    emit(x,.15,0,'strike',14,6,2,.22);
     effect('pulse',1,a.target*.68);
     if (Math.abs(px-x)<1.29 && py<.68) {
       crash({type:'pulse'});
@@ -3738,7 +3739,7 @@ function updateDuel(dt,slam) {
       pad.used = true;
       duel.shot = {at:t,damage:pad.bonus ? 15 : 10,landed:false};
       flashWave(pad.bonus ? goldLight : signals.runner);
-      emit(px,.3,0,signals.runner,44,5,3,.4);
+      emit(px,.3,0,pad.bonus ? goldLight : signals.runner,22,5,3,.28);
       effect('railFire',pad.bonus ? .82 : 1,[pad.target*.52,0]);
     }
   }
@@ -3748,7 +3749,7 @@ function updateDuel(dt,slam) {
   duel.hit = t;
   duel.hp = Math.max(1,duel.hp-shot.damage);
   score += shot.damage*25;
-  emit(0,6,-17,'orange',80,9,2,.64);
+  emit(0,6,-17,'orange',38,9,2,.28);
   effect('armourHit',shot.damage===15 ? .78 : 1);
   if (duel.hp<=RETREAT_HP) {
     duel.phase = 'escape';
@@ -3841,10 +3842,28 @@ function buildIntercept() {
     if (gold.getY(i)>gold.getX(i)*3) gold.setXYZ(i,3.5,1.65,.055);
   }
   const bonusPad = geometryView(ordinaryPad,gold);
-  const wave = mesh(assembly(plate=>{
-    plate(0,.33,0,2.12,.63,.54,red,.12,2);
-    for (let i=-1;i<=1;i++) plate(0,.33+i*.2,.28,1.85,.065,.06,enamel,0,2);
-  }));
+  // Each shot is one unlit draw. All three colours share the lance,
+  // its tapered wake and the two bands around the leading edge.
+  const energy = new THREE.MeshBasicMaterial({vertexColors:true});
+  const bolt = (tint,base)=>assembly((plate,add)=>{
+    add(new THREE.OctahedronGeometry(1).scale(.2,.2,.15).translate(0,0,-.15),enamel,3);
+    add(new THREE.ConeGeometry(.13,.85,6).rotateX(-Math.PI/2).translate(0,0,-.57),tint,2.5);
+    for (const z of [-.14,-.24])
+      add(new THREE.TorusGeometry(.31,.04,4,12).translate(0,0,z),tint,3);
+    for (let j=0;j<4;j++) add(new THREE.ConeGeometry(.055,.58,4)
+      .rotateX(-Math.PI/2).translate(.25,0,-.48).rotateZ(j*Math.PI/2),tint,2);
+  },false,base);
+  const rail = bolt(cyan), goldRail = bolt(goldLight,rail);
+  const beam = mesh(rail,group,energy), laser = mesh(bolt(red,rail),group,energy);
+  const wave = mesh(assembly((plate,add)=>{
+    for (const s of [-1,1]) {
+      add(new THREE.BoxGeometry(1.14,.43,.18).rotateY(s*.4).translate(s*.515,.34,-.22),red,2);
+      add(new THREE.BoxGeometry(1.12,.095,.05).rotateY(s*.4).translate(s*.515,.35,-.105),enamel,3);
+      plate(s*1.02,.34,-.43,.105,.65,.3,red,0,3);
+      for (const y of [.12,.56]) add(new THREE.ConeGeometry(.085,2,4)
+        .rotateX(-Math.PI/2).translate(s, y,-1.42),red,2);
+    }
+  }),group,energy);
   // Same airframe as Last Stand. Keep scars, steering and weapon poses
   // local to this encounter so the later Hunter can start fully repaired.
   const hull = drone.hull.clone();
@@ -3876,12 +3895,17 @@ function buildIntercept() {
     arm.position.set(-s*2.35,1.31,2.68+s*.16);
     arm.scale.x = s;
   }
-  const sight = drone.marker.clone(), beam = drone.reply.clone(), laser = drone.laser.clone();
-  beam.material = beam.material.clone();
-  laser.material = laser.material.clone();
+  const impact = mesh(assembly((plate,add)=>{
+    add(new THREE.TorusGeometry(1,.044,4,24),enamel,1.7);
+    for (let j=0;j<8;j++) add(new THREE.BoxGeometry(.092,.45,.055)
+      .translate(0,1.32,0).rotateZ(j*Math.PI/4),enamel,2.5);
+  }),hull,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}));
+  const sight = drone.marker.clone();
   sight.material = sight.material.clone();
+  sight.material.color.copy(red);
   sight.children[0].material = sight.children[0].material.clone();
-  group.add(sight,beam,laser);
+  sight.children[0].material.color.copy(red);
+  group.add(sight);
   const poster = new THREE.Scene();
   poster.background = texture(1024,512,(g,w,h)=>{
     const rng = randomStream(12);
@@ -3926,7 +3950,7 @@ function buildIntercept() {
   rival.children[0].position.set(-.38,.14,1.9);
   poster.add(hero,rival,new THREE.AmbientLight(0xffffff,2));
   intercept = {group,wall,keys,roof,forks,doors,cannon,pad,ordinaryPad,bonusPad,wave,hull,optic,left,right,scars,warning,
-    sight,beam,laser,poster,hero,rival,cut,view:new THREE.OrthographicCamera(-1,1,1,-1,.1,60),
+    sight,beam,laser,rail,goldRail,impact,poster,hero,rival,cut,view:new THREE.OrthographicCamera(-1,1,1,-1,.1,60),
     muzzle:new THREE.Vector3(),target:new THREE.Vector3(),tip:new THREE.Vector3()};
 }
 
@@ -4006,10 +4030,18 @@ function frameIntercept(intro,escape) {
 }
 const filmAimEnd = new THREE.Vector3();
 
+// The nose runs from launch to impact. Grow the tail only as far as
+// the projectile has travelled, so it never sticks out behind the gun.
+function drawBolt(bolt,from,to,travel,size) {
+  bolt.position.lerpVectors(from,to,travel);
+  bolt.lookAt(to);
+  bolt.scale.set(size,size,Math.max(.01,Math.min(.36,travel)*from.distanceTo(to)));
+}
+
 function drawIntercept(still,wipedOut) {
   if (!intercept.group.visible && !duel.phase && (tier!==10 || elapsed<CORE_AT-3)) return;
   const {group,wall,keys,roof,doors,cannon,pad,wave,hull,optic,left,right,scars,
-    warning,sight,beam,laser,muzzle,target,tip} = intercept;
+    warning,sight,beam,laser,impact,muzzle,target,tip} = intercept;
   const intro = duel.phase==='impact', escape = duel.phase==='escape';
   const fight = duel.phase==='fight', approach = tier===10 && elapsed>=CORE_AT-3;
   const t = elapsed-BREACH_AT, u = duel.exit;
@@ -4052,7 +4084,7 @@ function drawIntercept(still,wipedOut) {
     uploadInstances(wall);
   }
   const age = duel.shot ? duel.time-duel.shot.at : Infinity;
-  const open = fight ? rise(age,0,.12)*(1-rise(age,.39,.59)) : 0;
+  const open = fight ? rise(age,0,CANNON_OPEN)*(1-rise(age,.22,.42)) : 0;
   for (const [i,door] of doors.entries()) {
     const s = i ? 1 : -1;
     const fork = intercept.forks[i];
@@ -4064,12 +4096,17 @@ function drawIntercept(still,wipedOut) {
     door.rotation.z = s*open*1.15;
   }
   cannon.visible = open>0;
-  cannon.position.y = .24+.58*open;
-  const a = duel.attack, p = duel.pad;
-  sight.visible = wave.visible = fight && !!a;
+  // Keep the muzzle above the doors while the runner compresses on landing.
+  if (cannon.visible) {
+    cannon.scale.y = 1+open*(1/player.scale.y-1);
+    cannon.position.y = .22+open*(.32+.34*cannon.scale.y);
+  }
+  const a = duel.attack, p = duel.pad, lead = a ? a.at-duel.time : 0;
+  sight.visible = fight && !!a && !a.fired;
+  laser.visible = sight.visible && lead>WAVE_TIME;
+  wave.visible = fight && !!a && lead<=WAVE_TIME;
   pad.visible = fight && !!p;
-  beam.visible = fight && age>=.12 && age<.39;
-  laser.visible = !!a && !a.fired;
+  beam.visible = fight && age>=CANNON_OPEN && age<SHOT_TIME;
   hull.visible = !approach || intro && t>1.4;
   if (!hull.visible) return;
   const arrive = intro ? rise(t,1.42,2.55) : 1;
@@ -4093,29 +4130,45 @@ function drawIntercept(still,wipedOut) {
   hull.rotation.z = still ? 0 : -.055*sway+.15*recoil+leave*1.12;
   optic.position.set((a ? a.target : lane)*.42,.14,1.9);
   const reload = fight && duel.time-duel.start>=LAST_SHOT;
-  optic.scale.setScalar(reload ? .56 : 1);
+  optic.scale.setScalar(reload ? .56 : laser.visible && !still ? 1+.48*rise(lead,WAVE_TIME,LOCK) : 1);
   optic.scale.y *= 1-.65*guard;
   hull.rotation.x = reload && !still ? .14*Math.sin(Math.PI*(duel.time-duel.start-LAST_SHOT)/(VOLLEY-LAST_SHOT)) : 0;
   left.visible = duel.hp>SCAR_HP[0];
   right.visible = duel.hp>SCAR_HP[1];
   for (let i=0;i<scars.length;i++) scars[i].visible = duel.hp<=SCAR_HP[i];
   if (meter) drawDuelMeter(reload,escape);
+  const since = duel.time-duel.hit+u;
+  impact.visible = since<.23;
+  if (impact.visible) {
+    const spread = rise(since,0,.23);
+    impact.position.set(optic.position.x,optic.position.y,2.56);
+    impact.scale.setScalar(still ? 1 : .42+1.48*spread);
+    impact.material.color.copy(duel.shot.damage===15 ? goldLight : signals.runner);
+    impact.material.opacity = 1-spread;
+  }
   if (!fight) return;
-  optic.getWorldPosition(target);
+  if (laser.visible || beam.visible) optic.getWorldPosition(target);
   if (beam.visible) {
-    cannon.localToWorld(muzzle.set(0,.24,-.37));
-    tip.lerpVectors(muzzle,target,rise(age,.12,SHOT_TIME));
-    beam.material.color.copy(duel.shot.damage===15 ? goldLight : signals.runner).multiplyScalar(3);
-    connectPart(beam,muzzle,tip,.17);
+    // Capture the launch point once. Steering can't drag a fired shot sideways.
+    if (intercept.firedShot!==duel.shot) {
+      cannon.localToWorld(muzzle.set(0,.24,-.37));
+      intercept.firedShot = duel.shot;
+    }
+    const bonus = duel.shot.damage===15;
+    beam.geometry = bonus ? intercept.goldRail : intercept.rail;
+    drawBolt(beam,muzzle,target,(age-CANNON_OPEN)/(SHOT_TIME-CANNON_OPEN),bonus ? 1.46 : 1);
   }
   if (a) {
-    const x = a.target*LANE, lead = a.at-duel.time;
+    const x = a.target*LANE;
     sight.position.x = x;
-    sight.material.color.copy(signals.charge);
-    sight.children[0].material.color.copy(signals.charge);
-    sight.children[0].material.opacity = .19+.24*(1-rise(lead,0,LOCK));
-    wave.position.set(x,0,-lead*24);
-    if (laser.visible) connectPart(laser,target,tip.set(x,.55,wave.position.z),.045);
+    sight.children[0].material.opacity = .15+.18*(1-rise(lead,0,LOCK));
+    if (laser.visible) {
+      const travel = (LOCK-lead)/(LOCK-WAVE_TIME);
+      drawBolt(laser,target,tip.set(x,.34,-WAVE_TIME*WAVE_SPEED),travel,1.22);
+    } else {
+      wave.position.set(x,0,-lead*WAVE_SPEED);
+      wave.scale.x = still ? 1 : .2+.8*rise(WAVE_TIME-lead,0,.1);
+    }
   }
   if (p) {
     const z = (duel.time-p.at)*speed;

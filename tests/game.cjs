@@ -819,6 +819,8 @@ function harness() {
       startRound();
       reach(DUEL_AT+.1);
       let hits = 0, bonusHits = 0, last = null, attacks = 0, priorBonus = 0, machines = 0;
+      let incoming = false, outgoing = false, waveSeen = false, launched = null;
+      const origin = new THREE.Vector3();
       for (let n=0;n<120*120 && duel.phase==='fight';n++) {
         if (n%12===0) playIntercept(bonus);
         const hp = duel.hp;
@@ -846,8 +848,32 @@ function harness() {
           if (duel.shot.damage===15) bonusHits++;
           check(duel.hp>0 && duel.hp===Math.max(1,hp-duel.shot.damage),'damage cap');
         }
-        if (n%24===0) draw(1/60);
+        // Inspect the first volley at 20 Hz, then sample the rest of the fight.
+        if (n%(duel.round<1 ? 6 : 24)===0 || duel.hp!==hp) {
+          draw(1/60);
+          const {laser,wave,beam,muzzle,impact} = intercept;
+          if (laser.visible) {
+            check(!wave.visible && laser.position.y>.3 && !duel.attack.fired,'invalid airborne pulse');
+            if (!incoming) renderScene();
+            incoming = true;
+          }
+          if (wave.visible) {
+            check(wave.position.x===duel.attack.target*LANE && (wave.position.z>=0)===duel.attack.fired,
+              'wave crossed the runner out of sync with damage');
+            waveSeen = true;
+          }
+          if (beam.visible) {
+            check(!duel.shot.landed && beam.position.z<muzzle.z &&
+              beam.geometry===(duel.shot.damage===15 ? intercept.goldRail : intercept.rail),'rail shot');
+            if (launched===duel.shot) check(origin.equals(muzzle),'cannon dragged an airborne shot');
+            else { launched = duel.shot; origin.copy(muzzle); }
+            if (!outgoing) renderScene();
+            outgoing = true;
+          }
+          if (duel.hp!==hp) check(impact.visible && !beam.visible,'rail impact out of sync');
+        }
       }
+      check(incoming && waveSeen && outgoing,'missing Intercept projectile phase');
       check(duel.phase==='escape' && duel.hp<=5 && duel.time>=60 && (bonus ?
         attacks===42 && hits===21 && bonusHits===7 : attacks===72 && hits===24 && !bonusHits),'combat pacing');
       const runout = dist, points = score, beforeLane = lane;
