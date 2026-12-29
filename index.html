@@ -3112,6 +3112,7 @@ function layoutReflection(t,dt,surge,wipedOut) {
 function renderReflection() {
   const {width:w,height:h} = renderer.domElement;
   const bloomOn = composer && prefs.bloom;
+  const auto = scene.matrixWorldAutoUpdate;
   const n = splitSize;
   if (bloomOn) renderer.setRenderTarget(composer.readBuffer);
   renderer.setScissorTest(true);
@@ -3137,10 +3138,14 @@ function renderReflection() {
     if (twinGravity) {
       turnRoad(twinGravity);
       positionSurface(twinGravity,player.position.y,false);
+    } else {
+      // Only the camera and material colours change between upright views.
+      scene.matrixWorldAutoUpdate = false;
     }
     view(secondCamera,stacked?0:w-n,stacked?n-Math.floor(h/2):0,
       stacked?w:Math.floor(w/2),stacked?Math.floor(h/2):h,splitGold,0xffbc7c);
   } finally {
+    scene.matrixWorldAutoUpdate = auto;
     if (twinGravity) {
       turnRoad(0);
       positionSurface(0,player.position.y,false);

@@ -1292,7 +1292,14 @@ function harness() {
     };
     const framePair = () => {
       draw(1/60);
-      renderScene();
+      let updates = 0;
+      const update = scene.updateMatrixWorld;
+      scene.updateMatrixWorld = function(force) {
+        updates++;
+        return update.call(this,force);
+      };
+      try { renderScene(); } finally { scene.updateMatrixWorld = update; }
+      check(updates===(twinGravity ? 2 : 1) && scene.matrixWorldAutoUpdate,'split world updates');
       const gl = renderer.getContext(), {width:w,height:h} = renderer.domElement;
       check(!renderer.getScissorTest() && renderer.getRenderTarget()===null &&
         renderer.getViewport(new THREE.Vector4()).equals(new THREE.Vector4(0,0,w,h)) &&
