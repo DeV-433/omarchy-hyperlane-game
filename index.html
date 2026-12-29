@@ -62,13 +62,31 @@
   #versus strong, #versus span { position:absolute; font:italic 1000 min(7vw,11vh)/1 sans-serif;
     text-transform:uppercase; letter-spacing:-.055em; paint-order:stroke fill;
     -webkit-text-stroke:.075em #120a22; text-shadow:0 .08em #100720; }
-  #versus strong { left:50%; top:50%; translate:-50% -50%; font-size:min(17vw,24vh);
-    transform:rotate(-10deg) scale(var(--punch)); color:#ffda71; }
-  #versus span { left:5%; bottom:9%; }
-  #versus span:last-child { left:auto; right:5%; top:9%; bottom:auto; }
+  #versus::after { content:""; position:absolute; inset:0; mix-blend-mode:screen;
+    background:repeating-conic-gradient(from 6deg,#fff9 0 .32deg,transparent .48deg 7deg,
+      #fff6 7.1deg 7.86deg,transparent 8deg 18.5deg);
+    mask-image:radial-gradient(ellipse closest-side,transparent 66%,#0009 132%);
+    transform:scale(var(--rush)); }
+  #versus strong { left:50%; top:50%; translate:-50% -50%; font-size:min(20vw,25vh);
+    transform:rotate(-11deg) scale(var(--punch)); color:#ffe54d; z-index:2;
+    letter-spacing:-.1em; padding-right:.13em; -webkit-text-stroke:.1em #120a22;
+    text-shadow:.025em .055em #ff591d,.055em .09em #120a22; }
+  #versus strong::before { content:""; position:absolute; inset:-44% -35%; z-index:-1;
+    background:radial-gradient(#ffbc2e 20%,white 62%);
+    clip-path:polygon(0 42%,30% 41%,16% 23%,39% 35%,34% 8%,47% 26%,59% 0,57% 32%,91% 10%,
+      72% 38%,100% 31%,75% 51%,97% 56%,69% 61%,79% 83%,59% 69%,56% 96%,48% 79%,
+      33% 100%,37% 72%,7% 92%,28% 63%,0 65%,25% 52%); }
+  #versus span { left:-1%; bottom:6%; padding:.05em 1em .13em 6%; transform:translateX(var(--slide)) rotate(-4deg);
+    background:linear-gradient(90deg,#080620 86%,transparent 86% 88%,#080620 88% 91%,transparent 91% 93%,#080620 93%);
+    border-bottom:.075em solid #47fbff; clip-path:polygon(0 0,100% 0,92% 100%,0 100%); z-index:1; }
+  #versus span:last-child { left:auto; right:-1%; top:6%; bottom:auto; padding:.05em 6% .13em 1em;
+    transform:translateX(calc(-1 * var(--slide))) rotate(-4deg); border-color:#ff345a;
+    background:linear-gradient(90deg,#080620 7%,transparent 7% 9%,#080620 9% 12%,transparent 12% 14%,#080620 14%);
+    clip-path:polygon(8% 0,100% 0,100% 100%,0 100%); }
   @media(orientation:portrait) {
     #versus::before { clip-path:polygon(0 60%,100% 39%,100% 40%,0 61%); }
-    #versus span { top:5%; bottom:auto; }
+    #versus strong { font-size:24vw; }
+    #versus span { top:4%; bottom:auto; font-size:8vw; }
     #versus span:last-child { top:auto; bottom:5%; }
   }
   #duel { position:fixed; top:max(45px,8vh); left:50%; translate:-50%; pointer-events:none;
@@ -3827,6 +3845,13 @@ function buildIntercept() {
       g.fillStyle = gradient(g.createLinearGradient(0,0,w/2,0),
         [[0,s<0 ? '#008db6' : '#ce1749'],[1,'#080821']]);
       g.fillRect(-w/2,-h/2,w,h);
+      // Printed halftone fades into the light behind each contender.
+      g.fillStyle = '#06051d';
+      for (let x=0;x<w/2;x+=8) for (let y=-h/2;y<h/2;y+=8) {
+        g.beginPath();
+        g.arc(x,y,.4+x/170,0,Math.PI*2);
+        g.fill();
+      }
       g.rotate(-.21);
       g.fillStyle = '#ecfbff';
       for (let i=0;i<240;i++) {
@@ -3837,7 +3862,9 @@ function buildIntercept() {
     }
   });
   const hero = new THREE.Mesh(geo.runner,painted), rival = drone.hull.clone();
-  hero.add(visor.clone());
+  const rig = roof.clone();
+  rig.children.at(-1).visible = false;
+  hero.add(visor.clone(),rig);
   const cut = new THREE.Plane();
   rival.traverse(m=>{
     m.material = m.material.clone();
@@ -3856,17 +3883,32 @@ function renderVersus() {
   const {poster,view,hero,rival,cut} = intercept;
   const aspect = camera.aspect, portrait = aspect<=1;
   const size = portrait ? Math.min(1.22,aspect*1.85) : Math.min(aspect,1.85);
-  const zoom = director.fixed ? 1 : 1+.13*rise(elapsed,DUEL_AT-1.65,DUEL_AT);
+  const age = elapsed-DUEL_AT+1.65;
+  const lunge = director.fixed ? 0 : 1-rise(age,0,.24);
+  const zoom = director.fixed ? 1 : 1-.23*lunge+.12*rise(age,.22,1.65);
+  const rig = hero.children[1];
+  for (let i=0;i<4;i++) {
+    rig.children[i].position.copy(intercept.roof.children[i].position);
+    rig.children[i].scale.copy(intercept.roof.children[i].scale);
+  }
+  const ink = $('versus').style;
+  ink.setProperty('--slide',-100*lunge+'%');
+  ink.setProperty('--rush',director.fixed ? 1 : .86+.32*age);
+  ink.setProperty('--punch',director.fixed ? 1 : 1+.75*(1-rise(age,.1,.33))+.12*rise(age,1.34,1.65));
   view.left = -aspect;
   view.right = aspect;
   view.position.z = 20;
   view.updateProjectionMatrix();
   hero.scale.setScalar(size*.54*zoom);
   hero.position.set((portrait ? -.12 : -.56)*aspect,portrait ? .5 : .11,0);
-  hero.rotation.set(.19,.48,-.19);
+  hero.rotation.set(.19,.48+.3*lunge,-.19);
+  if (portrait) hero.position.y += .5*lunge;
+  else hero.position.x -= .46*lunge*aspect;
   rival.scale.setScalar(size*.17*zoom);
   rival.position.set((portrait ? .14 : .62)*aspect,portrait ? -.56 : -.08,0);
-  rival.rotation.set(.09,-.41,-.12);
+  rival.rotation.set(.09,-.41-.3*lunge,-.12);
+  if (portrait) rival.position.y -= .5*lunge;
+  else rival.position.x += .46*lunge*aspect;
   // Clip the wide wings along the same diagonal as the poster's ink.
   if (portrait) {
     poster.background.matrix.set(0,-1,1,-1,0,1,0,0,1);
@@ -3932,7 +3974,6 @@ function drawIntercept(still,wipedOut) {
   if (intro) {
     edgeMotion.z = 0;
     wind.visible = recordLine.visible = false;
-    if (poster) $('versus').style.setProperty('--punch',still ? 1 : 1+.85*(1-rise(t,2.55,2.8)));
   }
   if (duel.armed) shell.visible = satellites.visible = false;
   if (approach || keys[0].visible || wall.visible) {
